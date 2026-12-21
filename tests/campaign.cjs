@@ -175,8 +175,48 @@ async function pauseAndVideo(page) {
     page.waitForFunction((name) => window.testGame.ui.status === name, name);
   await page.locator("button").first().click();
   await status("play");
+  await page.keyboard.down("Space");
+  await page.waitForFunction(
+    () => !window.testGame.ui.opening && window.testGame.ui.locked,
+  );
+  await page.keyboard.up("Space");
+  // Reproduz o navegador que libera o ponteiro antes do keydown do mesmo Esc.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        document.addEventListener(
+          "pointerlockchange",
+          () => {
+            for (const type of ["keydown", "keyup"])
+              window.dispatchEvent(
+                new KeyboardEvent(type, { code: "Escape", key: "Escape" }),
+              );
+            resolve();
+          },
+          { once: true },
+        );
+        document.exitPointerLock();
+      }),
+  );
+  const pausedAt = await page.evaluate(() => window.testGame.time);
+  await page.waitForTimeout(350);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const g = window.testGame;
+      return [g.ui.status, g.ui.locked, g.time];
+    }),
+    ["pause", false, pausedAt],
+  );
   await press("Escape");
+  await page.waitForFunction(
+    () => window.testGame.ui.status === "play" && window.testGame.ui.locked,
+  );
+  // Ordem inversa e tecla mantida pressionada.
+  await page.keyboard.down("Escape");
   await status("pause");
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await page.waitForFunction(() => !document.pointerLockElement);
   await press("s");
   assert.equal(await page.evaluate(() => window.testGame.ui.status), "pause");
   await press("Tab");

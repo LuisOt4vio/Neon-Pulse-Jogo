@@ -644,10 +644,25 @@ export class GameScene {
         /* Q/E continuam disponíveis */
       }
   };
+  private resumeOnEscUp = false;
+  private unlockGuardUntil = 0;
   private lockChange = () => {
     const was = this.ui.locked;
     this.ui.locked = document.pointerLockElement === this.canvas;
-    if (!this.ui.locked && was && !this.ui.terminal) this.pause();
+    if (
+      was &&
+      !this.ui.locked &&
+      this.ui.status === "play" &&
+      !this.ui.terminal
+    ) {
+      // O navegador pode soltar o mouse antes de entregar o mesmo Esc.
+      // O keyup encerra a proteção. Alguns navegadores consomem a tecla inteira.
+      this.unlockGuardUntil = performance.now() + 180;
+      this.pause();
+      return;
+    }
+    if (this.ui.locked && (this.ui.status !== "play" || this.ui.terminal))
+      document.exitPointerLock();
     this.send();
   };
   private mouse = (e: MouseEvent) => {
@@ -683,6 +698,8 @@ export class GameScene {
     this.startGame(true);
   };
   startGame = (fresh = false) => {
+    this.resumeOnEscUp = false;
+    this.unlockGuardUntil = 0;
     const paused = this.ui.status === "pause" || this.suspended;
     this.suspended = false;
     if (this.ui.status === "win") {
@@ -712,7 +729,9 @@ export class GameScene {
     this.lock();
   };
   pause = () => {
+    this.resumeOnEscUp = false;
     if (this.ui.status !== "play") return;
+    this.ui.locked = false;
     this.ui.status = "pause";
     this.keys.clear();
     this.intro.hold = 0;
@@ -850,6 +869,12 @@ export class GameScene {
         return;
       }
       if (this.ui.status === "win" || this.ui.status === "menu") return;
+      if (this.ui.status === "pause" && e.code === "Escape") {
+        e.preventDefault();
+        // Pedir o mouse enquanto Esc está pressionado pode soltá-lo de novo.
+        this.resumeOnEscUp = performance.now() >= this.unlockGuardUntil;
+        return;
+      }
       const resume =
         this.ui.status === "pause" && (key === "Escape" || key === "KeyP");
       if (
@@ -897,7 +922,11 @@ export class GameScene {
       return;
     }
     this.keys.add(key);
-    if (key === "Escape" || key === "KeyP") this.pause();
+    if (key === "Escape" || key === "KeyP") {
+      e.preventDefault();
+      this.pause();
+      return;
+    }
     if (key === "KeyM") this.mute();
     if (key === "F3") {
       e.preventDefault();
@@ -919,6 +948,17 @@ export class GameScene {
     }
   };
   private up = (e: KeyboardEvent) => {
+    if (e.code === "Escape") {
+      const resume = this.resumeOnEscUp;
+      this.resumeOnEscUp = false;
+      this.unlockGuardUntil = 0;
+      if (
+        resume &&
+        this.ui.status === "pause" &&
+        !document.querySelector("dialog[open]")
+      )
+        this.startGame();
+    }
     if (e.code === "Tab") this.radar.expand(false);
     this.keys.delete(command(e.code));
   };
