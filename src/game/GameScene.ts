@@ -1,4 +1,4 @@
-import { command, prefs, save, subscribe } from "./settings";
+import { videoLimits, command, prefs, save, subscribe } from "./settings";
 import { memories, unlocked, remember } from "./memories";
 import { note, pinPress } from "./puzzles";
 import { senses, mind, detect } from "./perception";
@@ -96,7 +96,6 @@ export type HUD = {
   warning: boolean;
   reinforced: boolean;
   performance: string;
-  modeNotice: string;
 };
 export const initial: HUD = {
   canContinue: false,
@@ -142,7 +141,6 @@ export const initial: HUD = {
   warning: false,
   reinforced: false,
   performance: "",
-  modeNotice: "",
 };
 const palette = [0x00f0ff, 0xff00aa, 0x21ff81, 0xffdc00, 0xff1539].map(
   (n) => new T.Color(n),
@@ -281,6 +279,34 @@ export class GameScene {
   private unsubscribe: () => void;
   private configure = () => {
     const p = prefs();
+    const old = this.video;
+    this.video = p;
+    if (old.textures !== p.textures) {
+      disposeSurfaces();
+      this.scenery?.textures(p.textures);
+    }
+    const shadow = this.light.shadow;
+    const size = videoLimits[p.shadows].shadow;
+    if (
+      old.shadows !== p.shadows ||
+      this.renderer.shadowMap.enabled !== !!size
+    ) {
+      shadow.dispose();
+      shadow.map = null;
+      shadow.mapSize.set(size || 512, size || 512);
+      shadow.bias = -0.0008;
+      shadow.normalBias = 0.025;
+      this.renderer.shadowMap.type = T.PCFShadowMap;
+      this.renderer.shadowMap.enabled = this.light.castShadow = size > 0;
+      this.walls.traverse((o) => {
+        if (o instanceof T.Mesh) o.material.needsUpdate = true;
+      });
+    }
+    if (old.resolution !== p.resolution || old.adaptive !== p.adaptive) {
+      this.quality = 1;
+      this.stalls = this.frames = this.sample = this.stable = 0;
+      this.resize();
+    }
     this.ui.muted = p.muted;
     this.audio?.mute(p.muted, p.volume);
     this.renderer.toneMappingExposure = p.brightness * 1.09;
@@ -293,8 +319,12 @@ export class GameScene {
   private deferred = "";
   private target = -1;
   private makeHunter(i: number) {
+    const model = i >= 3 ? protocol(i) : i === 2 ? warden() : firewall(i === 1);
+    model.root.traverse((o) => {
+      if (o instanceof T.Mesh && !o.material.transparent) o.castShadow = true;
+    });
     return {
-      ...(i >= 3 ? protocol(i) : i === 2 ? warden() : firewall(i === 1)),
+      ...model,
       brain: mind(),
       trail: -1,
       next: -1,
@@ -338,9 +368,8 @@ export class GameScene {
   private guideUntil = 0;
   private waypoint = -1;
   private quality = 1;
-  private fast = false;
+  private video = prefs();
   private stalls = 0;
-  private modeUntil = 0;
   private stats = false;
   private stable = 0;
   private sample = 0;
@@ -352,10 +381,8 @@ export class GameScene {
     mapCanvas: HTMLCanvasElement,
     private publish: (hud: HUD) => void,
     private updateSession: (reset?: boolean) => number,
+    private openVideo: () => void,
   ) {
-    try {
-      this.fast = localStorage.getItem("np-fast") === "1";
-    } catch {}
     this.radar = new Radar(mapCanvas);
     remember(this.log.saved);
     this.scene.add(this.rack.mesh, this.clue.mesh);
@@ -414,8 +441,8 @@ export class GameScene {
       s =
         Math.min(
           devicePixelRatio,
-          (this.fast ? 920 : 1280) / w,
-          (this.fast ? 575 : 800) / h,
+          videoLimits[this.video.resolution].width / w,
+          videoLimits[this.video.resolution].height / h,
         ) * this.quality;
     const width = Math.max(1, Math.floor(w * s)),
       height = Math.max(1, Math.floor(h * s));
@@ -460,6 +487,7 @@ export class GameScene {
         this.neon,
         this.floor,
         Math.max(1, this.renderer.capabilities.getMaxAnisotropy()),
+        this.video.textures,
       );
       this.built = this.floor;
       this.renderer.compile(this.scene, this.view);
@@ -806,6 +834,15 @@ export class GameScene {
     const key = command(e.code);
     if (e.ctrlKey && command("ControlLeft") === "") return;
     if (!key) return;
+    if (
+      key === "F2" &&
+      (this.ui.status === "play" || this.ui.status === "pause")
+    ) {
+      e.preventDefault();
+      this.pause();
+      this.openVideo();
+      return;
+    }
     if (this.ui.status === "play" && e.ctrlKey) e.preventDefault();
     if (this.ui.status !== "play") {
       if (this.ui.status === "capture") {
@@ -813,14 +850,16 @@ export class GameScene {
         return;
       }
       if (this.ui.status === "win" || this.ui.status === "menu") return;
+      const resume =
+        this.ui.status === "pause" && (key === "Escape" || key === "KeyP");
       if (
-        (key === "KeyR" ||
-          key === "Enter" ||
-          ((key === "Escape" || key === "KeyP") &&
-            this.ui.status === "pause")) &&
-        !(e.target instanceof HTMLButtonElement)
-      )
+        resume ||
+        ((key === "KeyR" || key === "Enter") &&
+          !(e.target instanceof HTMLButtonElement))
+      ) {
+        e.preventDefault();
         this.startGame();
+      }
       return;
     }
     if (this.ui.opening && key !== "KeyM" && key !== "Escape" && key !== "KeyP")
@@ -860,22 +899,9 @@ export class GameScene {
     this.keys.add(key);
     if (key === "Escape" || key === "KeyP") this.pause();
     if (key === "KeyM") this.mute();
-    if (key === "F2") {
-      e.preventDefault();
-      this.fast = !this.fast;
-      this.quality = 1;
-      this.stalls = this.frames = this.sample = this.stable = 0;
-      try {
-        localStorage.setItem("np-fast", this.fast ? "1" : "0");
-      } catch {}
-      this.resize();
-      this.modeUntil = this.time + 1.4;
-      this.ui.modeNotice = this.fast ? "MODO LEVE" : "MODO NORMAL";
-    }
     if (key === "F3") {
       e.preventDefault();
       this.stats = !this.stats;
-      this.ui.modeNotice = "";
       this.ui.performance = this.stats ? "FPS …" : "";
     }
     if (key === "KeyF" && !this.ui.scene) {
@@ -1749,7 +1775,6 @@ export class GameScene {
   private render() {
     const u = this.ui,
       t = this.time;
-    if (this.time >= this.modeUntil) u.modeNotice = "";
     const calm = this.reduceMotion;
     const pressure = u.act === 1 ? this.pressure : 0;
     // Falhas curtas e espaçadas. O painel, a chave e o radar permanecem legíveis.
@@ -1773,7 +1798,7 @@ export class GameScene {
     this.fog.density = u.torch ? 0.059 : 0.122;
     this.fog.color.copy(this.neon).multiplyScalar(u.act ? 0.002 : 0.00065);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
-    const lean = this.fast || this.quality <= 0.76;
+    const lean = this.video.textures === "low";
     this.scenery!.cull(index(this.pos.x, this.pos.z), lean);
     this.scenery!.detail(this.pos, this.yaw);
     if (u.status === "play")
@@ -1922,6 +1947,13 @@ export class GameScene {
     for (const f of this.hunters)
       if (f.root.visible) f.beam.copy(this.scenery!.beam);
     this.light.position.copy(this.view.position);
+    if (this.light.castShadow) {
+      this.light.shadow.autoUpdate =
+        this.light.intensity > 0 || !this.light.shadow.map;
+      this.light.position.y -= 0.21;
+      this.light.position.x += 0.2 * cos;
+      this.light.position.z -= 0.2 * sin;
+    }
     this.light.target.position
       .set(0.045 * Math.sin(this.stride), -0.27 + 0.024 * Math.sin(2 * t), -2)
       .applyQuaternion(this.view.quaternion)
@@ -2027,21 +2059,24 @@ export class GameScene {
       const fps = this.frames / this.sample;
       if (this.stats)
         this.ui.performance =
-          (this.fast ? "LEVE • " : "") +
           Math.round(fps) +
           " FPS  /  " +
           this.canvas.width +
           " × " +
           this.canvas.height;
       this.stable = this.stalls === 0 && fps > 58 ? this.stable + 1 : 0;
-      if ((fps < 54 || this.stalls >= 4) && this.quality > 0.5) {
+      if (
+        this.video.adaptive &&
+        (fps < 54 || this.stalls >= 4) &&
+        this.quality > 0.5
+      ) {
         this.stable = 0;
         this.quality = Math.max(
           0.5,
           this.quality * (fps < 25 ? 0.6 : fps < 43 ? 0.8 : 0.91),
         );
         this.resize();
-      } else if (this.stable >= 14 && this.quality < 1) {
+      } else if (this.video.adaptive && this.stable >= 14 && this.quality < 1) {
         this.stable = 0;
         this.quality = Math.min(1, this.quality + 0.06);
         this.resize();
@@ -2073,6 +2108,7 @@ export class GameScene {
       }
     });
     disposeSurfaces();
+    this.light.shadow.dispose();
     this.renderer.dispose();
   }
 }

@@ -48,11 +48,6 @@
       "generation": "7G7YuagW031lXbOKXLHy"
     },
     {
-      "file": "public/audio/ruptura.mp3",
-      "voice": "BG0ZffZX9WDo5dUnLWCR",
-      "generation": "7uc2BtzJzeB7yt65Qh9q"
-    },
-    {
       "file": "public/audio/integridade.mp3",
       "voice": "RFgLCblpOzr6uL1vxGRk",
       "generation": "rjGe6wwyGbT3BjhFm84p"
@@ -66,11 +61,6 @@
       "file": "public/audio/eco.mp3",
       "voice": "VL8OhSdXRmJ9XnM32bK3",
       "generation": "yeLPGUhDg8UOYmCRcZwS"
-    },
-    {
-      "file": "public/audio/kai.mp3",
-      "voice": "BG0ZffZX9WDo5dUnLWCR",
-      "generation": "08RD3gChMeRPOTKVF2Nf"
     },
     {
       "file": "public/audio/iris.mp3",

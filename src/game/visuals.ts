@@ -1,3 +1,4 @@
+import type { Quality } from "./settings";
 import { rackDepth } from "./rackDepth";
 import { surface } from "./textures";
 import { occluded, conduits, nearby } from "./hardware";
@@ -43,7 +44,8 @@ export function architecture(
   scene: T.Group,
   neon: T.Color,
   level: number,
-  anisotropy = 2,
+  anisotropy: number,
+  quality: Quality,
 ) {
   const pipes = conduits(scene),
     faces: number[] = [];
@@ -98,18 +100,25 @@ export function architecture(
   }
   // Luz física nos relevos, emissão e reflexos de borda no mesmo passe.
   const beam = { value: new T.Vector3() };
-  const variants: ((low: boolean) => void)[] = [];
+  const variants: ((q: Quality) => void)[] = [];
   function metal(floor: boolean, roof = false) {
-    const material = new T.MeshStandardMaterial(
-      surface(roof ? "roof" : floor ? "deck" : "server", level, anisotropy),
-    );
-    const detail = material.bumpMap;
-    // Ambos os canais dividem o mesmo mapa. O modo leve evita as amostras de relevo.
-    variants.push((low) => {
-      material.bumpMap = material.roughnessMap = low ? null : detail;
-      material.roughness = low ? 0.7 : 1;
+    const material = new T.MeshStandardMaterial();
+    const configure = (q: Quality) => {
+      const maps = surface(
+        roof ? "roof" : floor ? "deck" : "server",
+        level,
+        anisotropy,
+        q,
+      );
+      material.setValues(maps);
+      if (q === "low") {
+        material.bumpMap = material.roughnessMap = null;
+        material.roughness = 0.7;
+      }
       material.needsUpdate = true;
-    });
+    };
+    variants.push(configure);
+    configure(quality);
     material.customProgramCacheKey = () => (floor ? "deck" : "server");
     material.onBeforeCompile = (s) => {
       s.uniforms.neon = { value: neon };
@@ -137,11 +146,19 @@ export function architecture(
         "\n#ifdef USE_INSTANCING\nvarying float wire;\n#endif\nvarying vec4 eye;uniform vec3 neon;uniform float clock;uniform vec2 alarm;" +
         (floor ? "varying vec4 mask;" : "") +
         "\n" +
-        s.fragmentShader.replace(
-          "#include <opaque_fragment>",
-          `
+        s.fragmentShader
+          .replace(
+            "#include <shadowmap_pars_fragment>",
+            "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>",
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `
         float r2=max(.04,dot(eye.xyz,eye.xyz));
         float light=flashlight(eye.xyz,r2)*eye.w*${floor ? "1.28" : "2.35"};
+        #ifdef USE_SHADOWMAP
+          light*=mix(.16,1.,getShadowMask());
+        #endif
         vec3 albedo=diffuseColor.rgb;
         ${
           floor
@@ -182,7 +199,7 @@ export function architecture(
         outgoingLight+=vec3(.00005,.00008,.00013);
         #include <opaque_fragment>
       `,
-        );
+          );
     };
     return material;
   }
@@ -233,11 +250,17 @@ export function architecture(
   let lean = false;
   let last = -1;
   ceiling.renderOrder = 2;
-  scene.add(ceiling, wallMesh, new T.Mesh(floor, metal(true)), trim);
+  const ground = new T.Mesh(floor, metal(true));
+  ground.receiveShadow = wallMesh.receiveShadow = ceiling.receiveShadow = true;
+  relief.castShadow = pipes.mesh.castShadow = true;
+  scene.add(ceiling, wallMesh, ground, trim);
   return {
     clock,
     alarm,
     beam: beam.value,
+    textures(q: Quality) {
+      for (const configure of variants) configure(q);
+    },
     detail(pos: { x: number; z: number }, yaw: number) {
       relief.count = 0;
       const sx = Math.sin(yaw),
@@ -268,7 +291,6 @@ export function architecture(
     },
     cull(here: number, low: boolean) {
       if (last === here && lean === low) return;
-      if (lean !== low) for (const set of variants) set(low);
       lean = low;
       trim.visible = pipes.mesh.visible = !low;
       last = here;

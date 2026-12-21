@@ -7,18 +7,18 @@ const transitions = new Map([
   ["PULSE|DESVIO COMPORTAMENTAL. INICIANDO RESET.", "reset"],
   ["ÍRIS|KAI! Não deixa eles reiniciarem você!", "alerta"],
   ["THE ECHO|Ela não contou.", "eco"],
-  ["KAI|Íris. Eu morri?", "kai"],
   ["ÍRIS|Tô. Morri tentando tirar você daqui na primeira vez.", "iris"],
 ]);
 // Antecipar o download no menu sem criar AudioContext antes do primeiro gesto.
-const files = [...shots.map((s) => s.clip), ...transitions.values()].map(
-  (name) => ({
-    name,
-    bytes: fetch("/audio/" + name + ".mp3")
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .catch(() => null),
-  }),
-);
+const files = [
+  ...shots.flatMap((s) => (s.clip ? [s.clip] : [])),
+  ...transitions.values(),
+].map((name) => ({
+  name,
+  bytes: fetch("/audio/" + name + ".mp3")
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null),
+}));
 export class AudioEngine {
   private c = new AudioContext();
   private readonly shrieks: AudioBuffer[];

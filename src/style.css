@@ -1459,7 +1459,6 @@ strong {
     animation: arrive 0.22s ease-out;
   }
 }
-.mode-notice,
 .fps {
   font-size: clamp(10px, 0.9vw, 14px);
   color: #acdce7;

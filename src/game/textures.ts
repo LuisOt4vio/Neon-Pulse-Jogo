@@ -1,3 +1,4 @@
+import { videoLimits, type Quality } from "./settings";
 import * as T from "three";
 import { racks } from "./hardware";
 import { deck, cabinet } from "./finishes";
@@ -87,13 +88,18 @@ function buildSurface(
   kind: MaterialName,
   level: number,
   anisotropy: number,
+  quality: Quality,
 ): Surface {
   const floor = kind === "deck",
     roof = kind === "roof";
   const c = document.createElement("canvas");
-  const size = kind === "server" ? 1024 : 512;
+  const size = Math.min(
+    kind === "server" ? 1024 : 512,
+    videoLimits[quality].texture,
+  );
   c.width = c.height = size;
   const p = c.getContext("2d")!;
+  p.scale(size / 512, size / 512);
   if (roof) ducts(p);
   else if (floor) {
     deck(p, level);
@@ -108,7 +114,6 @@ function buildSurface(
     }
     p.stroke();
   } else {
-    p.scale(2, 2);
     racks(p, level);
     cabinet(p);
     for (const y of [29, 472]) {
@@ -120,9 +125,8 @@ function buildSurface(
   }
   const plate = plates.get(kind);
   if (plate) {
-    p.resetTransform();
     p.globalAlpha = roof ? 0.88 : floor ? 0.81 : 0.87;
-    p.drawImage(plate, 0, 0, size, size);
+    p.drawImage(plate, 0, 0, 512, 512);
     p.globalAlpha = 1;
     if (roof) {
       for (const x of [65, 321]) {
@@ -133,11 +137,11 @@ function buildSurface(
       }
     } else if (!floor) {
       // As faixas coincidem com os frisos em relevo dos racks.
-      for (const y of [48, size - 48]) {
+      for (const y of [24, 488]) {
         p.fillStyle = "#070e15";
-        p.fillRect(0, y - 9, size, 18);
+        p.fillRect(0, y - 4, 512, 8);
         p.fillStyle = "#6a818b";
-        p.fillRect(0, y - 10, size, 1);
+        p.fillRect(0, y - 5, 512, 1);
       }
     }
   }
@@ -157,7 +161,7 @@ function buildSurface(
       const grain = Math.floor(Math.random() * 11) - 5;
       for (let k = 0; k < 3; k++) pixels.data[i + k] += grain;
       if (floor) {
-        const x = (i / 4) % 512;
+        const x = (i / 4) % size;
         const ripple =
           Math.sin(y * 0.106 + x * 0.043) +
           Math.sin(y * 0.048 - x * 0.034) +
@@ -204,7 +208,8 @@ function buildSurface(
 export function surface(
   kind: MaterialName,
   level: number,
-  anisotropy = 2,
+  anisotropy: number,
+  quality: Quality,
 ): Surface {
   let entry = cache.get(level);
   if (!entry) {
@@ -218,10 +223,13 @@ export function surface(
   }
   let set = entry.get(kind);
   if (!set) {
-    set = buildSurface(kind, level, anisotropy);
+    set = buildSurface(
+      kind,
+      level,
+      Math.min(anisotropy, videoLimits[quality].anisotropy),
+      quality,
+    );
     entry.set(kind, set);
-  } else if (set.map.anisotropy !== anisotropy) {
-    set.map.anisotropy = set.roughnessMap.anisotropy = anisotropy;
   }
   return set;
 }

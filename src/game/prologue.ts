@@ -11,7 +11,7 @@ export const shots = [
   {
     start: 4.32,
     end: 7.68,
-    clip: "ruptura",
+    clip: undefined,
     speaker: "KAI",
     line: "Segura o servidor! Se o núcleo cair, a gente não sai—",
   },

@@ -64,9 +64,7 @@ test("Mapeamento inválido, duplicado ou reservado volta aos padrões", async ()
     KeyE: "KeyE",
     Escape: "Escape",
   };
-  const ok = await load(
-    JSON.stringify({ keys: { ...base, Escape: "KeyL" } }),
-  );
+  const ok = await load(JSON.stringify({ keys: { ...base, Escape: "KeyL" } }));
   assert.equal(ok.prefs().keys.KeyW, "KeyZ");
   assert.equal(ok.command("KeyL"), "Escape");
 
@@ -138,4 +136,24 @@ test("Nomes, teclas válidas e teclas fixas", async () => {
   assert.equal(command("KeyU"), "");
   assert.equal(command("Escape"), "Escape");
   assert.equal(prefs().keys.KeyE, "KeyE");
+});
+test("Vídeo persiste níveis independentes e ignora preferências inválidas", async () => {
+  const config = await load(
+    JSON.stringify({
+      textures: "invalid",
+      shadows: "constructor",
+      resolution: true,
+      adaptive: 0,
+    }),
+  );
+  assert.deepEqual(config.prefs(), config.defaults());
+  const choice = {
+    resolution: "low",
+    textures: "medium",
+    shadows: "high",
+    adaptive: false,
+  };
+  config.save(choice);
+  const restored = await load(storage.value);
+  assert.deepEqual(restored.prefs(), { ...restored.defaults(), ...choice });
 });

@@ -131,7 +131,7 @@ function Elevator({ ui, dialogue }: { ui: HUD; dialogue: Dialogue }) {
   );
 }
 export default function App() {
-  const [config, setConfig] = useState(false),
+  const [config, setConfig] = useState<"general" | "video" | null>(null),
     prefs = useSettings(),
     interact = keyName(prefs.keys.KeyE),
     pauseKey = keyName(prefs.keys.Escape);
@@ -163,6 +163,7 @@ export default function App() {
         radar.current!,
         sync,
         updateSession,
+        () => setConfig("video"),
       );
     } catch (e) {
       console.error(e);
@@ -307,11 +308,7 @@ export default function App() {
               )}
               {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
             </div>
-            {ui.modeNotice ? (
-              <div className="mode-notice">{ui.modeNotice}</div>
-            ) : (
-              ui.performance && <div className="fps">{ui.performance}</div>
-            )}
+            {ui.performance && <div className="fps">{ui.performance}</div>}
           </div>
           {act === 2 && <div className="clock">FUGA　{timer.toFixed(2)}</div>}
           {ui.warning && (
@@ -493,7 +490,7 @@ export default function App() {
               <small className="aim-hint">Clique para mirar</small>
             )}
             <small className="commands" onClick={() => canvas.current?.click()}>
-              [F2] DESEMPENHO　[{pauseKey}] PAUSA
+              [F2] VÍDEO　[{pauseKey}] PAUSA
             </small>
           </div>
           {ui.flash > 0 && (
@@ -566,12 +563,12 @@ export default function App() {
                 <ChevronRight />
               </button>
               {status === "pause" && (
-                <button className="back" onClick={() => setConfig(true)}>
+                <button className="back" onClick={() => setConfig("general")}>
                   AJUSTES E CONTROLES
                 </button>
               )}
               {config && status === "pause" && (
-                <Settings close={() => setConfig(false)} />
+                <Settings initial={config} close={() => setConfig(null)} />
               )}
               <button className="back" onClick={() => game.current?.menu()}>
                 MENU PRINCIPAL

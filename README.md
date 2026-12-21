@@ -45,7 +45,7 @@ O Sentinel revela o cone de visão em vermelho. O Interceptor apita antes de ace
 | R | Compartilhar a fita com Íris após resolver o terminal do quarto andar |
 | X | Sobrecarregar o painel por 1,15 s. Apaga o registro, recupera energia, atrai os Firewalls e libera até dois sinais |
 | Tab | Segurar para ampliar o radar |
-| F2 | Alternar o modo leve durante a partida. Salva a preferência no navegador |
+| F2 | Pausar e abrir a aba Vídeo. Esc fecha os ajustes e outro Esc retoma o jogo |
 | F3 | Mostrar FPS e resolução interna |
 | M | Silenciar ou restaurar som |
 | P ou Esc | Pausar |
@@ -77,13 +77,13 @@ Para verificar as rotas, os quebra-cabeças, a galeria e a migração de saves, 
 
 ## Arte e áudio
 
-O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de quatro falas da abertura e cinco dos elevadores. Se o áudio não carregar, o rádio acompanha a legenda. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
+O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de três falas da abertura e quatro dos elevadores. Kai usa pulsos curtos sincronizados com as legendas. Se o áudio não carregar, o rádio acompanha a legenda. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
 
 ## Calibração
 
 As velocidades de perseguição ficam em `src/game/maze.ts`. Patrulha, audição, visão e duração da busca ficam em `src/game/perception.ts`. As senhas em `src/game/pin.ts` alimentam o teclado e o LOG. As sete ilustrações ficam em `public/memories` e os textos em `src/game/memories.ts`.
 
-Os materiais em `src/game/textures.ts` guardam altura no canal vermelho e rugosidade no verde. As texturas procedurais são geradas uma vez por andar e reaproveitadas em retry, pausa e retorno ao menu (o cache mantém os dois últimos andares), com anisotropia ajustada pelo limite da GPU. Ajuste o relevo em `bumpScale` e o contraste das luzes em `src/game/visuals.ts`. F2 reduz a resolução e desativa as amostras adicionais de relevo e rugosidade. F3 mostra a resolução interna e a taxa de quadros. A IA só monta o Firewall do andar atual e recria o reforço na troca de andar. O cálculo de rota dos caçadores usa distância direta em passos, sem alocar o caminho inteiro a cada quadro.
+Os materiais em `src/game/textures.ts` guardam altura no canal vermelho e rugosidade no verde. As texturas procedurais são geradas uma vez por andar e reaproveitadas em retry, pausa e retorno ao menu (o cache mantém os dois últimos andares), com anisotropia ajustada pelo limite da GPU. Ajuste o relevo em `bumpScale` e o contraste das luzes em `src/game/visuals.ts`. F2 abre Vídeo. A resolução interna máxima, a definição das texturas e as sombras da lanterna têm níveis independentes. Sombras baixas desligam o mapa de sombras, médias usam 512 px e altas usam 1024 px. Texturas baixas desligam o relevo e a rugosidade variável. Resolução dinâmica ajusta a escala sob carga, sem mudar os outros níveis. F3 mostra a resolução interna e a taxa de quadros. A IA só monta o Firewall do andar atual e recria o reforço na troca de andar. O cálculo de rota dos caçadores usa distância direta em passos, sem alocar o caminho inteiro a cada quadro.
 
 ## Regressão no navegador
 
@@ -96,7 +96,7 @@ $env:NODE_PATH = Join-Path $qa 'node_modules'
 node tests/campaign.cjs
 ```
 
-O teste usa um perfil isolado com movimento reduzido. Percorre os sete andares para cada final, alterna F2 e verifica o LOG, o PIN, a sobrecarga, a chave e o elevador. Os perseguidores aguardam durante essas rotas e as falas do elevador são avançadas automaticamente. Uma segunda etapa testa a patrulha, a entrada do reforço, a captura e a repetição nos sete andares. Para avaliar dificuldade e ritmo, jogue também em tempo real.
+O teste verifica Esc e F2 e usa um perfil isolado com movimento reduzido. Percorre os sete andares para cada final, verifica o LOG, o PIN, a sobrecarga, a chave e o elevador. Os perseguidores aguardam durante essas rotas e as falas do elevador são avançadas automaticamente. Uma segunda etapa testa a patrulha, a entrada do reforço, a captura e a repetição nos sete andares. Para avaliar dificuldade e ritmo, jogue também em tempo real.
 
 ## Projeto
 

@@ -11,7 +11,37 @@ export const labels = {
 };
 export type Action = keyof typeof labels;
 export const actions = Object.keys(labels) as Action[];
+export const qualityNames = {
+  low: "Baixa",
+  medium: "Média",
+  high: "Alta",
+} as const;
+export type Quality = keyof typeof qualityNames;
+export const videoLimits = {
+  low: { width: 920, height: 575, texture: 256, anisotropy: 1, shadow: 0 },
+  medium: {
+    width: 1280,
+    height: 800,
+    texture: 512,
+    anisotropy: 4,
+    shadow: 512,
+  },
+  high: {
+    width: 1920,
+    height: 1200,
+    texture: 1024,
+    anisotropy: 8,
+    shadow: 1024,
+  },
+};
+export const videoDefaults = () => ({
+  resolution: "medium" as Quality,
+  textures: "high" as Quality,
+  shadows: "low" as Quality,
+  adaptive: true,
+});
 export const defaults = () => ({
+  ...videoDefaults(),
   sensitivity: 0.75,
   invert: false,
   brightness: 1,
@@ -43,7 +73,14 @@ function load() {
   const p = defaults();
   try {
     const v = JSON.parse(localStorage.getItem(slot) ?? "null");
+    if (localStorage.getItem("np-fast") === "1") {
+      p.resolution = p.textures = "low";
+    }
     if (!v) return p;
+    for (const key of ["resolution", "textures", "shadows"] as const)
+      if (typeof v[key] === "string" && Object.hasOwn(qualityNames, v[key]))
+        p[key] = v[key] as Quality;
+    if (typeof v.adaptive === "boolean") p.adaptive = v.adaptive;
     for (const [k, min, max] of [
       ["sensitivity", 0.05, 3],
       ["brightness", 0.65, 1.5],

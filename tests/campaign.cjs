@@ -76,9 +76,7 @@ async function campaign(expected) {
       g.ui.reinforced && g.hunters[1].next >= 0 && g.ui.objective === "key",
       "reforço e chave",
     );
-    key("F2");
     g.render();
-    key("F2");
     walk(g.target);
     check(g.ui.objective === "gate", "coleta da chave");
     walk(m.center);
@@ -171,6 +169,51 @@ async function keypad(page) {
   await page.waitForSelector(".keypad", { state: "detached" });
 }
 
+async function pauseAndVideo(page) {
+  const press = (code) => page.keyboard.press(code);
+  const status = (name) =>
+    page.waitForFunction((name) => window.testGame.ui.status === name, name);
+  await page.locator("button").first().click();
+  await status("play");
+  await press("Escape");
+  await status("pause");
+  await press("s");
+  assert.equal(await page.evaluate(() => window.testGame.ui.status), "pause");
+  await press("Tab");
+  assert.equal(
+    await page.evaluate(() => document.activeElement.tagName),
+    "BUTTON",
+  );
+  await press("Escape");
+  await status("play");
+  await press("F2");
+  await page.waitForSelector("dialog[open] .video-row");
+  await page
+    .getByRole("group", { name: "Texturas" })
+    .getByRole("button", { name: "Baixa" })
+    .click();
+  await page
+    .getByRole("group", { name: "Sombras da lanterna" })
+    .getByRole("button", { name: "Média" })
+    .click();
+  await press("Escape");
+  await page.waitForSelector("dialog", { state: "detached" });
+  await status("pause");
+  await press("Escape");
+  await status("play");
+  await page.waitForFunction(() => window.testGame.audio.clips.size === 7);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const g = window.testGame;
+      return [
+        g.video.textures,
+        g.light.shadow.mapSize.width,
+        g.audio.line("KAI", "Íris. Eu morri?"),
+      ];
+    }),
+    ["low", 512, 0],
+  );
+}
 async function run() {
   const browser = await chromium.launch({
     channel: process.env.NP_BROWSER || "msedge",
@@ -201,6 +244,8 @@ async function run() {
         .getEntriesByType("resource")
         .find((e) => e.name.includes("/maze.ts")).name;
     });
+    await pauseAndVideo(page);
+    console.log("OK Esc, foco da pausa, F2 e rádio da Kai");
     for (const ending of [
       "solitary",
       "echo_ghost",
