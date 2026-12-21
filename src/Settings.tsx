@@ -1,0 +1,156 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  actions,
+  labels,
+  defaults,
+  keyName,
+  prefs,
+  save,
+  subscribe,
+  validKey,
+  type Action,
+} from "./game/settings";
+export function useSettings() {
+  return useSyncExternalStore(subscribe, prefs);
+}
+export default function Settings({ close }: { close: () => void }) {
+  const p = useSettings(),
+    [binding, setBinding] = useState<Action | null>(null),
+    [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  function assign(code: string) {
+    if (!binding) return;
+    if (code === "Escape") {
+      setBinding(null);
+      setError("");
+      return;
+    }
+    const taken = actions.find((k) => p.keys[k] === code && k !== binding);
+    if (taken || !validKey(code)) {
+      setError(
+        taken
+          ? "Tecla em uso • " + labels[taken]
+          : "Tecla reservada. Use uma letra livre, número, Ctrl, Shift ou clique direito.",
+      );
+      return;
+    }
+    save({ keys: { ...p.keys, [binding]: code } });
+    setError("");
+    setBinding(null);
+  }
+  return (
+    <dialog
+      className="settings"
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        assign("Mouse2");
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (binding) {
+          e.preventDefault();
+          assign(e.code);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
+      <header>
+        <b>AJUSTES E CONTROLES</b>
+        <button onClick={close}>Voltar [Esc]</button>
+      </header>
+      <div className="prefs">
+        <div>
+          {(
+            [
+              ["sensitivity", "Sensibilidade", 0.05, 3, 0.05],
+              ["brightness", "Exposição", 0.65, 1.5, 0.05],
+              ["volume", "Volume geral", 0, 100, 1],
+            ] as const
+          ).map(([k, title, min, max, step]) => (
+            <label key={k}>
+              {title}
+              <output>{k === "volume" ? p[k] + "%" : p[k].toFixed(2)}</output>
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={p[k]}
+                onChange={(e) => save({ [k]: Number(e.target.value) })}
+              />
+            </label>
+          ))}
+          <label>
+            <input
+              type="checkbox"
+              checked={p.invert}
+              onChange={() => save({ invert: !p.invert })}
+            />{" "}
+            Inverter eixo Y
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={p.muted}
+              onChange={() => save({ muted: !p.muted })}
+            />{" "}
+            Silenciar áudio
+          </label>
+          <button onClick={() => save({ sensitivity: 0.75 })}>
+            Resetar sensibilidade
+          </button>
+          <p className="fixed-keys">
+            <b>Teclas fixas:</b> Esc pausa · ←/→ olham · T rastreia · Tab
+            amplia · Espaço ou clique avança · R compartilha · X sobrecarrega ·
+            M silencia · F2 modo leve · F3 FPS · 0–9, ⌫ e Enter no painel.
+            Teclas reservadas não podem ser remapeadas.
+          </p>
+        </div>
+        <div>
+          {actions.map((k) => (
+            <button
+              key={k}
+              className="binding"
+              onClick={() => {
+                setBinding(k);
+                setError("");
+              }}
+            >
+              {labels[k]}
+              <b>{binding === k ? "Pressione…" : keyName(p.keys[k])}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+      <footer>
+        <span role="status">
+          {error ||
+            (binding
+              ? "Esc cancela a troca."
+              : "Esc sempre pausa. As alterações são salvas automaticamente.")}
+        </span>
+        <button
+          onClick={() => {
+            save(defaults());
+            setBinding(null);
+            setError("");
+          }}
+        >
+          Restaurar padrões
+        </button>
+      </footer>
+    </dialog>
+  );
+}

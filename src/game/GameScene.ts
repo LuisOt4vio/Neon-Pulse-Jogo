@@ -1,0 +1,2020 @@
+import { command, prefs, save, subscribe } from "./settings";
+import { memories, unlocked, remember } from "./memories";
+import { note, pinPress } from "./puzzles";
+import { senses, mind, detect } from "./perception";
+import { Dialogue } from "./dialogue";
+import { shots, type IntroClock } from "./prologue";
+import { panel, Radar } from "./records";
+import { protocol, Probes } from "./protocols";
+import {
+  outcome,
+  firstFragment,
+  trust,
+  checkpoint,
+  history,
+  empty,
+  persist,
+  crossing,
+  beats,
+  files,
+  count,
+  type Line,
+} from "./story";
+import { chipBatch } from "./hardware";
+import * as T from "three";
+import { access } from "./access";
+import { firewall, warden } from "./Firewall";
+import {
+  at,
+  index,
+  orbs,
+  patrol,
+  spawnNode,
+  records,
+  start,
+  path,
+  center,
+  levels,
+  loadFloor,
+  slide,
+  predict,
+  keyLocation,
+  reinforcement,
+  distance,
+  nextStep,
+  open,
+  cell,
+  N,
+} from "./maze";
+import { AudioEngine } from "./AudioEngine";
+import { CAPTURE, captureFov, capturePulse, captureShake } from "./capture";
+import { disposeSurfaces } from "./textures";
+import { peripheral, architecture, haloTexture, torchOptics } from "./visuals";
+type Status = "capture" | "menu" | "play" | "pause" | "dead" | "win";
+export type HUD = {
+  canContinue: boolean;
+  burned: number;
+  shared: boolean;
+  scene: boolean;
+  transfer: number;
+  trace: "hidden" | "search" | "detected";
+  ending: ReturnType<typeof outcome> | null;
+  bond: number;
+  stunned: boolean;
+  drained: boolean;
+  purging: boolean;
+  evidence: number;
+  note: boolean;
+  terminal: "" | "note" | "code";
+  pin: string;
+  denied: boolean;
+  quiet: boolean;
+  hack: number;
+  marked: boolean;
+  pulse: boolean;
+  scramble: boolean;
+  scan: number;
+  speaker: string;
+  floor: number;
+  objective: "memory" | "key" | "gate";
+  nearGate: boolean;
+  opening: boolean;
+  status: Status;
+  act: number;
+  count: number;
+  energy: number;
+  timer: number;
+  torch: boolean;
+  msg: string;
+  flash: number;
+  muted: boolean;
+  reason: string;
+  locked: boolean;
+  bearing: number | null;
+  threat: number;
+  warning: boolean;
+  reinforced: boolean;
+  performance: string;
+  modeNotice: string;
+};
+export const initial: HUD = {
+  canContinue: false,
+  burned: 0,
+  shared: false,
+  scene: false,
+  transfer: 0,
+  trace: "hidden",
+  ending: null,
+  bond: 0,
+  stunned: false,
+  drained: false,
+  purging: false,
+  evidence: 0,
+  note: false,
+  terminal: "",
+  pin: "",
+  denied: false,
+  quiet: false,
+  hack: 0,
+  marked: false,
+  pulse: false,
+  scramble: false,
+  scan: -1,
+  speaker: "ÍRIS",
+  floor: 0,
+  objective: "memory",
+  nearGate: false,
+  opening: false,
+  status: "menu",
+  act: 0,
+  count: 0,
+  energy: 100,
+  timer: 30,
+  torch: true,
+  msg: "",
+  flash: 0,
+  muted: false,
+  reason: "",
+  locked: false,
+  bearing: null,
+  threat: 0,
+  warning: false,
+  reinforced: false,
+  performance: "",
+  modeNotice: "",
+};
+const palette = [0x00f0ff, 0xff00aa, 0x21ff81, 0xffdc00, 0xff1539].map(
+  (n) => new T.Color(n),
+);
+function readFloor() {
+  try {
+    const raw = localStorage.getItem(checkpoint);
+    const n = Number(raw);
+    if (raw !== null && Number.isInteger(n) && levels[n]) return n;
+  } catch {
+    return undefined;
+  }
+}
+export class GameScene {
+  private view = new T.PerspectiveCamera(CAPTURE.fov, 1, 0.045, 62);
+  private scene = new T.Scene();
+  private fog = new T.FogExp2(0x000405, 0.105);
+  private neon = palette[0].clone();
+  private renderer: T.WebGLRenderer;
+  readonly dialogue = new Dialogue();
+  private audio?: AudioEngine;
+  private light = new T.SpotLight(
+    0xc4eaff,
+    torchOptics.intensity,
+    torchOptics.range,
+    torchOptics.angle,
+    torchOptics.penumbra,
+    1.5,
+  );
+  // Estúdio só na camada 1: retratos do menu e a câmera de captura.
+  private studioKey = new T.DirectionalLight(0xd6e6ff, 2.7);
+  private studioFill = new T.DirectionalLight(0x8098d0, 1.4);
+  private studioRim = new T.DirectionalLight(0xffffff, 3);
+  private map = haloTexture();
+  private edge = peripheral();
+  private chips = chipBatch(Math.max(...levels.map((l) => l.quota)));
+  private card = new T.Object3D();
+  private order: number[] = [];
+  private depths = new Float32Array(N * N);
+  private lastHud?: HUD;
+  private pressure = 0;
+  private motionPref = matchMedia("(prefers-reduced-motion: reduce)");
+  private get reduceMotion() {
+    return this.motionPref.matches;
+  }
+  private recoverAt = 0;
+  private reinforcementAt = 0;
+  private lastKeys = levels.map(() => -1);
+  private surgeAt = 0;
+  private remaining = new Set(orbs);
+  private routePoints = new T.BufferAttribute(
+    new Float32Array((N * N + 2) * 3),
+    3,
+  ).setUsage(T.DynamicDrawUsage);
+  private guide = new T.Line(
+    new T.BufferGeometry().setAttribute("position", this.routePoints),
+    new T.LineBasicMaterial({ color: 0xcdffff }),
+  );
+  private access = access(this.map);
+  private walls = new T.Group();
+  private built = -1;
+
+  private sprint = false;
+  private savedFloor = readFloor();
+  private floor = this.savedFloor ?? 0;
+  private suspended = false;
+  private log = history();
+  get campaign() {
+    return this.log;
+  }
+  private detected = false;
+  private quietFor = 0;
+  private ignoredAlert = 0;
+  private exposedFor = 0;
+  private track(
+    event: "detections" | "ignoredIrisWarnings" | "deaths" | "echoWhispersSeen",
+  ) {
+    this.log.metrics[event]++;
+    persist(this.log);
+  }
+  private trackPursuit(dt: number) {
+    if (this.ui.trace === "detected") {
+      if (!this.detected) this.track("detections");
+      this.detected = true;
+      this.quietFor = 0;
+    } else if ((this.quietFor += dt) >= 1) this.detected = false;
+    // Um aviso, no máximo uma infração. Dá tempo de soltar Shift ou apagar a luz.
+    if (
+      this.time < this.warningUntil &&
+      this.ui.torch &&
+      this.sprint &&
+      this.ignoredAlert !== this.warningUntil
+    ) {
+      if ((this.exposedFor += dt) >= 0.55) {
+        this.ignoredAlert = this.warningUntil;
+        this.track("ignoredIrisWarnings");
+      }
+    } else this.exposedFor = 0;
+  }
+  private probes = new Probes();
+  private lines: Line[] = [];
+  private drainUntil = 0;
+
+  private past: number[] = [];
+  private lastNode = -1;
+
+  private rack = panel();
+  private clue = note();
+  private clueId = -1;
+  private hackUntil = 0;
+  private walking = false;
+  private cone = new T.Mesh(
+    new T.CircleGeometry(1, 24, -0.47, 0.94)
+      .rotateX(-Math.PI / 2)
+      .rotateY(-Math.PI / 2),
+    new T.MeshBasicMaterial({
+      color: 0xff1535,
+      transparent: true,
+      opacity: 0.19,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+  );
+  private wave = new T.Mesh(
+    new T.RingGeometry(0.976, 1, 72).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({
+      color: 0xbd4aff,
+      transparent: true,
+      opacity: 0.81,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+  );
+  private nextBait = 0;
+  private unsubscribe: () => void;
+  private configure = () => {
+    const p = prefs();
+    this.ui.muted = p.muted;
+    this.audio?.mute(p.muted, p.volume);
+    this.renderer.toneMappingExposure = p.brightness;
+    this.send();
+  };
+  private scenery?: ReturnType<typeof architecture>;
+  private radar: Radar;
+  private prompted041 = false;
+  private readingUntil = 0;
+  private deferred = "";
+  private target = -1;
+  private makeHunter(i: number) {
+    return {
+      ...(i >= 3
+        ? protocol(i)
+        : i === 2
+          ? warden()
+          : firewall(i === 1)),
+      brain: mind(),
+      trail: -1,
+      next: -1,
+      wait: 0,
+      patrol: 0,
+      turn: 0,
+      burst: 0,
+      recharge: 0,
+    };
+  }
+  // Cada andar monta só o seu Firewall; os anteriores são descartados ao trocar
+  // de andar, e a ala auxiliar é recriada no mesmo lugar (sem custo no boot).
+  private foes: (ReturnType<GameScene["makeHunter"]> | undefined)[] = [];
+  private disposeHunter(root: T.Object3D) {
+    this.scene.remove(root);
+    root.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        if (o instanceof T.InstancedMesh) o.dispose();
+        o.geometry.dispose();
+        o.material.map?.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+  private hunters: ReturnType<GameScene["makeHunter"]>[] = [];
+
+  private keys = new Set<string>();
+  private pos = { ...at(start) };
+  private yaw = 0;
+  private pitch = 0;
+  private stride = 0;
+  private tired = false;
+  private ui = { ...initial };
+  private last = 0;
+  private time = 0;
+  private frame = 0;
+  private until = 0;
+  private stamp = 0;
+  readonly intro: IntroClock = { elapsed: 0, shot: -1, hold: 0 };
+  private nextHint = 0;
+  private guideUntil = 0;
+  private waypoint = -1;
+  private quality = 1;
+  private fast = false;
+  private stalls = 0;
+  private modeUntil = 0;
+  private stats = false;
+  private stable = 0;
+  private sample = 0;
+  private frames = 0;
+  private hidden = false;
+  private warningUntil = 0;
+  constructor(
+    private canvas: HTMLCanvasElement,
+    mapCanvas: HTMLCanvasElement,
+    private publish: (hud: HUD) => void,
+    private updateSession: (reset?: boolean) => number,
+  ) {
+    try {
+      this.fast = localStorage.getItem("np-fast") === "1";
+    } catch {}
+    this.radar = new Radar(mapCanvas);
+    remember(this.log.saved);
+    this.scene.add(this.rack.mesh, this.clue.mesh);
+    this.renderer = new T.WebGLRenderer({
+      canvas,
+      antialias: false,
+      powerPreference: "high-performance",
+    });
+    this.renderer.toneMapping = T.ACESFilmicToneMapping;
+    this.unsubscribe = subscribe(this.configure);
+    this.scene.fog = this.fog;
+    this.scene.background = this.fog.color;
+    this.scene.add(
+      this.view,
+      new T.AmbientLight(0x8796bf, 0.026),
+      this.light,
+      this.light.target,
+    );
+    const studio: [T.DirectionalLight, number, number, number][] = [
+      [this.studioKey, 2.4, 3.2, 3.6],
+      [this.studioFill, -3.2, 1.1, 2.4],
+      [this.studioRim, -1.8, 2.7, -3.4],
+    ];
+    for (const [light, x, y, z] of studio) {
+      light.position.set(x, y, z);
+      light.target.position.set(0, 0.35, 0);
+      light.layers.set(1);
+      this.scene.add(light, light.target);
+    }
+    this.guide.frustumCulled = false;
+    this.scene.add(this.walls, this.access.gate, this.access.key, this.guide);
+    this.cone.frustumCulled = false;
+    this.scene.add(this.wave, this.cone);
+    this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
+    this.resize();
+    this.setup();
+    this.configure();
+    this.yaw = 0.46;
+    this.pitch = -0.095;
+    window.addEventListener("resize", this.resize);
+    window.addEventListener("keydown", this.down);
+    window.addEventListener("keyup", this.up);
+    window.addEventListener("blur", this.pause);
+    document.addEventListener("mousemove", this.mouse);
+    document.addEventListener("pointerlockchange", this.lockChange);
+    canvas.addEventListener("click", this.clickCanvas);
+    canvas.addEventListener("contextmenu", this.context);
+    canvas.addEventListener("mousedown", this.right);
+    window.addEventListener("mouseup", this.right);
+    this.frame = requestAnimationFrame(this.loop);
+  }
+  private resize = () => {
+    this.hidden = false;
+    const w = innerWidth,
+      h = innerHeight,
+      s =
+        Math.min(
+          devicePixelRatio,
+          (this.fast ? 920 : 1280) / w,
+          (this.fast ? 575 : 800) / h,
+        ) * this.quality;
+    const width = Math.max(1, Math.floor(w * s)),
+      height = Math.max(1, Math.floor(h * s));
+    if (this.canvas.width !== width || this.canvas.height !== height)
+      this.renderer.setSize(width, height, false);
+    this.view.aspect = w / h;
+    this.view.updateProjectionMatrix();
+  };
+  private setup() {
+    this.prompted041 = false;
+    this.studioRim.color
+      .setHex(levels[this.floor].tint)
+      .lerp(new T.Color(0xeaf2ff), 0.3);
+    if (this.floor !== this.built) {
+      loadFloor(this.floor);
+      if (this.built >= 0) {
+        const old = this.foes[this.built];
+        if (old) this.disposeHunter(old.root);
+        this.foes[this.built] = undefined;
+      }
+      const oldWing = this.hunters[1];
+      if (oldWing) this.disposeHunter(oldWing.root);
+      const active = (this.foes[this.floor] ??= this.makeHunter(this.floor));
+      // Camada 1: luzes de estúdio e câmera de captura/menu.
+      active.root.traverse((o) => o.layers.enable(1));
+      const wing = this.makeHunter(this.floor);
+      wing.root.visible = false;
+      this.hunters = [active, wing];
+      this.scene.add(wing.root);
+      this.scene.add(active.root);
+      for (const o of this.walls.children)
+        if (o instanceof T.Mesh || o instanceof T.Line) {
+          if (o instanceof T.InstancedMesh) o.dispose();
+          o.geometry.dispose();
+          o.material.dispose();
+        }
+      this.walls.clear();
+      this.scenery = architecture(
+        this.walls,
+        this.neon,
+        this.floor,
+        Math.max(1, this.renderer.capabilities.getMaxAnisotropy()),
+      );
+      this.built = this.floor;
+      this.renderer.compile(this.scene, this.view);
+    }
+    this.detected = false;
+    this.quietFor = this.ignoredAlert = this.exposedFor = 0;
+    this.readingUntil = 0;
+    this.deferred = "";
+    this.wave.visible = this.cone.visible = false;
+    this.nextBait = 6;
+    this.walking = false;
+    this.hackUntil = 0;
+    this.clueId = this.clue.show(this.floor);
+    this.rack.show(
+      this.floor,
+      !!(this.log.saved & (1 << this.floor)),
+      !!(this.log.burned & (1 << this.floor)),
+    );
+    this.probes.reset(this.floor);
+    this.lines = [];
+    this.past = [];
+    this.lastNode = -1;
+    this.drainUntil = this.recoverAt = 0;
+    this.radar.reset();
+    this.access.reset();
+    this.chips.count = 0;
+    this.warningUntil = this.pressure = this.surgeAt = 0;
+    this.time =
+      this.yaw =
+      this.pitch =
+      this.stride =
+      this.until =
+      this.nextHint =
+        0;
+    this.tired = this.sprint = false;
+    this.keys.clear();
+    this.radar.expand(false);
+    this.pos = { ...at(start) };
+    this.frames = this.sample = this.stalls = this.stable = 0;
+    this.ui = {
+      ...initial,
+      floor: this.floor,
+      canContinue:
+        this.savedFloor !== undefined || !!(this.log.saved | this.log.burned),
+      evidence: this.log.saved,
+      burned: this.log.burned,
+      shared: this.log.shared,
+      muted: this.ui.muted,
+      locked: document.pointerLockElement === this.canvas,
+    };
+    this.remaining = new Set(orbs);
+
+    this.target = -1;
+
+    this.spawn(this.hunters[0], spawnNode(this.floor));
+    this.hunters[1].next = -1;
+    this.hunters[1].root.visible = false;
+    this.route();
+  }
+  private spawn(f: GameScene["hunters"][number], i: number) {
+    const p = at(i);
+    f.root.position.set(p.x, 1.52, p.z);
+    f.state.travel = f.state.drive = f.turn = f.burst = f.recharge = 0;
+    f.root.rotation.set(0, 0, 0);
+    f.brain = mind();
+    f.trail = -1;
+    f.next = i;
+    f.wait = 0;
+    f.patrol = 0;
+  }
+  private route() {
+    const from = index(this.pos.x, this.pos.z);
+    const points =
+      this.ui.objective !== "memory"
+        ? path(from, this.target)
+        : path(from, this.remaining).slice(0, this.floor === 0 ? 5 : 3);
+    this.waypoint = points[1] ?? points[0];
+    if (this.ui.objective === "gate" && from === center)
+      this.waypoint = center + 1;
+    let n = 0;
+    if (points.length === 1)
+      this.routePoints.setXYZ(n++, this.pos.x, 0.035, this.pos.z);
+    for (const i of points) {
+      const p = at(i);
+      this.routePoints.setXYZ(n++, p.x, 0.035, p.z);
+    }
+    if (this.ui.objective === "gate") {
+      const gate = at(center);
+      this.routePoints.setXYZ(n++, gate.x + 1.76, 0.035, gate.z);
+    }
+    this.guide.geometry.setDrawRange(0, n);
+    this.routePoints.clearUpdateRanges();
+    this.routePoints.addUpdateRange(0, n * 3);
+    this.routePoints.needsUpdate = true;
+    this.guideUntil = this.time + (this.floor === 0 ? 3 : 1.75);
+  }
+  private send() {
+    this.ui.bond = trust(this.log);
+    const prev = this.lastHud;
+    if (
+      prev &&
+      Object.keys(prev).every(
+        (k) => prev[k as keyof HUD] === this.ui[k as keyof HUD],
+      )
+    )
+      return;
+    this.lastHud = { ...this.ui };
+    this.publish(this.lastHud);
+  }
+  private say(msg: string) {
+    if (this.time < this.readingUntil) {
+      this.deferred = msg;
+      return;
+    }
+    this.present("ÍRIS", msg);
+  }
+  private present(speaker: string, msg: string) {
+    if (speaker === "THE ECHO") this.track("echoWhispersSeen");
+    this.ui.speaker = speaker;
+    this.ui.msg = msg;
+    const tense = trust(this.log) < 0 || (!this.ui.scene && this.ui.act >= 1);
+    const duration = this.dialogue.start(speaker, msg, this.time, tense);
+    this.until =
+      this.time + Math.max(2.5, 0.9 + msg.length * 0.048, duration + 1.3);
+  }
+  private advanceText() {
+    if (this.ui.opening) {
+      const i = this.intro.shot;
+      if (i >= 0 && (!this.dialogue.finish() || this.reduceMotion))
+        this.intro.elapsed = shots[i].end;
+    } else if (this.ui.msg && (!this.dialogue.finish() || this.reduceMotion)) {
+      this.until = this.readingUntil = 0;
+    }
+  }
+  private clickCanvas = () => {
+    if (this.ui.status !== "play" || this.ui.terminal) return;
+    this.advanceText();
+    if (!this.ui.locked) this.lock();
+  };
+  private lock = () => {
+    if (this.ui.status === "play")
+      try {
+        this.canvas.requestPointerLock()?.catch(() => {});
+      } catch {
+        /* Q/E continuam disponíveis */
+      }
+  };
+  private lockChange = () => {
+    const was = this.ui.locked;
+    this.ui.locked = document.pointerLockElement === this.canvas;
+    if (!this.ui.locked && was && !this.ui.terminal) this.pause();
+    this.send();
+  };
+  private mouse = (e: MouseEvent) => {
+    if (
+      this.ui.status !== "play" ||
+      this.ui.opening ||
+      this.ui.terminal ||
+      this.ui.scene ||
+      !this.ui.locked
+    )
+      return;
+    const p = prefs();
+    this.yaw -= e.movementX * 0.0023 * p.sensitivity;
+    this.pitch = T.MathUtils.clamp(
+      this.pitch - e.movementY * 0.0021 * p.sensitivity * (p.invert ? -1 : 1),
+      -1.18,
+      1.18,
+    );
+  };
+  private resetCampaign() {
+    this.suspended = false;
+    this.floor = 0;
+    this.savedFloor = undefined;
+    try {
+      localStorage.removeItem(checkpoint);
+    } catch {}
+    this.log = empty();
+    persist(this.log);
+    this.updateSession(true);
+  }
+  newCampaign = () => {
+    this.resetCampaign();
+    this.startGame(true);
+  };
+  startGame = (fresh = false) => {
+    const paused = this.ui.status === "pause" || this.suspended;
+    this.suspended = false;
+    if (this.ui.status === "win") {
+      this.resetCampaign();
+      fresh = true;
+    }
+    const retry = this.ui.status === "dead";
+    if (!paused) {
+      this.saveFloor(this.floor);
+      this.setup();
+    }
+    this.audio ??= new AudioEngine();
+    this.audio.mute(this.ui.muted, prefs().volume);
+    this.audio.resume();
+    this.ui.status = "play";
+    if (paused && this.ui.scene) this.render();
+    this.last = performance.now();
+    if (!paused) {
+      if (retry) this.say("Você voltou. " + levels[this.floor].intro);
+      else if (fresh) {
+        this.ui.opening = true;
+        Object.assign(this.intro, { elapsed: 0, shot: -1, hold: 0 });
+        this.ui.torch = false;
+      } else this.arrive();
+    }
+    this.send();
+    this.lock();
+  };
+  pause = () => {
+    if (this.ui.status !== "play") return;
+    this.ui.status = "pause";
+    this.keys.clear();
+    this.intro.hold = 0;
+    this.radar.expand(false);
+    this.audio?.pause();
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.send();
+  };
+  menu = () => {
+    if (this.ui.status === "win") this.resetCampaign();
+    this.audio?.pause();
+    this.hidden = false;
+    this.suspended = this.ui.status === "pause";
+    if (this.suspended) this.ui.status = "menu";
+    else this.setup();
+    this.send();
+  };
+  mute = () => {
+    save({ muted: !prefs().muted });
+  };
+  private context = (e: MouseEvent) => e.preventDefault();
+  private right = (e: MouseEvent) => {
+    if (e.button !== 2 || this.ui.status !== "play") return;
+    const action = command("Mouse2");
+    if (!action) return;
+    if (e.type === "mouseup") this.keys.delete(action);
+    else this.down(new KeyboardEvent("keydown", { code: "Mouse2" }));
+  };
+  terminalPress = (key: string) => {
+    if (this.ui.status !== "play" || !this.ui.terminal) return;
+    this.terminalKey(key);
+  };
+  private terminalKey(key: string) {
+    const u = this.ui;
+    if (
+      key === "Escape" ||
+      (u.terminal === "note" &&
+        (key === "Enter" || key === "NumpadEnter" || command(key) === "KeyE"))
+    ) {
+      u.terminal = "";
+      this.lock();
+    } else if (u.terminal === "code") {
+      const result = pinPress(this.floor, u.pin, key);
+      if (result.action === "accept") {
+        u.pin = result.pin;
+        u.denied = false;
+        u.terminal = "";
+        this.hackUntil = this.time + 25;
+        this.log.hacked |= 1 << this.floor;
+        this.resolvePanel(false, false);
+        this.audio?.door();
+        this.lock();
+      } else if (result.action === "digit") {
+        if (result.pin !== u.pin) {
+          u.pin = result.pin;
+          u.denied = false;
+          this.audio?.click();
+        }
+      } else if (result.action === "erase") {
+        u.pin = result.pin;
+        u.denied = false;
+      } else if (result.action === "deny") {
+        u.pin = "";
+        u.denied = true;
+        this.audio?.interference();
+      }
+    }
+    this.send();
+  }
+  private down = (e: KeyboardEvent) => {
+    if (document.querySelector("dialog[open]")) return;
+    if (this.ui.status === "play" && this.ui.terminal) {
+      if (e.code === "Tab") {
+        e.preventDefault();
+        const keys = Array.from(
+          document.querySelectorAll<HTMLButtonElement>(".keypad-keys button"),
+        );
+        const i = keys.findIndex((button) => button === document.activeElement);
+        const next = e.shiftKey ? (i <= 0 ? keys.length - 1 : i - 1) : i + 1;
+        (keys[next] ?? keys[0])?.focus();
+        return;
+      }
+      // Deixe o navegador acionar o botão selecionado pelo teclado.
+      if (
+        !e.repeat &&
+        (e.code === "Space" || e.code === "Enter") &&
+        e.target instanceof HTMLButtonElement &&
+        e.target.closest(".keypad-keys")
+      )
+        return;
+      e.preventDefault();
+      if (!e.repeat) this.terminalKey(e.code);
+      return;
+    }
+    if (this.ui.status === "play" && this.ui.opening && e.code === "Space") {
+      e.preventDefault();
+      if (!e.repeat) {
+        this.keys.add("Space");
+        this.advanceText();
+      }
+      return;
+    }
+    if (
+      this.ui.status === "play" &&
+      !this.ui.scene &&
+      !this.ui.opening &&
+      e.code === "Tab"
+    ) {
+      e.preventDefault();
+      this.radar.expand(true);
+      return;
+    }
+    if (e.metaKey || e.altKey) return;
+    if (e.repeat) {
+      if (this.ui.status === "play" && e.ctrlKey && command("ControlLeft"))
+        e.preventDefault();
+      return;
+    }
+    const key = command(e.code);
+    if (e.ctrlKey && command("ControlLeft") === "") return;
+    if (!key) return;
+    if (this.ui.status === "play" && e.ctrlKey) e.preventDefault();
+    if (this.ui.status !== "play") {
+      if (this.ui.status === "capture") {
+        if (key === "KeyM") this.mute();
+        return;
+      }
+      if (this.ui.status === "win" || this.ui.status === "menu") return;
+      if (
+        (key === "KeyR" ||
+          key === "Enter" ||
+          ((key === "Escape" || key === "KeyP") &&
+            this.ui.status === "pause")) &&
+        !(e.target instanceof HTMLButtonElement)
+      )
+        this.startGame();
+      return;
+    }
+    if (this.ui.opening && key !== "KeyM" && key !== "Escape" && key !== "KeyP")
+      return;
+    if (this.ui.msg && key === "Space") {
+      e.preventDefault();
+      this.advanceText();
+      return;
+    }
+    if (key.startsWith("Arrow") || key === "Space") e.preventDefault();
+    if (
+      key === "KeyE" &&
+      this.ui.nearGate &&
+      this.ui.objective === "gate" &&
+      !this.ui.scene &&
+      this.access.isOpen(this.time)
+    ) {
+      this.advance();
+      return;
+    }
+    if (
+      key === "KeyE" &&
+      !this.ui.scene &&
+      (this.ui.note ||
+        (this.ui.scan >= 0 && !(this.log.saved & (1 << this.floor))))
+    ) {
+      this.keys.clear();
+      this.ui.terminal = this.ui.note ? "note" : "code";
+      this.ui.pin = "";
+      this.ui.denied = false;
+      this.radar.expand(false);
+      this.audio?.codec();
+      if (this.ui.locked) document.exitPointerLock();
+      this.send();
+      return;
+    }
+    this.keys.add(key);
+    if (key === "Escape" || key === "KeyP") this.pause();
+    if (key === "KeyM") this.mute();
+    if (key === "F2") {
+      e.preventDefault();
+      this.fast = !this.fast;
+      this.quality = 1;
+      this.stalls = this.frames = this.sample = this.stable = 0;
+      try {
+        localStorage.setItem("np-fast", this.fast ? "1" : "0");
+      } catch {}
+      this.resize();
+      this.modeUntil = this.time + 1.4;
+      this.ui.modeNotice = this.fast ? "MODO LEVE" : "MODO NORMAL";
+    }
+    if (key === "F3") {
+      e.preventDefault();
+      this.stats = !this.stats;
+      this.ui.modeNotice = "";
+      this.ui.performance = this.stats ? "FPS …" : "";
+    }
+    if (key === "KeyF" && !this.ui.scene) {
+      this.ui.torch = !this.ui.torch;
+      this.audio?.click();
+    }
+    if (
+      !this.ui.scene &&
+      (key === "Space" || key === "KeyT") &&
+      this.time > this.nextHint
+    ) {
+      this.route();
+      this.nextHint = this.time + (this.floor === 0 ? 3 : 5);
+      this.audio?.codec();
+    }
+  };
+  private up = (e: KeyboardEvent) => {
+    if (e.code === "Tab") this.radar.expand(false);
+    this.keys.delete(command(e.code));
+  };
+  private capturedAt = 0;
+  private capture() {
+    this.ui.status = "capture";
+    this.capturedAt = performance.now();
+    this.keys.clear();
+    this.radar.expand(false);
+    this.view.layers.set(1);
+    this.audio?.capture(this.floor);
+    this.send();
+    this.renderCapture(0);
+  }
+  private renderCapture(t: number) {
+    const f = this.foes[this.floor]!;
+    if (t >= CAPTURE.end) {
+      this.view.layers.set(0);
+      this.resetCaptureCamera();
+      f.root.rotation.set(0, 0, 0);
+      this.spawn(this.hunters[0], spawnNode(this.floor));
+      this.hunters[1].next = -1;
+      this.hunters[1].root.visible = false;
+      return this.end(false, levels[this.floor].name + " / sinal apagado");
+    }
+    // Corte seco após o flash final. O corredor fica fora do enquadramento.
+    if (t < CAPTURE.start || t >= CAPTURE.cut) {
+      if (this.view.fov !== CAPTURE.fov) this.resetCaptureCamera();
+      this.renderer.clear();
+      return;
+    }
+    // O instante zero coincide com o ataque do buffer de áudio.
+    const motion = this.reduceMotion ? 0 : 1;
+    const pulse = capturePulse(this.floor);
+    const a = (t - CAPTURE.start) / (CAPTURE.cut - CAPTURE.start);
+    const strike = (delay: number, duration: number) =>
+      1 - Math.pow(1 - T.MathUtils.clamp((a - delay) / duration, 0, 1), 3);
+    let x = 0,
+      y = 0,
+      roll = 0,
+      depth = 1.53,
+      tempo = a;
+    switch (this.floor) {
+      case 0: // Sentinel trava a mira e dá uma segunda mordida.
+        depth = 3.8 - 2.1 * strike(0, 0.19) - 0.55 * strike(0.68, 0.14);
+        roll = 0.07 * Math.sin(a * 23);
+        break;
+      case 1: // Interceptor invade o quadro pela direita.
+        x = 2.9 * (1 - strike(0, 0.34)) - 0.17 * Math.sin(a * 9);
+        depth = 2.3 - 1.02 * strike(0.11, 0.23);
+        roll = -0.55 + x * 0.25 + 0.28 * strike(0.54, 0.15);
+        break;
+      case 2: // Warden cai de cima com o peso de uma prensa.
+        y = 2.7 * (1 - strike(0, 0.4)) - 0.091 * Math.sin(a * 10);
+        depth = 1.97 - 0.61 * strike(0.22, 0.13);
+        break;
+      case 3: // Mímico repete o bote com saltos de posição.
+        tempo = Math.floor(a * 13) / 13;
+        x = tempo < 0.23 ? -0.44 : tempo < 0.46 ? 0.38 : 0;
+        roll = x * 0.78;
+        depth = tempo < 0.46 ? 2.05 : 1.23;
+        break;
+      case 4: // Vigia alinha a lente com a câmera antes do zoom.
+        x = 0.35 * Math.sin(a * 12) * (1 - strike(0.25, 0.16));
+        depth = 2.16 - 0.98 * strike(0.41, 0.12);
+        break;
+      case 5: // Ceifador corta a tela na diagonal.
+        x = -1.8 + 2.12 * strike(0, 0.32) - 0.53 * strike(0.45, 0.18);
+        y = -0.52 * x;
+        roll = 0.9 - 1.42 * strike(0.12, 0.6);
+        depth = 1.65 - 0.44 * strike(0.42, 0.19);
+        break;
+      default: // Arconte recua e fecha a coroa sobre o jogador.
+        depth = 1.38 + 0.91 * Math.sin(a * Math.PI) - 0.28 * strike(0.74, 0.24);
+        roll = 0.47 * Math.sin(a * 6.28);
+    }
+    // Soco de FOV + tremor no impacto; desligados por prefers-reduced-motion.
+    const shake = motion * captureShake(this.floor, t);
+    const fov = motion ? captureFov(this.floor, t) : CAPTURE.fov;
+    if (this.view.fov !== fov) {
+      this.view.fov = fov;
+      this.view.updateProjectionMatrix();
+    }
+    const rate = pulse.rate;
+    this.view.position.set(
+      0.05 * shake * Math.sin(97 * rate * t),
+      100 + 0.042 * shake * Math.cos(79 * rate * t),
+      0,
+    );
+    this.view.rotation.set(
+      0.032 * shake * Math.sin(84 * rate * t),
+      0.048 * shake * Math.cos(67 * rate * t),
+      0.085 * pulse.roll * shake * Math.sin(43 * rate * t),
+    );
+    this.light.intensity = 0;
+    f.root.visible = true;
+    if (!motion) depth = 2.15;
+    const focus = f.eyeY - (this.floor === 4 ? 0 : 0.17);
+    const gap = [0.86, 0.79, 0.72, 0.67, 0.96, 0.81, 0.87][this.floor];
+    f.root.position.set(
+      motion * x * 0.79 + focus * Math.sin(motion * roll),
+      100 + motion * y * 0.81 - focus * Math.cos(motion * roll),
+      -f.eyeZ - gap * depth * 0.75,
+    );
+    f.beam.z = -2;
+    this.fog.density = 0.07;
+    f.state.attack = motion ? a : 0.23;
+    f.state.corridor = false;
+    f.state.stunned = false;
+    f.state.burst = true;
+    f.state.calm = this.reduceMotion;
+    f.root.rotation.set(0, -motion * x * 0.22, motion * roll);
+    f.animate(this.time + motion * tempo * 1.12, 2, depth, 0);
+    this.renderer.render(this.scene, this.view);
+  }
+  private resetCaptureCamera() {
+    this.view.fov = CAPTURE.fov;
+    this.view.updateProjectionMatrix();
+    this.view.position.set(0, 100, 0);
+    this.view.rotation.set(0, 0, 0);
+  }
+  private end(win: boolean, reason: string) {
+    if (!win) this.track("deaths");
+    this.ui.status = win ? "win" : "dead";
+    this.ui.reason = reason;
+    this.ui.flash = 1;
+    if (!this.capturedAt) this.audio?.end(win);
+    this.capturedAt = 0;
+    this.keys.clear();
+    this.radar.expand(false);
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.send();
+  }
+  private saveFloor(n: number) {
+    this.floor = n;
+    this.savedFloor = n;
+    try {
+      localStorage.setItem(checkpoint, String(n));
+    } catch {}
+  }
+  private collect(i: number) {
+    const u = this.ui,
+      level = levels[this.floor];
+    if (!this.remaining.delete(i)) return;
+
+    this.audio?.collect();
+    u.count++;
+    if (this.floor === 0 && u.count === 1) {
+      // Não cortar a fala atual nem pedir um cartão que Kai já encontrou.
+      this.lines = this.lines.filter((line) => line !== beats[0][3]);
+      this.lines.push(firstFragment);
+      if (!u.msg) this.nextLine();
+    }
+    this.guideUntil = 0;
+    if (u.count === Math.ceil(level.quota / 2)) {
+      u.act = 1;
+      this.warningUntil = this.time + 1.65;
+      u.flash = 0.56;
+      this.audio?.transition();
+      this.say(
+        this.floor === 0
+          ? "Eles te acharam! Não olha pra trás, corre!"
+          : levels[this.floor].intro,
+      );
+    }
+    // Do último cartão no Despertar a 65% das memórias no núcleo. Se o
+    // reforço não achar um ponto livre, tenta de novo na próxima coleta.
+    if (u.count >= level.reinforcementAt && !u.reinforced) {
+      const [lead, wing] = this.hunters;
+      const p = lead.root.position;
+      const site = reinforcement(this.floor, i, index(p.x, p.z), (q) => {
+        const pos = at(q);
+        return !this.visible(pos.x - this.pos.x, pos.z - this.pos.z, 1.65);
+      });
+      if (site !== undefined) {
+        this.reinforcementAt = this.time;
+        this.spawn(wing, site);
+        wing.wait = Math.max(lead.wait, 0.85);
+        u.reinforced = true;
+        this.exposedFor = 0;
+        this.warningUntil = this.time + 1.9;
+        this.audio?.codec();
+      }
+    }
+    if (u.count === level.quota) {
+      u.objective = "key";
+
+      this.remaining.clear();
+      const occupied = this.hunters
+        .filter((f) => f.next >= 0)
+        .map((f) => index(f.root.position.x, f.root.position.z));
+      this.target = keyLocation(
+        this.floor,
+        i,
+        occupied,
+        this.lastKeys[this.floor],
+        this.clueId,
+      );
+      this.lastKeys[this.floor] = this.target;
+      const p = at(this.target);
+      this.access.key.position.set(p.x, 1.2, p.z);
+      this.access.key.visible = true;
+      this.say("A chave apareceu. Segue a linha até ela.");
+      this.route();
+    } else if (u.count === 2 && this.floor === 0)
+      this.say("T localiza memórias. Procura os registros nos racks âmbar.");
+  }
+
+  private arrive(seenIntro = false) {
+    this.lines = [...beats[this.floor].slice(seenIntro ? 2 : 0)];
+    if (this.floor !== 0) this.lines.push(["ÍRIS", levels[this.floor].intro]);
+    if (this.floor === 2 && this.log.saved & 2)
+      this.lines.unshift([
+        "SINAL 041",
+        "Prometi segurar o canal. Agora é a sua vez.",
+      ]);
+    if (this.floor === 4 && this.log.shared)
+      this.lines.unshift([
+        "ÍRIS",
+        "Eu revi o final da fita. Vou ficar com você quando abrir aquele arquivo.",
+      ]);
+    this.nextLine();
+  }
+  private crossingLength = 0;
+  private nextLine() {
+    const line = this.lines.shift();
+    if (!line) {
+      if (this.ui.scene) this.completeFloor();
+      else this.ui.msg = "";
+      return;
+    }
+    if (this.ui.scene)
+      this.ui.transfer = 1 - this.lines.length / this.crossingLength;
+    this.present(...line);
+    this.readingUntil = this.until;
+    if (this.ui.scene) this.send();
+  }
+  private advance() {
+    if (this.ui.scene) return;
+    this.ui.scene = true;
+    this.keys.clear();
+    this.radar.expand(false);
+    this.ui.warning = false;
+    this.ui.flash = 0;
+    this.ui.threat = 0;
+    this.deferred = "";
+    this.audio?.lift();
+    const session = this.floor === 0 ? this.updateSession() : 0;
+    // A última fala do epílogo também pode vir do Echo. Fechar a rota antes dela.
+    if (this.floor === levels.length - 1) this.ui.ending = outcome(this.log);
+    this.lines = crossing(this.floor, this.log, session);
+    const memory = memories[this.floor];
+    if (unlocked(memory, this.log.saved))
+      this.lines.unshift([memory.speaker, memory.text]);
+    else this.audio?.interference();
+    this.crossingLength = this.lines.length;
+    this.nextLine();
+    this.send();
+  }
+  private completeFloor() {
+    if (this.floor === levels.length - 1) {
+      persist(empty());
+      try {
+        localStorage.removeItem(checkpoint);
+      } catch {}
+      this.ui.scene = false;
+      return this.end(true, "Sincronia concluída");
+    }
+    this.saveFloor(this.floor + 1);
+    this.setup();
+    this.ui.status = "play";
+    this.ui.flash = 0.24;
+    this.arrive();
+    this.send();
+  }
+  private investigate(dt: number, here: number, delta: number) {
+    const u = this.ui,
+      record = records[this.floor],
+      bit = 1 << this.floor;
+    const canShare =
+      this.floor === 3 && !!(this.log.saved & bit) && !this.log.shared;
+    if (
+      here !== record.id ||
+      (!canShare && (this.log.saved | this.log.burned) & bit)
+    ) {
+      u.scan = -1;
+      return;
+    }
+    if (u.scan < 0 && this.floor === 1 && !this.prompted041) {
+      this.prompted041 = true;
+      this.lines.unshift([
+        "SINAL 041",
+        "Eu lembro de uma porta. Por que continuo aqui?",
+      ]);
+      if (this.time >= this.until) this.nextLine();
+    }
+    const erase = this.keys.has("KeyX") && !canShare;
+    if (u.purging !== erase) {
+      u.scan = 0;
+      u.purging = erase;
+    }
+    u.scan =
+      (erase || (canShare && this.keys.has("KeyR"))) && delta < 0.0001
+        ? Math.max(0, u.scan) + dt / (erase ? 1.15 : canShare ? 1.25 : 2)
+        : 0;
+    if (u.scan < 1) return;
+    this.resolvePanel(erase, canShare);
+  }
+  private resolvePanel(erase: boolean, canShare: boolean) {
+    const u = this.ui,
+      bit = 1 << this.floor;
+    u.scan = -1;
+    let line: Line;
+    if (erase) {
+      this.log.burned |= bit;
+      u.burned = this.log.burned;
+      for (const f of this.hunters) {
+        f.wait = 1;
+        f.trail = records[this.floor].id;
+      }
+      for (let n = 0; n < 2 && this.remaining.size; n++)
+        this.collect(this.remaining.values().next().value!);
+      this.drainUntil = 0;
+      u.energy = 100;
+      line = [
+        "PULSE",
+        count(u.burned) >= 2
+          ? "Falha em cascata. O núcleo não sobreviverá à extração."
+          : "Registro perdido. Mais uma sobrecarga derruba o núcleo.",
+      ];
+      this.audio?.door();
+    } else if (canShare) {
+      this.log.shared = u.shared = true;
+      line = ["ÍRIS", "Recebi. Kai, aquela voz dando as ordens… é sua."];
+    } else {
+      this.log.saved |= bit;
+      u.evidence = this.log.saved;
+      remember(this.log.saved);
+      line = files[this.floor];
+      if (this.floor === 3) this.keys.delete("KeyR");
+      if (this.floor === 1) for (const f of this.hunters) f.wait = 4;
+    }
+    persist(this.log);
+    this.rack.show(this.floor, !erase, erase);
+    if (this.time < this.until) {
+      // A resposta do painel vem logo depois da pergunta, mesmo com leitura em curso.
+      this.lines.splice(this.lines[0]?.[0] === "SINAL 041" ? 1 : 0, 0, line);
+    } else {
+      this.lines.unshift(line);
+      this.nextLine();
+    }
+  }
+  private move(dt: number) {
+    if (this.ui.scene) return;
+
+    const u = this.ui,
+      keys = this.keys;
+    this.yaw +=
+      dt *
+      2.32 *
+      (Number(keys.has("KeyQ") || keys.has("ArrowLeft")) -
+        Number(keys.has("ArrowRight")));
+    const f =
+      Number(keys.has("KeyW") || keys.has("ArrowUp")) -
+      Number(keys.has("KeyS") || keys.has("ArrowDown"));
+    const s = Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
+    u.quiet = keys.has("KeyC");
+    const run =
+      !u.quiet &&
+      (keys.has("ShiftLeft") || keys.has("ShiftRight")) &&
+      !this.tired &&
+      (f || s);
+    const vx = s * Math.cos(this.yaw) - f * Math.sin(this.yaw),
+      vz = -f * Math.cos(this.yaw) - s * Math.sin(this.yaw);
+    const vel =
+      (dt * (run ? (u.act ? 8.05 : 7.9) : u.quiet ? 2.35 : 4.65)) /
+      Math.max(1, Math.hypot(f, s));
+    const { x, z } = this.pos;
+    slide(this.pos, vx * vel, vz * vel);
+    const delta = Math.hypot(x - this.pos.x, z - this.pos.z),
+      prev = this.stride;
+    this.stride += delta * 1.91;
+    this.walking = delta > 0.0001;
+    if (
+      !u.quiet &&
+      Math.floor(prev / Math.PI) !== Math.floor(this.stride / Math.PI)
+    )
+      this.audio?.step();
+    this.sprint = !!run && delta > 0.001;
+    if (this.sprint) this.recoverAt = this.time + 0.45;
+    const rate = this.sprint ? -16 : this.time >= this.recoverAt ? 13 : 0;
+    u.energy = T.MathUtils.clamp(u.energy + dt * rate, 0, 100);
+    if (u.energy <= 0) this.tired = true;
+    if (u.energy >= 22) this.tired = false;
+    const here = index(this.pos.x, this.pos.z),
+      p = at(here);
+    if (
+      this.remaining.has(here) &&
+      Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 1.42
+    )
+      this.collect(here);
+    u.note = here === this.clueId;
+    u.hack = Math.ceil(Math.max(0, this.hackUntil - this.time));
+    this.investigate(dt, here, delta);
+
+    const gate = at(center),
+      front = this.pos.x - gate.x,
+      offset = Math.abs(this.pos.z - gate.z);
+    u.nearGate =
+      here === center &&
+      (u.objective !== "gate" || this.access.isOpen(this.time));
+    if (
+      u.objective === "key" &&
+      here === this.target &&
+      Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 1.45
+    ) {
+      this.access.key.visible = false;
+      this.audio?.collect();
+      u.objective = "gate";
+      this.target = center;
+      this.route();
+      if (this.floor === levels.length - 1) {
+        u.act = 2;
+        this.audio?.transition();
+        this.say("Trinta segundos. Vai pra porta central!");
+      } else this.say("Chave aceita. Entra na porta no centro.");
+    }
+    if (
+      u.objective === "gate" &&
+      here === center &&
+      this.access.unlock(this.time)
+    )
+      this.audio?.door();
+    if (u.act === 2) {
+      u.timer = Math.max(0, u.timer - dt);
+      if (!u.timer) return this.end(false, "Tempo de sincronia esgotado");
+    }
+    if (
+      u.objective === "gate" &&
+      here === center &&
+      front > 1.24 &&
+      offset < 1.38 &&
+      this.access.isOpen(this.time)
+    )
+      return this.advance();
+    if (
+      (u.objective !== "memory" || this.time < this.guideUntil) &&
+      index(x, z) !== here
+    ) {
+      const end = this.guideUntil;
+      this.route();
+      this.guideUntil = end;
+    }
+    if (this.probes.step(dt, this.time, this.pos.x, this.pos.z, u.act > 0)) {
+      u.energy = Math.max(0, u.energy - 24);
+      if (u.energy === 0) this.tired = true;
+      this.drainUntil = this.time + 1.6;
+      this.audio?.click();
+    }
+    u.drained = this.time < this.drainUntil;
+    if (here !== this.lastNode) {
+      this.past.push(here);
+      if (this.past.length > 4) this.past.shift();
+      this.lastNode = here;
+    }
+    this.chase(
+      dt,
+      here,
+      f || s ? vx : -Math.sin(this.yaw),
+      f || s ? vz : -Math.cos(this.yaw),
+    );
+  }
+  private chase(dt: number, here: number, vx: number, vz: number) {
+    let blocked = false;
+    let closest = Infinity,
+      pan = 0;
+    const act = this.ui.act,
+      k = this.floor,
+      lead = this.hunters[0];
+    const t = this.time,
+      tuning = senses[k],
+      silent = k === 6 && t % 15 < 5;
+    this.ui.pulse = this.ui.marked = this.ui.scramble = false;
+    this.wave.visible = this.cone.visible = false;
+    this.ui.trace = "hidden";
+    this.ui.stunned = true;
+    for (const f of this.hunters) {
+      if (f.next < 0) continue;
+      const flank = f !== lead,
+        p = f.root.position;
+      const regroup =
+        flank && (this.time - this.reinforcementAt) % 15 > 7 + k * 0.56;
+      f.wait -= dt;
+      const ex = p.x - this.pos.x,
+        ez = p.z - this.pos.z,
+        range = Math.hypot(ex, ez);
+      if (
+        k === 4 &&
+        this.ui.torch &&
+        range < 10 &&
+        Math.abs(this.pitch - Math.atan2(-0.14, range)) < 0.2 &&
+        this.time >= f.recharge &&
+        -ex * Math.sin(this.yaw) - ez * Math.cos(this.yaw) > range * 0.986 &&
+        this.visible(ex, ez, 0.1)
+      ) {
+        f.wait = Math.max(f.wait, 2.3);
+        f.recharge = this.time + 6.5;
+        this.audio?.click();
+      }
+      if (f.wait <= 0) this.ui.stunned = false;
+      const stealth = !this.ui.torch;
+      const b = f.brain,
+        clear = range < 36 && this.visible(ex, ez, 0.08);
+      const facing =
+        -(ex * Math.sin(f.root.rotation.y) + ez * Math.cos(f.root.rotation.y)) /
+        Math.max(0.01, range);
+      const { heard, seen } = detect(
+        k,
+        range,
+        facing,
+        clear,
+        !stealth,
+        this.walking,
+        this.sprint,
+        this.ui.quiet,
+        !!act,
+      );
+      if (!flank && f.wait <= 0) {
+        if (k === 0) {
+          this.cone.visible = true;
+          this.cone.position.set(p.x, 0.027, p.z);
+          // Recorte o leque na primeira parede de cada raio, sem luzes extras.
+          const points = this.cone.geometry.attributes.position;
+          const length =
+            (stealth ? tuning.dark : tuning.sight) * (act ? 1.18 : 1);
+          for (let i = 1; i < points.count; i++) {
+            const a =
+                f.root.rotation.y -
+                0.47 +
+                (0.94 * (i - 1)) / (points.count - 2),
+              rx = Math.sin(a),
+              rz = Math.cos(a);
+            let r = 0.15;
+            while (r < length && open(index(p.x + rx * r, p.z + rz * r)))
+              r += 0.25;
+            points.setXYZ(i, rx * r, 0, rz * r);
+          }
+          points.needsUpdate = true;
+        }
+        if (k === 2 || k === 6) {
+          if (t >= b.nextPing) {
+            b.px = p.x;
+            b.pz = p.z;
+            b.hit = false;
+            b.ping = t;
+            b.nextPing = t + (k === 6 ? 15 : 11);
+            this.audio?.warning();
+          }
+          const age = t - b.ping,
+            r = age * (k === 2 ? 8 : 12);
+          if (b.ping > 0 && r < (k === 2 ? 21 : 16)) {
+            this.wave.visible = true;
+            this.wave.material.color.setHex(k === 2 ? 0xc567ff : 0xffcf59);
+            this.wave.position.set(b.px, 0.06, b.pz);
+            this.wave.scale.setScalar(r);
+            const radius = Math.hypot(this.pos.x - b.px, this.pos.z - b.pz);
+            this.ui.pulse = radius < 22 && !b.hit;
+            if (!b.hit && r >= radius) {
+              b.hit = true;
+              if (this.walking) b.marked = t + 2;
+            }
+          }
+          this.ui.marked = b.marked > t;
+        }
+        if (k === 3 && range < 18 && t >= this.nextBait) {
+          this.audio?.decoy();
+          this.nextBait = t + 9;
+          if (!clear) f.wait = 1.3;
+        }
+      }
+      if (k === 5 && range < 6) this.ui.scramble = true;
+      const tracking = f.wait <= 0 && (heard || seen || b.marked > t);
+      if (tracking) {
+        b.searchUntil = 0;
+        if (
+          (k === 1 || (k === 6 && !silent && t % 15 >= 7)) &&
+          ((this.sprint && heard) || (!stealth && seen)) &&
+          t > b.dashReady &&
+          range > 3
+        ) {
+          this.audio?.warning();
+          b.dashAt = t + 0.32;
+          b.dashReady = t + (act ? 5.4 : 7.1);
+        }
+        f.trail = here;
+        this.ui.trace = "detected";
+      } else {
+        f.burst = 0;
+        if (f.trail >= 0 && this.ui.trace === "hidden")
+          this.ui.trace = "search";
+      }
+      const contact = tracking && f.next === here && index(p.x, p.z) === here;
+      const q = contact ? this.pos : at(f.next),
+        dx = q.x - p.x,
+        dz = q.z - p.z,
+        d = Math.hypot(dx, dz);
+      let moved = 0;
+      if (d < 0.035 && !contact) {
+        p.x = q.x;
+        p.z = q.z;
+
+        if (f.next === patrol[f.patrol])
+          f.patrol = (f.patrol + 1) % patrol.length;
+        if (!tracking && f.next === f.trail) {
+          if (!b.searchUntil) b.searchUntil = t + tuning.search;
+          if (t < b.searchUntil) {
+            if (f.wait <= 0)
+              f.root.rotation.y += (dt * 2 * Math.PI) / tuning.search;
+          } else {
+            f.trail = -1;
+            b.searchUntil = 0;
+          }
+        }
+        const gap = tracking ? distance(f.next, here) : 0;
+        let goal = tracking
+          ? (k === 1 || k === 5 || (k === 6 && this.ui.objective === "gate")) &&
+            gap > 2
+            ? predict(here, vx, vz)
+            : here
+          : f.trail >= 0
+            ? f.trail
+            : patrol[f.patrol];
+        if (tracking && k === 3 && this.past.length === 4 && gap > 3)
+          goal = this.past[1];
+        if (goal === f.next && tracking) goal = here;
+        // O reforço tenta cortar a próxima curva sem repetir a rota do líder.
+        if (flank && b.searchUntil <= t) {
+          if (tracking && regroup) goal = patrol[f.patrol];
+          else if (tracking && range > cell * 3) goal = predict(here, vx, vz);
+          const ahead = nextStep(f.next, goal, lead.next);
+          const step = ahead >= 0 ? ahead : nextStep(f.next, goal);
+          if (step >= 0) f.next = step;
+        } else if (b.searchUntil <= t) {
+          const step = nextStep(f.next, goal);
+          if (step >= 0) f.next = step;
+        }
+      } else if (d > 0 && f.wait <= 0) {
+        const pulse =
+          f.burst > this.time
+            ? Math.sin((Math.PI * (f.burst - this.time)) / 0.85)
+            : 0;
+        const speed =
+          (f.trail < 0
+            ? tuning.patrol * (act ? 1.15 : 1)
+            : levels[k].speed * (act ? 1 : 0.78)) +
+          (b.dashAt > 0 && t >= b.dashAt && t - b.dashAt < 1.5 ? 3.3 : 0) +
+          pulse * (k === 5 ? 2.9 : 1.45) +
+          (tracking && k === 2 && this.sprint ? 1.18 : 0);
+        const pace =
+          (this.ui.hack > 0 ? 0.62 : 1) *
+          (stealth && (!tracking || range > 5) ? 0.92 : 1) *
+          (flank ? 0.665 + 0.019 * k : 1);
+        // Dá espaço ao líder se os dois entrarem na mesma fila.
+        const gapX = lead.root.position.x - p.x,
+          gapZ = lead.root.position.z - p.z;
+        const following =
+          flank &&
+          gapX * gapX + gapZ * gapZ < 6.25 &&
+          gapX * dx + gapZ * dz > 0 &&
+          lead.wait <= 0 &&
+          lead.next === f.next;
+        const amount = Math.min(
+          1,
+          (dt * speed * pace * (following ? 0.4 : 1)) / d,
+        );
+        moved = d * amount;
+        f.state.travel += moved;
+        p.x += dx * amount;
+        p.z += dz * amount;
+      }
+      const x = p.x - this.pos.x,
+        z = p.z - this.pos.z,
+        dist = Math.hypot(x, z);
+      if (dist < 1.02 && f.wait <= 0 && this.visible(x, z, 0.1))
+        return this.capture();
+      const occluded = !this.visible(x, z, 0.04);
+      if (f.wait <= 0 && dist < closest) {
+        blocked = occluded;
+        closest = dist;
+        pan =
+          (x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) /
+          Math.max(0.01, dist);
+      }
+      const moving = moved > 0;
+      const blend = 1 - Math.exp(-dt * 14);
+      f.state.drive +=
+        ((moving ? Math.min(1, moved / (dt * 4)) : 0) - f.state.drive) * blend;
+      const heading =
+        k === 4 && moving && !tracking
+          ? Math.atan2(dx, dz) + Math.sin(t * 5.2) * 0.81
+          : tracking && (!moving || dist <= 2.6)
+            ? Math.atan2(-x, -z)
+            : moving
+              ? Math.atan2(dx, dz)
+              : f.root.rotation.y;
+      const delta = heading - f.root.rotation.y;
+      const yaw = Math.atan2(Math.sin(delta), Math.cos(delta));
+      f.root.rotation.y += yaw * blend;
+
+      if (
+        k !== 1 &&
+        k !== 6 &&
+        !!act &&
+        tracking &&
+        !regroup &&
+        !occluded &&
+        dist < (stealth ? 8.5 : 13) &&
+        dist > 6 &&
+        f.wait <= 0 &&
+        this.time > this.surgeAt
+      ) {
+        f.burst = this.time + 0.85;
+        this.surgeAt = this.time + 4.15 - Math.min(k * 0.22, 1.15);
+        this.audio?.rush(
+          (x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) / dist,
+        );
+      }
+      f.turn += (T.MathUtils.clamp(yaw, -1, 1) - f.turn) * blend;
+    }
+    this.trackPursuit(dt);
+    if (this.ui.stunned) closest = 30;
+    const proximity = Math.max(0, 1 - closest / 16) * (blocked ? 0.19 : 1);
+    this.pressure +=
+      (proximity - this.pressure) *
+      (1 - Math.exp(-dt * (proximity > this.pressure ? 8 : 3.6)));
+    if (this.ui.stunned) this.pressure *= Math.exp(-dt * 6);
+    this.ui.threat = Math.round(32 * this.pressure) / 32;
+    this.audio?.update(
+      act,
+      silent && this.ui.trace === "hidden" ? 40 : closest,
+      pan,
+      this.floor,
+      blocked || this.ui.stunned,
+    );
+  }
+
+  // Testa se um bloco cobre toda a largura do objeto antes de enviá-lo à GPU.
+  private visible(dx: number, dz: number, r: number) {
+    const length = Math.max(Math.abs(dx), Math.abs(dz));
+    if (length < cell) {
+      // A curta distância só há uma fronteira por eixo. Verifique qual foi cruzada primeiro.
+      const { x, z } = this.pos;
+      const from = index(x, z),
+        to = index(x + dx, z + dz);
+      if (from === to) return true;
+      if (!open(to)) return false;
+      if (from % N === to % N || Math.floor(from / N) === Math.floor(to / N))
+        return true;
+      const sx = Math.sign(dx),
+        sz = Math.sign(dz);
+      const tx = ((Math.round(x / cell) + sx / 2) * cell - x) / dx;
+      const tz = ((Math.round(z / cell) + sz / 2) * cell - z) / dz;
+      return open(from + (tx < tz ? sx : sz * N));
+    }
+    if (dx * dx + dz * dz > 39 * 39) return false;
+    const steps = Math.ceil(length / (cell * 0.42));
+    for (let j = 1; j < steps; j++) {
+      const t = j / steps,
+        x = this.pos.x + dx * t,
+        z = this.pos.z + dz * t;
+      if (open(index(x, z))) continue;
+      const margin = cell * 0.5 - r * t;
+      if (
+        Math.abs(x - Math.round(x / cell) * cell) < margin &&
+        Math.abs(z - Math.round(z / cell) * cell) < margin
+      )
+        return false;
+    }
+    return true;
+  }
+  // A câmera do menu é independente da posição e da mira de Kai.
+  private portrait = new T.PerspectiveCamera(74, 1, 0.045, 12);
+  private nextPortrait = 0;
+  private portraitRotation = new T.Euler();
+  private renderMenu(now: number) {
+    const period = 1000 / 60;
+    this.nextPortrait = Math.max(
+      this.nextPortrait + period,
+      now + period * 0.55,
+    );
+    const t = this.reduceMotion ? 0 : now * 0.00032;
+    const f = this.foes[this.floor]!,
+      root = f.root;
+    const rotation = this.portraitRotation.copy(root.rotation),
+      visible = root.visible;
+    const camera = this.portrait;
+    camera.layers.set(1);
+    camera.rotation.set(0, 0, 0);
+    camera.position.copy(root.position);
+    const aspect = this.view.aspect;
+    camera.position.z += (aspect < 1 ? 3.85 : 2.84) + 0.045 * Math.sin(t * 2);
+    camera.position.y += 0.05 * Math.cos(t * 1.8) + f.eyeY * 0.51;
+    camera.setViewOffset(1000, 1000, aspect < 1 ? -180 : -246, 0, 1000, 1000);
+    camera.aspect = this.view.aspect;
+    camera.updateProjectionMatrix();
+    root.visible = true;
+    root.rotation.set(
+      -0.06,
+      -0.32 + 0.075 * Math.sin(t),
+      -0.034 + 0.045 * Math.cos(2 * t),
+    );
+    f.state.corridor = false;
+    f.state.stunned = false;
+    f.beam.z = -1;
+    this.fog.density = 0.07;
+    f.state.attack = -1;
+    f.state.burst = false;
+    f.state.sprint = false;
+    f.state.calm = this.reduceMotion;
+    f.animate(0.8 + t * 0.62, 0, 2, 0);
+    this.renderer.render(this.scene, camera);
+    root.visible = visible;
+    root.rotation.copy(rotation);
+  }
+  private render() {
+    const u = this.ui,
+      t = this.time;
+    if (this.time >= this.modeUntil) u.modeNotice = "";
+    const calm = this.reduceMotion;
+    const pressure = u.act === 1 ? this.pressure : 0;
+    // Falhas curtas e espaçadas. O painel, a chave e o radar permanecem legíveis.
+    const cut = !calm && pressure > 0.65 && t % 2.37 < 0.084;
+    const dip = !calm && t % 0.69 < 0.088 ? pressure * 0.76 : 0;
+    let power = calm ? 1 : 1 - dip + pressure * 0.14 * Math.sin(t * 21);
+    if (u.act === 2) {
+      const phase = t * (calm ? 0.72 : 5.25),
+        i = Math.floor(phase) % 5;
+      this.neon.copy(palette[i]).lerp(palette[(i + 1) % 5], phase % 1);
+      if (!calm)
+        power = 0.81 + 0.56 * Math.pow(Math.max(0, Math.cos(t * 12)), 6);
+    } else this.neon.setHex(levels[this.floor].tint);
+    this.neon.multiplyScalar(
+      cut ? 0.012 : power * (0.51 + 0.036 * Math.sin(t * 3)),
+    );
+    this.scenery!.alarm.set(
+      cut ? 0.025 : power,
+      calm ? 0 : u.act === 2 ? 1 : pressure,
+    );
+    this.fog.density = u.torch ? 0.065 : 0.134;
+    this.fog.color.copy(this.neon).multiplyScalar(u.act ? 0.002 : 0.00065);
+    this.scenery!.clock.value = calm ? t * 0.23 : t;
+    const lean = this.fast || this.quality <= 0.76;
+    this.scenery!.cull(index(this.pos.x, this.pos.z), lean);
+    this.scenery!.detail(this.pos, this.yaw);
+    if (u.status === "play")
+      this.radar.draw(
+        t,
+        this.pos.x,
+        this.pos.z,
+        this.yaw,
+        this.target,
+        u.objective === "key",
+        this.remaining,
+      );
+    const gate = this.access.gate.position;
+    const gx = gate.x - this.pos.x,
+      gz = gate.z - this.pos.z;
+    this.access.gate.visible = gx * gx + gz * gz < 26 * 26;
+    if (this.access.key.visible || this.access.gate.visible)
+      this.access.animate(t, u.objective === "gate");
+    this.guide.visible =
+      u.objective !== "memory" || this.time < this.guideUntil;
+    if (this.guide.visible && this.waypoint >= 0 && u.count > 0) {
+      const q = at(this.waypoint);
+      u.bearing = Math.atan2(q.x - this.pos.x, this.pos.z - q.z) + this.yaw;
+    } else u.bearing = null;
+    let count = 0;
+    const card = this.card;
+    this.order.length = 0;
+    const sin = Math.sin(this.yaw),
+      cos = Math.cos(this.yaw);
+    // Desenhar primeiro os cartões distantes preserva a transparência do halo.
+    for (const i of this.remaining) {
+      const dx = (i % N) * cell - this.pos.x,
+        dz = Math.floor(i / N) * cell - this.pos.z;
+      const depth = -dx * sin - dz * cos;
+      if (
+        depth < -1 ||
+        Math.abs(dx * cos - dz * sin) >
+          Math.max(0, depth) * this.view.aspect * 1.02 +
+            Math.abs(this.pitch) * 2 * this.view.aspect +
+            1.5 ||
+        dx * dx + dz * dz > 22 * 22 ||
+        !this.visible(dx, dz, 0.55)
+      )
+        continue;
+      this.depths[i] = depth;
+      let k = this.order.length;
+      while (k > 0 && this.depths[this.order[k - 1]] < depth) {
+        this.order[k] = this.order[k - 1];
+        k--;
+      }
+      this.order[k] = i;
+    }
+    for (const i of this.order) {
+      const x = (i % N) * cell,
+        z = Math.floor(i / N) * cell,
+        dx = x - this.pos.x,
+        dz = z - this.pos.z;
+      card.position.set(x, 1.19 + 0.1 * Math.sin(2.7 * t + i), z);
+      card.rotation.set(
+        0,
+        Math.atan2(-dx, -dz) + Math.sin(2 * t + i) * 0.36,
+        0.12 * Math.cos(2.5 * t + i),
+        "YXZ",
+      );
+      card.updateMatrix();
+      this.chips.setMatrixAt(count++, card.matrix);
+    }
+    this.chips.count = count;
+    this.chips.visible = count > 0;
+    if (count) this.chips.instanceMatrix.needsUpdate = true;
+    for (const f of this.hunters) {
+      if (f.next < 0) continue;
+      const p = f.root.position;
+      const dx = p.x - this.pos.x,
+        dz = p.z - this.pos.z,
+        d2 = dx * dx + dz * dz;
+      const depth = -dx * sin - dz * cos;
+      f.root.visible =
+        depth > -2.4 && d2 < 27 * 27 && this.visible(dx, dz, 1.65);
+      if (f.root.visible) {
+        f.state.attack = -1;
+        f.state.corridor = true;
+        f.state.stunned = f.wait > 0;
+        f.state.sprint = this.sprint;
+        f.state.burst =
+          f.burst > this.time ||
+          (f.brain.dashAt > 0 &&
+            t >= f.brain.dashAt &&
+            t - f.brain.dashAt < 1.5);
+        f.state.calm = this.reduceMotion;
+        f.animate(
+          t + (f === this.hunters[0] ? 0 : 0.32),
+          u.act,
+          Math.sqrt(d2),
+          f.turn,
+        );
+        f.root.rotation.z = f.state.stunned ? 0.46 : 0;
+      }
+    }
+
+    const j = this.reduceMotion ? 0 : 0.041 * u.flash * u.flash;
+    const stress = this.reduceMotion ? 0 : this.pressure ** 1.4;
+    const tremor = stress * (0.52 + 0.48 * Math.sin(t * 11));
+    const bob = this.reduceMotion
+      ? 0
+      : 0.026 + (this.sprint ? 0.014 : 0) + 0.012 * stress;
+    this.view.position.set(
+      this.pos.x,
+      (u.quiet ? 1.26 : 1.66) +
+        Math.sin(this.stride * 2) * bob +
+        j * Math.cos(84 * t) +
+        tremor * 0.05 * Math.sin(32 * t),
+      this.pos.z,
+    );
+    this.view.rotation.set(
+      this.pitch + j * Math.sin(118 * t) + 0.014 * tremor * Math.sin(35 * t),
+      this.yaw + j * Math.cos(94 * t) + 0.009 * tremor * Math.sin(27 * t),
+      this.reduceMotion
+        ? 0
+        : Math.sin(this.stride) * 0.006 + stress * 0.029 * Math.sin(t * 8.7),
+      "YXZ",
+    );
+
+    this.light.intensity =
+      u.torch && !cut
+        ? torchOptics.intensity * power * (1 - 0.18 * pressure)
+        : 0;
+    this.edge.danger.value = Math.sqrt(u.threat);
+    this.scenery!.beam.set(
+      0.0225 * Math.sin(this.stride),
+      -0.135 + 0.012 * Math.sin(2 * t),
+      this.light.intensity / Math.PI,
+    );
+    for (const f of this.hunters)
+      if (f.root.visible) f.beam.copy(this.scenery!.beam);
+    this.light.position.copy(this.view.position);
+    this.light.target.position
+      .set(0.045 * Math.sin(this.stride), -0.27 + 0.024 * Math.sin(2 * t), -2)
+      .applyQuaternion(this.view.quaternion)
+      .add(this.view.position);
+    this.renderer.render(this.scene, this.view);
+  }
+  private loop = (now: number) => {
+    this.frame = requestAnimationFrame(this.loop);
+    const elapsed = (now - this.last) * 0.001;
+    this.last = now;
+    if (this.ui.terminal && this.ui.status === "play") return;
+    if (this.ui.status === "capture")
+      return this.renderCapture(Math.max(0, (now - this.capturedAt) * 0.001));
+    if (this.ui.status === "menu") {
+      if (
+        !this.hidden ||
+        (!this.reduceMotion &&
+          !document.hidden &&
+          now >= this.nextPortrait - 0.7)
+      ) {
+        this.renderMenu(now);
+        this.hidden = true;
+      }
+      return;
+    }
+    if (this.ui.status !== "play") {
+      if (!this.hidden) {
+        this.render();
+        this.hidden = true;
+      }
+      return;
+    }
+    if (this.ui.opening) {
+      const clock = this.intro,
+        step = T.MathUtils.clamp(elapsed, 0, 0.1);
+      clock.elapsed += step;
+      clock.hold = this.keys.has("Space") ? clock.hold + step / 0.65 : 0;
+      const shot = shots.findIndex((s) => clock.elapsed < s.end);
+      if (shot >= 0 && clock.hold < 1) {
+        if (shot !== clock.shot) {
+          clock.shot = shot;
+          this.audio?.introCue(shot);
+          const frame = shots[shot];
+          this.dialogue.start(frame.speaker, frame.line, frame.start + 0.16);
+        }
+        this.dialogue.tick(
+          clock.elapsed,
+          this.ui.muted ? undefined : this.audio,
+        );
+        return;
+      }
+      this.keys.clear();
+      this.audio?.introCue(-1);
+      this.ui.opening = false;
+      this.ui.torch = true;
+      this.arrive(shot === -1);
+      this.audio?.click();
+      this.render();
+      this.send();
+      return;
+    }
+    this.hidden = false;
+    const dt = Math.min(0.2, elapsed);
+    if (dt < 0) return;
+    this.time += dt;
+    this.ui.warning =
+      !this.ui.scene && this.ui.act === 1 && this.time < this.warningUntil;
+    this.ui.flash = Math.max(0, this.ui.flash - dt * 1.7);
+    if (this.time > this.until) {
+      if (this.ui.scene || this.lines.length) this.nextLine();
+      else {
+        this.ui.msg = "";
+        if (this.deferred) {
+          this.say(this.deferred);
+          this.deferred = "";
+        }
+      }
+    }
+    if (this.ui.msg)
+      this.dialogue.tick(this.time, this.ui.muted ? undefined : this.audio);
+    if (this.ui.scene) return;
+    if (this.ui.status !== "play") return;
+    for (let rest = dt; rest > 0 && this.ui.status === "play"; rest -= 1 / 60)
+      this.move(Math.min(rest, 1 / 60));
+    if (this.capturedAt) return;
+    this.render();
+    if (now - this.stamp > 32) {
+      this.stamp = now;
+      this.send();
+    }
+    this.frames++;
+    if (elapsed > 0.021) this.stalls++;
+    this.sample += elapsed;
+    if (this.sample >= 0.65) {
+      const fps = this.frames / this.sample;
+      if (this.stats)
+        this.ui.performance =
+          (this.fast ? "LEVE • " : "") +
+          Math.round(fps) +
+          " FPS  /  " +
+          this.canvas.width +
+          " × " +
+          this.canvas.height;
+      this.stable = this.stalls === 0 && fps > 58 ? this.stable + 1 : 0;
+      if ((fps < 54 || this.stalls >= 4) && this.quality > 0.5) {
+        this.stable = 0;
+        this.quality = Math.max(
+          0.5,
+          this.quality * (fps < 25 ? 0.6 : fps < 43 ? 0.8 : 0.91),
+        );
+        this.resize();
+      } else if (this.stable >= 14 && this.quality < 1) {
+        this.stable = 0;
+        this.quality = Math.min(1, this.quality + 0.06);
+        this.resize();
+      }
+      this.stalls = this.sample = this.frames = 0;
+    }
+  };
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    window.removeEventListener("resize", this.resize);
+    window.removeEventListener("keydown", this.down);
+    window.removeEventListener("keyup", this.up);
+    window.removeEventListener("blur", this.pause);
+    document.removeEventListener("mousemove", this.mouse);
+    document.removeEventListener("pointerlockchange", this.lockChange);
+    this.canvas.removeEventListener("click", this.clickCanvas);
+    this.canvas.removeEventListener("contextmenu", this.context);
+    this.canvas.removeEventListener("mousedown", this.right);
+    window.removeEventListener("mouseup", this.right);
+    this.unsubscribe();
+    this.audio?.dispose();
+    for (const f of this.foes) if (f && !f.root.parent) this.scene.add(f.root);
+    this.scene.traverse((o) => {
+      if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Sprite) {
+        if (o instanceof T.InstancedMesh) o.dispose();
+        o.geometry.dispose();
+        o.material.map?.dispose();
+        o.material.dispose();
+      }
+    });
+    disposeSurfaces();
+    this.renderer.dispose();
+  }
+}

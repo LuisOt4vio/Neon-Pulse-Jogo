@@ -1,0 +1,558 @@
+const baseSize = 17,
+  margin = 3;
+export const N = baseSize + 2 * margin,
+  mid = (N - 1) / 2,
+  cell = 4.4;
+export const node = (x: number, z: number) => (z + margin) * N + x + margin;
+export const start = node(1, 15),
+  center = node(8, 8);
+export const patrol = [node(15, 1), center, node(1, 1), node(15, 12)];
+export const spawnNode = (level: number) => patrol[level === 1 ? 0 : 2];
+const core = [
+  "#################",
+  "#...............#",
+  "#.##.###.###.##.#",
+  "#.##.###.###.##.#",
+  "#........##.....#",
+  "#.##.##.....###.#",
+  "#.##.###.##.###.#",
+  "#.##.###.##.###.#",
+  "#....##..##.....#",
+  "#.##.....##.###.#",
+  "#.###.##.##.###.#",
+  "#.###.##.##.###.#",
+  "#.....##........#",
+  "#.##.###.###.##.#",
+  "#.##.###.###.##.#",
+  "#...............#",
+  "#################",
+];
+
+export const levels = [
+  {
+    name: "Sentinel",
+    quota: 8,
+    reinforcementAt: 8,
+    speed: 5.66,
+    tint: 0xff1638,
+    intro: "Primeiro andar. O Sentinel segue seu rastro.",
+  },
+  {
+    name: "Interceptor",
+    quota: 10,
+    reinforcementAt: 9,
+    speed: 5.98,
+    tint: 0xff640b,
+    intro: "Ouviu o apito? O Interceptor vai disparar. Dobra a esquina.",
+  },
+  {
+    name: "Warden",
+    quota: 12,
+    reinforcementAt: 10,
+    speed: 6.13,
+    tint: 0xb02fff,
+    intro: "O Warden manda um pulso. Fica imóvel quando o anel passar.",
+  },
+  {
+    name: "Mímico",
+    quota: 14,
+    reinforcementAt: 11,
+    speed: 6.32,
+    tint: 0x13ecbb,
+    intro: "O Mímico aprendeu o som do meu rádio. Não segue o chiado.",
+  },
+  {
+    name: "Vigia",
+    quota: 16,
+    reinforcementAt: 12,
+    speed: 6.43,
+    tint: 0x619aff,
+    intro: "A luz trava o Vigia. Mira a lanterna nele.",
+  },
+  {
+    name: "Ceifador",
+    quota: 18,
+    reinforcementAt: 12,
+    speed: 6.03,
+    tint: 0xff386e,
+    intro: "O Ceifador tenta te cercar. Se a tela falhar, muda de direção.",
+  },
+  {
+    name: "Arconte",
+    quota: 20,
+    reinforcementAt: 13,
+    speed: 6.35,
+    tint: 0xffbb54,
+    intro:
+      "O Arconte alterna o pulso e a arrancada. O silêncio faz parte da caçada.",
+  },
+];
+export const chapters = [
+  "WAKE UP",
+  "DEAD SIGNAL",
+  "DEAD SIGNAL",
+  "GHOSTS IN THE MACHINE",
+  "GHOSTS IN THE MACHINE",
+  "GHOSTS IN THE MACHINE",
+  "THE LAST PULSE",
+];
+export const sectors = [
+  "Despertar",
+  "Linha de montagem",
+  "Transporte de carga",
+  "A operação",
+  "Laboratório K-09",
+  "Canal de suporte",
+  "Núcleo PULSE",
+];
+const grids = [
+  [1, 4, 8, 12, 15],
+  [1, 5, 8, 11, 15],
+].map((rows, k) =>
+  Array.from({ length: baseSize }, (_, z) =>
+    Array.from({ length: baseSize }, (_, x) => {
+      if (!x || !z || x === 16 || z === 16) return "#";
+      const columns = k ? [1, 5, 8, 11, 15] : [1, 4, 8, 12, 15];
+      if (z === 8 && x > 8 && x < columns[3]) return "#";
+      if (
+        k &&
+        ((z === 5 && x > 1 && x < 5) ||
+          (x === 11 && z > 1 && z < 5) ||
+          (z === 11 && x > 8 && x < 11) ||
+          (x === 5 && z > 11 && z < 15))
+      )
+        return "#";
+      return rows.includes(z) || columns.includes(x) ? "." : "#";
+    }).join(""),
+  ),
+);
+grids.push(core);
+// As passagens são definidas por segmentos. As bordas formam rotas de retorno.
+for (const [rows, cols, gaps] of [
+  [
+    [1, 3, 8, 11, 15],
+    [1, 4, 8, 13, 15],
+    [
+      [4, 4, 4, 7],
+      [9, 11, 12, 11],
+      [2, 3, 3, 3],
+    ],
+  ],
+  [
+    [1, 5, 8, 13, 15],
+    [1, 3, 8, 11, 15],
+    [
+      [4, 5, 7, 5],
+      [11, 9, 11, 12],
+      [3, 9, 3, 12],
+    ],
+  ],
+  [
+    [1, 4, 8, 10, 15],
+    [1, 6, 8, 12, 15],
+    [
+      [2, 4, 5, 4],
+      [9, 10, 11, 10],
+      [6, 11, 6, 14],
+    ],
+  ],
+  [
+    [1, 3, 6, 8, 12, 15],
+    [1, 4, 8, 11, 13, 15],
+    [
+      [2, 6, 3, 6],
+      [4, 4, 4, 5],
+      [12, 3, 14, 3],
+      [13, 2, 13, 5],
+      [5, 12, 7, 12],
+      [11, 9, 11, 11],
+      [9, 6, 10, 6],
+    ],
+  ],
+] as [number[], number[], number[][]][]) {
+  grids.push(
+    Array.from({ length: baseSize }, (_, z) =>
+      Array.from({ length: baseSize }, (_, x) => {
+        if (
+          x === 0 ||
+          z === 0 ||
+          x === 16 ||
+          z === 16 ||
+          (z === 8 && x > 8 && x < cols[3])
+        )
+          return "#";
+        if (gaps.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d))
+          return "#";
+        return rows.includes(z) || cols.includes(x) ? "." : "#";
+      }).join(""),
+    ),
+  );
+}
+// Alas externas ligadas ao perímetro antigo por pelo menos duas saídas.
+// Retângulos em coordenadas locais. O interior de cada ala mantém um bloco de servidores.
+const wings = [
+  [],
+  [[4, -2, 12, 1]],
+  [
+    [15, 3, 18, 12],
+    [-2, 7, 1, 13],
+  ],
+  [
+    [-2, 1, 1, 11],
+    [4, 15, 14, 18],
+    [6, -2, 12, 1],
+  ],
+  [
+    [-2, 4, 1, 14],
+    [1, -2, 11, 1],
+    [15, 2, 18, 15],
+    [7, 15, 13, 18],
+  ],
+  [
+    [-2, 1, 1, 15],
+    [2, -2, 14, 1],
+    [15, 1, 18, 15],
+    [2, 15, 14, 18],
+  ],
+  [
+    [-2, -2, 18, 18],
+    [1, -2, 15, 1],
+    [1, 15, 15, 18],
+    [-2, 1, 1, 15],
+    [15, 1, 18, 15],
+  ],
+];
+function expand(level: number) {
+  const grid = Array.from({ length: N }, () => Array<string>(N).fill("#"));
+  function carve(x: number, z: number) {
+    grid[z + margin][x + margin] = ".";
+  }
+  grids[level].forEach((row, z) =>
+    [...row].forEach((v, x) => {
+      if (v === ".") carve(x, z);
+    }),
+  );
+  for (const [x, z, x2, z2] of wings[level]) {
+    for (let i = x; i <= x2; i++) {
+      carve(i, z);
+      carve(i, z2);
+    }
+    for (let j = z; j <= z2; j++) {
+      carve(x, j);
+      carve(x2, j);
+    }
+  }
+  // Travessas e salas abertas mudam as linhas de visão e permitem atalhos.
+  if (level >= 2) {
+    const [cx, cz] = [
+      [0, 0],
+      [0, 0],
+      [12, 4],
+      [8, 11],
+      [3, 5],
+      [6, 10],
+      [13, 6],
+    ][level];
+    for (let z = cz - 1; z <= cz + 1; z++)
+      for (let x = cx - 1; x <= cx + 1; x++) carve(x, z);
+  }
+  if (level >= 5)
+    for (let i = 0; i < 3; i++) {
+      carve(16 + i, 8);
+      carve(8, 16 + i);
+    }
+  if (level === 6)
+    for (let i = 0; i < 3; i++) {
+      carve(8, -i);
+      carve(-i, 8);
+    }
+  return grid.map((row) => row.join(""));
+}
+export let matrix = expand(0);
+export const open = (i: number) => matrix[Math.floor(i / N)]?.[i % N] === ".";
+export let cells = Array.from({ length: N * N }, (_, i) => i).filter(open);
+export let neighbors = Array.from({ length: N * N }, (_, i) =>
+  [i - N, i + 1, i + N, i - 1].filter(open),
+);
+// Centros compartilhados. Só quem move um objeto precisa de uma cópia.
+const centers = Array.from({ length: N * N }, (_, i) =>
+  Object.freeze({ x: (i % N) * cell, z: Math.floor(i / N) * cell }),
+);
+export function at(i: number) {
+  return centers[i];
+}
+export function index(x: number, z: number) {
+  return Math.round(x / cell) + N * Math.round(z / cell);
+}
+const queue = new Uint16Array(N * N),
+  prev = new Int16Array(N * N);
+export function path(from: number, goal: number | Set<number>, avoid = -1) {
+  prev.fill(-1);
+  queue[0] = from;
+  let end = 1;
+  prev[from] = from;
+  for (let j = 0; j < end; j++) {
+    let p = queue[j];
+    if (typeof goal === "number" ? p === goal : goal.has(p)) {
+      const out = [p];
+      while (p !== from) {
+        p = prev[p];
+        out.push(p);
+      }
+      return out.reverse();
+    }
+    for (const q of neighbors[p])
+      if (prev[q] < 0 && q !== avoid) {
+        prev[q] = p;
+        queue[end++] = q;
+      }
+  }
+  return [];
+}
+// Uma busca por origem, só quando surge o reforço ou a chave.
+function distances(from: number) {
+  const steps = new Int16Array(N * N).fill(-1);
+  steps[from] = 0;
+  queue[0] = from;
+  let end = 1;
+  for (let i = 0; i < end; i++) {
+    const p = queue[i];
+    for (const q of neighbors[p])
+      if (steps[q] < 0) {
+        steps[q] = steps[p] + 1;
+        queue[end++] = q;
+      }
+  }
+  return steps;
+}
+function sample(options: number[]): number | undefined {
+  return options[Math.floor(Math.random() * options.length)];
+}
+// Console de manutenção em uma parede acessível, distante do painel âmbar.
+export function clueSite(level: number) {
+  const id = records[level].id;
+  const sites = cells.filter(
+    (i) =>
+      i !== id &&
+      i !== center &&
+      i !== start &&
+      !orbs.has(i) &&
+      [1, -1, N, -N].some((d) => !open(i + d)),
+  );
+  const pool = sites.filter((i) => {
+    const walk = path(start, i).length;
+    return walk >= 4 && walk <= 11 && path(i, id).length >= 6;
+  });
+  const choices = pool.length ? pool : sites;
+  return choices[(level * 17 + 3) % choices.length];
+}
+export function keyLocation(
+  level: number,
+  player: number,
+  hunters: number[],
+  last: number,
+  blocked = -1,
+) {
+  const walk = distances(player),
+    gate = distances(center),
+    danger = hunters.map(distances);
+  const minimum = 8 + level;
+  const sites = cells.filter(
+    (q) =>
+      gate[q] >= 4 &&
+      q !== records[level].id &&
+      q !== blocked &&
+      neighbors[q].length >= 2 &&
+      walk[q] >= minimum &&
+      danger.every((d) => d[q] >= 3),
+  );
+  const preferred = sites.filter(
+    (q) => q !== last && walk[q] <= minimum + 5 && gate[q] <= 16,
+  );
+  const reserve = cells.filter(
+    (q) => q !== center && q !== blocked && q !== records[level].id,
+  );
+  return (
+    sample(preferred) ??
+    sample(sites.filter((q) => q !== last)) ??
+    sites[0] ??
+    reserve.reduce((a, b) => (walk[b] > walk[a] ? b : a), reserve[0] ?? player)
+  );
+}
+// Um passo do caminho mais curto sem montar o caminho inteiro.
+// Retorna -1 quando a origem já é o destino ou não há rota.
+export function nextStep(from: number, goal: number, avoid = -1) {
+  if (from === goal) return -1;
+  prev.fill(-1);
+  queue[0] = from;
+  prev[from] = from;
+  let end = 1;
+  for (let j = 0; j < end; j++) {
+    const p = queue[j];
+    for (const q of neighbors[p]) {
+      if (prev[q] >= 0 || q === avoid) continue;
+      prev[q] = p;
+      if (q === goal) {
+        let cur = q;
+        while (prev[cur] !== from) cur = prev[cur];
+        return cur;
+      }
+      queue[end++] = q;
+    }
+  }
+  return -1;
+}
+// Distância em passos usando um buffer fixo, sem alocar arrays.
+const scratch = new Int16Array(N * N).fill(-1);
+export function distance(from: number, to: number) {
+  if (from === to) return 0;
+  scratch[from] = 0;
+  queue[0] = from;
+  let end = 1,
+    found = -1;
+  for (let i = 0; i < end && found < 0; i++) {
+    const p = queue[i],
+      next = scratch[p] + 1;
+    for (const q of neighbors[p]) {
+      if (scratch[q] >= 0) continue;
+      scratch[q] = next;
+      queue[end++] = q;
+      if (q === to) {
+        found = next;
+        break;
+      }
+    }
+  }
+  for (let i = 0; i < end; i++) scratch[queue[i]] = -1;
+  return found;
+}
+export function reinforcement(
+  level: number,
+  player: number,
+  lead: number,
+  hidden: (i: number) => boolean,
+) {
+  const steps = distances(player),
+    other = distances(lead),
+    gate = distances(center);
+  const valid = (q: number) =>
+    steps[q] >= 9 &&
+    other[q] >= 6 &&
+    gate[q] >= 4 &&
+    q !== records[level].id;
+  const sites = cells.filter((q) => valid(q) && hidden(q));
+  const reserve = cells.filter(valid);
+  const near = (list: number[]) =>
+    list.filter((q) => steps[q] <= 15);
+  return (
+    sample(near(sites)) ??
+    sample(sites) ??
+    sample(near(reserve)) ??
+    sample(reserve)
+  );
+}
+export const records = [
+  { id: node(8, 11), code: "VOSS-01" },
+  { id: node(11, 6), code: "ECHO-041" },
+  { id: node(5, 10), code: "VOSS-02" },
+  { id: node(13, 12), code: "OP-09" },
+  { id: node(11, 6), code: "KAI-09" },
+  { id: node(12, 9), code: "IRIS-00" },
+  { id: node(11, 13), code: "UPLINK" },
+];
+export const orbs = new Set<number>();
+const spacing = new Int16Array(N * N).fill(999);
+function updateSpacing(last: number) {
+  const queue = [last];
+  spacing[last] = 0;
+  for (let j = 0; j < queue.length; j++) {
+    const i = queue[j];
+    for (const q of neighbors[i])
+      if (spacing[q] > spacing[i] + 1) {
+        spacing[q] = spacing[i] + 1;
+        queue.push(q);
+      }
+  }
+}
+export function loadFloor(level: number) {
+  matrix = expand(level);
+  cells = Array.from({ length: N * N }, (_, i) => i).filter(open);
+  neighbors = Array.from({ length: N * N }, (_, i) =>
+    [i - N, i + 1, i + N, i - 1].filter(open),
+  );
+  spacing.fill(999);
+  orbs.clear();
+  // Uma primeira coleta segura. Os demais cartões ficam distribuídos
+  // por quadrante e por distância real nos corredores.
+  const sector = (i: number) => Number(i % N >= mid) + 2 * Number(i >= mid * N);
+  const occupied = [0, 0, 0, 0];
+  const first = level === 0 ? start - 2 * N : start - (level % 2 ? 3 : 4) * N;
+  orbs.add(first);
+  occupied[sector(first)]++;
+  const forbidden = [start, center, records[level].id, spawnNode(level)];
+  for (const i of [...forbidden, first]) updateSpacing(i);
+  const candidates = cells.filter((i) => spacing[i] >= 2);
+  const score = (i: number) => {
+    const exits = neighbors[i];
+    const corner = exits.length === 2 && exits[0] + exits[1] !== 2 * i;
+    return (
+      Math.min(spacing[i], level === 0 ? 8 : 11) * 3 -
+      occupied[sector(i)] * 5 +
+      (corner ? 1.45 : exits.length >= 3 ? -1 : 0) +
+      Math.sin(i * 12.17 + level * 27.26)
+    );
+  };
+  while (orbs.size < levels[level].quota) {
+    const options = candidates.filter((i) => spacing[i] >= 3);
+    const next = (
+      options.length ? options : candidates.filter((i) => !orbs.has(i))
+    ).reduce((a, b) => (score(b) > score(a) ? b : a));
+    occupied[sector(next)]++;
+    orbs.add(next);
+    updateSpacing(next);
+  }
+}
+loadFloor(0);
+const adjacent = [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1];
+export function slide(pos: { x: number; z: number }, dx: number, dz: number) {
+  const r = 0.39;
+  pos.x += dx;
+  pos.z += dz;
+  const base = index(pos.x, pos.z);
+  for (const d of adjacent) {
+    if (open(base + d)) continue;
+    const { x, z } = at(base + d),
+      h = cell / 2;
+    const a = pos.x - Math.max(x - h, Math.min(pos.x, x + h)),
+      b = pos.z - Math.max(z - h, Math.min(pos.z, z + h));
+    const squared = a * a + b * b;
+    if (squared > 0 && squared < r * r) {
+      const dist = Math.sqrt(squared);
+      pos.x += a * (r / dist - 1);
+      pos.z += b * (r / dist - 1);
+    }
+  }
+}
+export function predict(i: number, vx: number, vz: number) {
+  let previous = -1;
+  for (let k = 0; k < 4; k++) {
+    let best = -1,
+      bestScore = -Infinity;
+    const column = i % N,
+      row = Math.floor(i / N);
+    for (const q of neighbors[i]) {
+      if (q === previous) continue;
+      const score =
+        ((q % N) - column) * vx + (Math.floor(q / N) - row) * vz;
+      if (score > bestScore) {
+        bestScore = score;
+        best = q;
+      }
+    }
+    if (best < 0) break;
+    if (bestScore < -0.9 && k === 0) break;
+    previous = i;
+    i = best;
+  }
+  return i;
+}

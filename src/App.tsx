@@ -1,0 +1,593 @@
+import Settings, { useSettings } from "./Settings";
+import { keyName } from "./game/settings";
+import { codes } from "./game/puzzles";
+import "./extras.css";
+import Cabin from "./Cabin";
+import type { Dialogue } from "./game/dialogue";
+import Intro from "./Intro";
+import MainMenu from "./MainMenu";
+import Final from "./Final";
+import {
+  count as recordCount,
+  actions,
+  firstSession,
+  readSession,
+  saveSession,
+} from "./game/story";
+import { chapters, sectors } from "./game/maze";
+import { readArchive } from "./game/memories";
+import {
+  useSyncExternalStore,
+  useRef,
+  useState,
+  useEffect,
+  type CSSProperties,
+} from "react";
+import {
+  AudioLines,
+  ChevronRight,
+  Focus,
+  Files,
+  Zap,
+  Pause,
+  Skull,
+  RotateCcw,
+  Play,
+  Flashlight,
+  FlashlightOff,
+  Volume2,
+  VolumeX,
+  ScanLine,
+} from "lucide-react";
+import { GameScene, initial, type HUD } from "./game/GameScene";
+import { levels } from "./game/maze";
+import { CAPTURE, captureImpact, capturePulse } from "./game/capture";
+const speakers: Record<string, string> = {
+  ÍRIS: "iris",
+  "THE ECHO": "echo",
+  PULSE: "pulse",
+  MAYA: "maya",
+  CAEL: "cael",
+  KAI: "kai",
+  "SINAL 041": "signal",
+  ARQUIVO: "archive",
+  "KAI · ARQUIVO": "archive",
+};
+function irisSync(ui: HUD) {
+  const score = ui.bond;
+  return score >= 3 ? "ESTÁVEL" : score < 0 ? "CRÍTICA" : "INSTÁVEL";
+}
+function LiveLine({ text, dialogue }: { text: string; dialogue: Dialogue }) {
+  const n = useSyncExternalStore(dialogue.subscribe, dialogue.snapshot);
+  const edge = Math.max(0, n - 2);
+  return (
+    <span className="live-line" aria-label={text} data-typing={n < text.length}>
+      <span aria-hidden="true">
+        {text.slice(0, edge)}
+        <span className="edge" key={n}>
+          {text.slice(edge, n)}
+        </span>
+        <span className="pending">{text.slice(n)}</span>
+      </span>
+    </span>
+  );
+}
+function Elevator({ ui, dialogue }: { ui: HUD; dialogue: Dialogue }) {
+  const sync = irisSync(ui);
+  const next = levels[ui.floor + 1];
+  const bit = 1 << ui.floor;
+  const impact =
+    ui.burned & bit
+      ? "SETOR EM SOBRECARGA"
+      : ui.evidence & bit
+        ? ui.floor === 3 && ui.shared
+          ? "FITA COMPARTILHADA COM ÍRIS"
+          : "REGISTRO PRESERVADO"
+        : "REGISTRO NÃO RECUPERADO";
+  const speaker = speakers[ui.speaker] ?? "pulse";
+  const silent = ui.msg.includes("SILÊNCIO");
+  return (
+    <section className={`cinema speaker-${speaker}`} data-sync={sync}>
+      <header>
+        <span>
+          0{ui.floor + 1}　/　{chapters[ui.floor]}　·　{sectors[ui.floor]}
+        </span>
+        <span className="sync">SINC. ÍRIS　{sync}</span>
+      </header>
+      <div className="transfer">
+        <div>
+          <b>
+            SETOR 0{ui.floor + 1} → {next ? "0" + (ui.floor + 2) : "EPÍLOGO"}
+          </b>
+          <span>
+            {next
+              ? "K-0" + (ui.floor + 2) + "　/　" + next.name
+              : "PULSE　/　SINCRONIA FINAL"}
+          </span>
+        </div>
+        <progress
+          aria-label="Progresso da transmissão"
+          value={ui.transfer}
+          max={1}
+        />
+      </div>
+      {(speaker === "pulse" || speaker === "echo") && !silent && (
+        <i key={"fx-" + ui.msg} className="interference" aria-hidden="true" />
+      )}
+      <Cabin ui={ui} />
+      <div className="transmission" key={ui.msg}>
+        <small>{ui.speaker}</small>
+        <p>
+          <LiveLine dialogue={dialogue} text={ui.msg} />
+        </p>
+      </div>
+      <footer>
+        <span className="impact" data-burned={!!(ui.burned & bit)}>
+          {impact}
+        </span>
+        <span>[ESPAÇO / CLIQUE] COMPLETAR · AVANÇAR</span>
+      </footer>
+    </section>
+  );
+}
+export default function App() {
+  const [config, setConfig] = useState(false),
+    prefs = useSettings(),
+    interact = keyName(prefs.keys.KeyE),
+    pauseKey = keyName(prefs.keys.Escape);
+  const radar = useRef<HTMLCanvasElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    game = useRef<GameScene | null>(null);
+  const [ui, set] = useState(initial),
+    [n, setN] = useState(readSession),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    let previous = initial.status;
+    let current = readSession();
+    function updateSession(reset = false) {
+      current = reset ? firstSession : current + 1;
+      saveSession(current);
+      setN(current);
+      return current;
+    }
+    function sync(next: HUD) {
+      if (next.status === "dead" && previous !== "dead") {
+        updateSession();
+      }
+      previous = next.status;
+      set(next);
+    }
+    try {
+      game.current = new GameScene(
+        canvas.current!,
+        radar.current!,
+        sync,
+        updateSession,
+      );
+    } catch (e) {
+      console.error(e);
+      fail(true);
+    }
+    return () => game.current?.dispose();
+  }, []);
+  const { status, act, count, energy, timer, msg, muted } = ui;
+  const level = levels[ui.floor];
+  const menu = status === "menu",
+    playing = status === "play";
+  const title = status === "dead" ? "SESSÃO ENCERRADA" : "PAUSA";
+  const breachStyle = {
+    color: "#" + level.tint.toString(16).padStart(6, "0"),
+    "--impact": `${captureImpact(ui.floor)}s`,
+    "--cut": `${CAPTURE.cut}s`,
+    "--flash": capturePulse(ui.floor).flash,
+  } as CSSProperties;
+  return (
+    <main
+      className={
+        "screen floor" +
+        ui.floor +
+        " " +
+        (menu ? "" : act === 2 ? "escape" : act ? "hunt" : "")
+      }
+    >
+      <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+
+      <div className="radar" hidden={!playing || ui.scene || ui.opening}>
+        <div className="dial">
+          <canvas
+            ref={radar}
+            width={400}
+            height={400}
+            aria-label="Mapa giratório. Memórias em branco. Você em ciano, porta em verde e chave em amarelo."
+          />
+          <svg viewBox="-20 -20 40 40" aria-hidden="true">
+            <path
+              d="M0 -19 L13 12 0 7 -13 12 Z"
+              fill="#00edff"
+              stroke="#020609"
+              strokeWidth="3"
+            />
+          </svg>
+        </div>
+        <span>[TAB]　{recordCount(ui.evidence)}/7 ARQ.</span>
+      </div>
+      {error ? (
+        <section>
+          WebGL 2 indisponível. Ative a aceleração gráfica do navegador para
+          abrir o labirinto.
+        </section>
+      ) : menu ? (
+        <MainMenu
+          ui={ui}
+          session={n}
+          archive={readArchive()}
+          resume={() => game.current?.startGame()}
+          restart={() => game.current?.newCampaign()}
+        />
+      ) : status === "win" ? (
+        <Final
+          id={ui.ending!}
+          log={game.current!.campaign}
+          menu={() => game.current?.menu()}
+          restart={() => game.current?.startGame()}
+        />
+      ) : status === "capture" ? (
+        <div
+          aria-hidden="true"
+          className="breach"
+          data-floor={ui.floor}
+          style={breachStyle}
+        >
+          <i className="breach-rgb" />
+          <i className="breach-tear" />
+          <i className="breach-flash" />
+          <i className="breach-snap" />
+          <i className="breach-cut" />
+        </div>
+      ) : playing && ui.opening ? (
+        <Intro
+          dialogue={game.current!.dialogue}
+          clock={game.current!.intro}
+          session={n}
+        />
+      ) : playing && ui.scene ? (
+        <Elevator dialogue={game.current!.dialogue} ui={ui} />
+      ) : playing ? (
+        <div
+          className="hud pointer-events-none absolute inset-0"
+          data-scramble={ui.scramble}
+        >
+          <div className="absolute stats">
+            <small>
+              0{ui.floor + 1} / {level.name}
+              {ui.reinforced ? " ×2" : ""}
+            </small>
+
+            <div className="memory-count">
+              <ScanLine size={26} strokeWidth={2.2} />
+              <strong>
+                {String(count).padStart(2, "0")}{" "}
+                <span className="opacity-55">/ {level.quota}</span>
+              </strong>
+            </div>
+            <div className="goal">
+              {ui.stunned
+                ? ui.reinforced
+                  ? "FIREWALLS SUSPENSOS"
+                  : "FIREWALL SUSPENSO"
+                : ui.drained
+                  ? "SONDA • −24 ENERGIA"
+                  : ui.nearGate
+                    ? ui.objective === "gate"
+                      ? "ENTRE NA PORTA"
+                      : "PORTA TRANCADA"
+                    : ui.objective === "gate"
+                      ? "CHAVE OBTIDA  •  PORTA CENTRAL"
+                      : ui.objective === "key"
+                        ? "RECOLHA A CHAVE"
+                        : "MEMÓRIAS"}
+            </div>
+          </div>
+          <div className="telemetry absolute right-[4%] top-[5%] text-right">
+            <small>
+              {chapters[ui.floor]}　/　SESSÃO {String(n).padStart(2, "0")}
+            </small>
+            <div className="tint mt-2 flex justify-end gap-4">
+              {ui.torch ? (
+                <Flashlight size={19} />
+              ) : (
+                <span className="stealth" data-trace={ui.trace}>
+                  <FlashlightOff size={19} />
+                  {ui.trace === "detected"
+                    ? "DETECTADA"
+                    : ui.trace === "search"
+                      ? "EM BUSCA"
+                      : "FURTIVO"}
+                </span>
+              )}
+              {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
+            </div>
+            {ui.modeNotice ? (
+              <div className="mode-notice">{ui.modeNotice}</div>
+            ) : (
+              ui.performance && <div className="fps">{ui.performance}</div>
+            )}
+          </div>
+          {act === 2 && <div className="clock">FUGA　{timer.toFixed(2)}</div>}
+          {ui.warning && (
+            <div className="alarm">
+              {ui.reinforced ? "SEGUNDO FIREWALL ATIVO" : "FIREWALL ATIVO"}
+              {ui.torch && " · APAGUE A LANTERNA"}
+            </div>
+          )}
+          <div className="intel">
+            {ui.quiet
+              ? "PASSO FURTIVO　"
+              : !ui.torch
+                ? "[" + keyName(prefs.keys.KeyC) + "] PASSO FURTIVO　"
+                : ""}
+            {ui.hack > 0 && "FIREWALL LIMITADO " + ui.hack + "s　"}
+            {ui.marked ? "RASTREADA" : ui.pulse ? "PULSO • NÃO SE MOVA" : ""}
+          </div>
+          {ui.nearGate && ui.objective === "gate" && (
+            <div className="rip">[{interact}] ENTRAR NO ELEVADOR</div>
+          )}
+          {ui.note && !ui.terminal && (
+            <div className="rip">[{interact}] LER LOG</div>
+          )}
+          {ui.terminal && (
+            <div className="keypad">
+              <article
+                role="dialog"
+                aria-modal="true"
+                data-denied={ui.denied}
+                aria-label={
+                  ui.terminal === "note"
+                    ? "Log de manutenção"
+                    : "Painel âmbar de acesso"
+                }
+              >
+                <small>AETHER　/　LOG–0{ui.floor + 1}</small>
+                {ui.terminal === "note" ? (
+                  <>
+                    <h2>MANUTENÇÃO</h2>
+                    <b>{codes[ui.floor].split("").join(" · ")}</b>
+                    <p>Use este código no painel âmbar deste andar.</p>
+                    <div className="keypad-keys single">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => game.current?.terminalPress("Enter")}
+                      >
+                        FECHAR [ENTER]
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2>ACESSO RESTRITO</h2>
+                    <b className="pin-display" aria-label={`PIN ${ui.pin.length} de 3`}>
+                      {ui.pin.padEnd(3, "_").split("").join(" ")}
+                    </b>
+                    <p role="status">
+                      {ui.denied
+                        ? "ACESSO NEGADO"
+                        : "Encontre o LOG de manutenção nos corredores."}
+                    </p>
+                    <div
+                      className="keypad-keys"
+                      role="group"
+                      aria-label="Teclado numérico"
+                    >
+                      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(
+                        (d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              game.current?.terminalPress("Digit" + d)
+                            }
+                          >
+                            {d}
+                          </button>
+                        ),
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Apagar"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          game.current?.terminalPress("Backspace")
+                        }
+                      >
+                        ⌫
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => game.current?.terminalPress("Digit0")}
+                      >
+                        0
+                      </button>
+                      <button
+                        type="button"
+                        className="confirm"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => game.current?.terminalPress("Enter")}
+                      >
+                        OK
+                      </button>
+                    </div>
+                    <small>
+                      0–9 DIGITAR　 /　 ⌫ APAGAR　 /　 ENTER VALIDAR　 /　 TAB NAVEGAR
+                    </small>
+                  </>
+                )}
+                <p>[Esc] Voltar</p>
+              </article>
+            </div>
+          )}
+          {ui.scan >= 0 && !ui.terminal && (
+            <div className="rip">
+              {ui.floor === 3 && ui.evidence & 8 ? (
+                "[SEGURAR R] COMPARTILHAR COM ÍRIS"
+              ) : (
+                <>
+                  <b>
+                    [{interact}] {actions[ui.floor].toUpperCase()}
+                    {ui.floor >= 5 && <span> • CANAL CRÍTICO</span>}
+                  </b>
+                  <br />
+                  [SEGURAR X] SOBRECARGA • +2 SINAIS • RUÍDO •{" "}
+                  {ui.burned ? "RISCO DE COLAPSO" : "APAGA O REGISTRO"}
+                </>
+              )}
+              <div
+                style={{
+                  background: ui.purging ? "#ff3355" : "#00f0ff",
+                  width: ui.scan * 100 + "%",
+                }}
+              />
+            </div>
+          )}
+          <i className="reticle" />
+          {ui.bearing !== null && (
+            <div
+              className="needle"
+              style={{
+                transform: "translate(-50%,-50%) rotate(" + ui.bearing + "rad)",
+              }}
+            >
+              ▲
+            </div>
+          )}
+
+          {msg && (
+            <div
+              className={`msg speaker-${speakers[ui.speaker] ?? "pulse"}`}
+              data-sync={ui.speaker === "ÍRIS" ? irisSync(ui) : undefined}
+            >
+              <AudioLines size={21} />
+              <b>{ui.speaker}</b>
+              <LiveLine
+                key={msg}
+                dialogue={game.current!.dialogue}
+                text={msg}
+              />
+            </div>
+          )}
+          <div
+            className="stamina absolute bottom-[5%] left-[4%]"
+            data-rested={energy >= 99 && act === 0}
+          >
+            <small className="energy">
+              FÔLEGO <b>{Math.ceil(energy)}%</b>
+            </small>
+            <div className={"bar" + (energy < 20 ? " exhausted" : "")}>
+              <div style={{ transform: `scaleX(${energy / 100})` }} />
+            </div>
+          </div>
+          <div className="absolute bottom-[5%] right-[4%] text-right">
+            {!ui.locked && (
+              <small className="aim-hint">Clique para mirar</small>
+            )}
+            <small className="commands" onClick={() => canvas.current?.click()}>
+              [F2] DESEMPENHO　[{pauseKey}] PAUSA
+            </small>
+          </div>
+          {ui.flash > 0 && (
+            <div className="flash" style={{ opacity: ui.flash * 0.28 }} />
+          )}
+        </div>
+      ) : (
+        <section className={status}>
+          <header>
+            <span className="flex items-center gap-3">
+              <Focus size={22} /> AETHER <em>/</em> K-09
+            </span>
+            <span>
+              {status === "dead" ? "PRÓXIMA SESSÃO" : "SESSÃO"}{" "}
+              {String(n).padStart(2, "0")}
+            </span>
+          </header>
+          <div className="content">
+            <small className="tint stop-status">
+              {status === "pause" ? <Pause size={16} /> : <Skull size={18} />}
+              {status === "pause" ? "SINAL SUSPENSO" : ui.reason}
+            </small>
+            <h1>{title}</h1>
+            <p className="location">
+              Andar 0{ui.floor + 1}　/　{sectors[ui.floor]}
+            </p>
+            <div
+              className="checkpoints"
+              aria-label={`Andar ${ui.floor + 1} de ${levels.length}`}
+            >
+              {levels.map((l, i) => (
+                <i key={l.name} data-done={i <= ui.floor} />
+              ))}
+            </div>
+            <dl className="session-stats">
+              <div>
+                <dt>
+                  <ScanLine />
+                  Memórias
+                </dt>
+                <dd>
+                  {String(count).padStart(2, "0")} <span>/ {level.quota}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <Files />
+                  Registros
+                </dt>
+                <dd>{String(recordCount(ui.evidence)).padStart(2, "0")}</dd>
+              </div>
+              <div>
+                <dt>
+                  <Zap />
+                  Sobrecargas
+                </dt>
+                <dd>{String(recordCount(ui.burned)).padStart(2, "0")}</dd>
+              </div>
+            </dl>
+            <div className="stop-actions">
+              <button onClick={() => game.current?.startGame()}>
+                {status === "pause" ? (
+                  <Play size={17} />
+                ) : (
+                  <RotateCcw size={17} />
+                )}
+                {status === "pause"
+                  ? `RETOMAR [${pauseKey}]`
+                  : "REPETIR ANDAR [R]"}
+                <ChevronRight />
+              </button>
+              {status === "pause" && (
+                <button className="back" onClick={() => setConfig(true)}>
+                  AJUSTES E CONTROLES
+                </button>
+              )}
+              {config && status === "pause" && (
+                <Settings close={() => setConfig(false)} />
+              )}
+              <button className="back" onClick={() => game.current?.menu()}>
+                MENU PRINCIPAL
+              </button>
+            </div>
+          </div>
+          <footer className="sector-footer">
+            <span>
+              NEON <em>//</em> PULSE
+            </span>
+            <span>
+              {chapters[ui.floor]}　/　{level.name.toUpperCase()}
+            </span>
+          </footer>
+        </section>
+      )}
+    </main>
+  );
+}
