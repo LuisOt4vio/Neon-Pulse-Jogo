@@ -53,3 +53,29 @@ test("Remapeamento mantém Esc e libera a tecla antiga", () => {
   assert.equal(command("Escape"), "Escape");
   assert.equal(command("KeyL"), "Escape");
 });
+
+test("Manifesto de produção aponta para dez imagens e nove falas locais", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../assets.json", import.meta.url), "utf8"),
+  );
+  assert.equal(manifest.Higgsfield.length, 10);
+  assert.equal(manifest.ElevenLabs.length, 9);
+  const voices = new Set();
+  for (const { file, voice } of manifest.ElevenLabs) {
+    const data = readFileSync(new URL("../" + file, import.meta.url));
+    assert.ok(
+      data.toString("ascii", 0, 3) === "ID3" ||
+        (data.readUInt16BE() & 0xffe0) === 0xffe0,
+      file,
+    );
+    voices.add(voice);
+  }
+  assert.equal(voices.size, 4);
+  for (const { file } of manifest.Higgsfield) {
+    assert.equal(
+      readFileSync(new URL("../" + file, import.meta.url)).readUInt16BE(),
+      0xffd8,
+      file,
+    );
+  }
+});

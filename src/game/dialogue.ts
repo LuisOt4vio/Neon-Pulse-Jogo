@@ -112,7 +112,7 @@ export class Dialogue {
   private nextSound = 0;
   private silent = false;
 
-  start(name: string, text: string, now: number, tense = false) {
+  start(name: string, text: string, now: number, tense = false, speech = 0) {
     if (name === "K-09") name = "KAI";
     if (name === "MAYA VOSS") name = "MAYA";
     this.voice =
@@ -143,6 +143,13 @@ export class Dialogue {
               ? 0.12
               : 0;
       elapsed += pause * (name === "KAI" && /[?…]/.test(ch) ? 1.4 : 1);
+    }
+    // Preserva as pausas de pontuação e deixa tempo para ler o fim da fala.
+    if (speech && elapsed) {
+      const pace = (speech * 0.82) / elapsed;
+      for (let i = 0; i < this.times.length; i++)
+        this.times[i] = now + (this.times[i] - now) * pace;
+      elapsed *= pace;
     }
     this.show(0);
     return elapsed;

@@ -1,12 +1,61 @@
 import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
+import { shots } from "./prologue";
+
+const transitions = new Map([
+  ["PULSE|DESVIO COMPORTAMENTAL. INICIANDO RESET.", "reset"],
+  ["ÍRIS|KAI! Não deixa eles reiniciarem você!", "alerta"],
+  ["THE ECHO|Ela não contou.", "eco"],
+  ["KAI|Íris. Eu morri?", "kai"],
+  ["ÍRIS|Tô. Morri tentando tirar você daqui na primeira vez.", "iris"],
+]);
+// Antecipar o download no menu sem criar AudioContext antes do primeiro gesto.
+const files = [...shots.map((s) => s.clip), ...transitions.values()].map(
+  (name) => ({
+    name,
+    bytes: fetch("/audio/" + name + ".mp3")
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .catch(() => null),
+  }),
+);
 export class AudioEngine {
   private c = new AudioContext();
   private readonly shrieks: AudioBuffer[];
   private radio = radioBank(this.c);
   private nextBlip = 0;
+  private clips = new Map<string, AudioBuffer>();
+  private speaking?: AudioBufferSourceNode;
+  private cue = 0;
+  voice(name?: string) {
+    this.speaking?.stop();
+    this.speaking = undefined;
+    const cue = ++this.cue;
+    if (!name) return 0;
+    const start = this.c.currentTime;
+    const play = () => {
+      const clip = this.clips.get(name);
+      if (!clip || cue !== this.cue) return 0;
+      const src = this.c.createBufferSource();
+      src.buffer = clip;
+      src.connect(this.master);
+      src.start(0, this.c.currentTime - start);
+      this.speaking = src;
+      src.onended = () => {
+        src.disconnect();
+        if (this.speaking === src) this.speaking = undefined;
+      };
+      return clip.duration;
+    };
+    const duration = play();
+    if (!duration && name === shots[0].clip) window.setTimeout(play, 120);
+    return duration;
+  }
+  line(speaker: string, message: string) {
+    return this.voice(transitions.get(speaker + "|" + message));
+  }
   blip(id: Voice, pitch: number) {
+    if (this.speaking) return;
     if (this.c.currentTime < this.nextBlip) return;
     this.nextBlip = this.c.currentTime + 0.038;
     const src = this.c.createBufferSource();
@@ -37,6 +86,14 @@ export class AudioEngine {
   private last = -2;
   private combo = 0;
   constructor() {
+    for (const { name, bytes } of files) {
+      void bytes
+        .then(async (data) => {
+          if (data)
+            this.clips.set(name, await this.c.decodeAudioData(data.slice(0)));
+        })
+        .catch(() => {}); // Sem arquivo ou codec disponível, manter o rádio.
+    }
     this.shrieks = Array.from({ length: 7 }, (_, kind) => scream(this.c, kind));
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -111,6 +168,7 @@ export class AudioEngine {
     );
   }
   dispose() {
+    this.voice();
     void this.c.close();
   }
   private tone(
@@ -152,13 +210,7 @@ export class AudioEngine {
     o.start(t, Math.random() * 0.1, d);
   }
   // Corpo de ruído com filtro descendo: peso do golpe, sempre pelo master (mute/volume).
-  private burst(
-    hz: number,
-    endHz: number,
-    d: number,
-    v: number,
-    delay = 0,
-  ) {
+  private burst(hz: number, endHz: number, d: number, v: number, delay = 0) {
     const c = this.c,
       t = c.currentTime + delay,
       o = c.createBufferSource(),
@@ -306,14 +358,7 @@ export class AudioEngine {
     this.hiss(860 * pitch, 0.52, 0.34 * weight, hit + 0.012);
     // Golpes secundários (segunda mordida, saltos do Mímico, coroa do Arconte).
     for (const [at, gain] of pulse.echo ?? []) {
-      this.tone(
-        72 * pitch,
-        26,
-        0.34,
-        0.42 * weight * gain,
-        "sine",
-        hit + at,
-      );
+      this.tone(72 * pitch, 26, 0.34, 0.42 * weight * gain, "sine", hit + at);
       this.tone(
         210 * pitch,
         48,

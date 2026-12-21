@@ -160,7 +160,7 @@ export function architecture(
         #ifdef USE_INSTANCING
           if(wire>.5) direct=vec3(0.);
         #endif
-        outgoingLight=albedo*(vec3(.002,.003,.004)+vec3(.45,.68,.85)*light*.55)+direct/(1.+direct*.95)*.45;
+        outgoingLight=albedo*(vec3(.006,.011,.016)+vec3(.45,.68,.85)*light*.55)+direct/(1.+direct*.95)*.45;
         ${
           floor
             ? `
@@ -168,15 +168,15 @@ export function architecture(
         vec4 reflection=max(1.-2.1*d,0.);
         reflection*=reflection;
         float wet=diffuseColor.a;
-        outgoingLight+=neon*dot(mask,reflection*reflection)*(.003+albedo.r*.23+.075*wet);
-        outgoingLight+=wet*vec3(.008,.017,.021)*min(light,1.65);
+        outgoingLight+=neon*dot(mask,reflection*reflection)*(.003+albedo.r*.18+.112*wet);
+        outgoingLight+=wet*vec3(.011,.024,.032)*min(light,1.65);
         `
             : `
         float led=smoothstep(.035,.4,albedo.g-albedo.r);
         float warmth=smoothstep(.13,.55,albedo.r-albedo.b);
         float tick=fract(clock*.7+floor(vMapUv.y*47.)*.618+floor(vMapUv.x*24.)*.43);
         outgoingLight+=albedo*(.009+alarm.x*(led*(.067+(.27+.37*alarm.y)*step(.67,mix(tick,fract(tick*3.),alarm.y)))+warmth*.24));
-        outgoingLight+=neon*diffuseColor.a*.74;
+        outgoingLight+=neon*(diffuseColor.a*.86+led*.052*alarm.x);
         `
         }
         outgoingLight+=vec3(.00005,.00008,.00013);

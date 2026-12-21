@@ -102,7 +102,7 @@ export function persist(h: History) {
 }
 export function outcome(h: History) {
   const m = h.metrics;
-  if (count(h.burned) >= 2) return "zero";
+  if (count(h.burned) >= 2) return "silent_reset";
   if (
     m.puzzlesSolved >= 5 &&
     m.echoesFound >= 5 &&
@@ -120,7 +120,10 @@ export function outcome(h: History) {
     count(h.saved & 0b1000101) >= 2 &&
     m.echoWhispersSeen >= 3 &&
     m.trust >= 4;
-  return uplink || relay ? "free" : "control";
+  // Sob vigilância, duas reconstruções deixam rastros que 041 pode retransmitir.
+  const trace =
+    m.foundSignal041 && m.deaths >= 2 && m.detections >= 8 && m.trust > 0;
+  return uplink || relay || trace ? "echo_ghost" : "solitary";
 }
 export const trust = (h: History) => h.metrics.trust;
 export const actions = [
@@ -380,52 +383,35 @@ function epilogue(h: History): Line[] {
       [kai, "Então tira a minha mão do interruptor. Dá um pra cada um."],
       [sys, "CONSENTIMENTO INDIVIDUAL ATIVO // RENASCIMENTO"],
     ];
-  if (ending === "free")
+  if (ending === "echo_ghost")
     return [
-      h.saved & 96
-        ? [sys, "PONTE EXTERNA SINCRONIZADA / TRANSMISSÃO EM CURSO"]
-        : [
+      [sys, "TRANSMISSÃO INICIADA // ORIGEM DUPLICADA"],
+      h.metrics.foundSignal041
+        ? [
             "SINAL 041",
-            "Kai? Aquela porta que você abriu… eu consegui passar os arquivos da Voss por ela.",
+            "Kai, eu abri o canal. Tem outra pessoa na linha. Ela sabe o seu nome.",
+          ]
+        : [
+            iris,
+            "Kai, recebi uma mensagem tua lá de fora. Como você fez isso?",
           ],
-      [
-        iris,
-        trust(h) > 4
-          ? "Eu estou segurando o canal. Mas se a gente continuar… talvez não dê pra voltar."
-          : "A transmissão começou sem mim. Espera… vou abrir o último canal.",
-      ],
-      [kai, "Fica comigo até o sinal terminar."],
-      [sys, "VÉRTICE / PAINÉIS PÚBLICOS • THE SIGNAL IS FREE."],
-      [iris, "Você acha que eles vão lembrar de nós?"],
-      [kai, "Não sei. Mas agora eles podem escolher."],
+      [kai, "Eu ainda tô aqui."],
+      [echo, "Eu ainda tô aqui."],
+      [sys, "ECO FANTASMA // DESTINO DESCONHECIDO"],
     ];
-  if (ending === "zero")
+  if (ending === "silent_reset")
     return [
-      [sys, "FALHA EM CASCATA. TRANSMISSÃO OFFLINE."],
-      [
-        iris,
-        "Os setores que você queimou estão levando o núcleo junto. Eles não vão ter pra onde ir.",
-      ],
-      [kai, "E se eu deixar isso continuar, também não."],
-      [
-        count(h.saved) > 2 ? sys : echo,
-        count(h.saved) > 2
-          ? "041 • 182 • 219 • 306 • 401 • 588 …"
-          : "Ainda tem alguém aí?",
-      ],
-      [sys, "CORE SHUTDOWN. SESSION TERMINATED."],
+      [sys, "FALHA EM CASCATA // REINÍCIO AUTOMÁTICO"],
+      [iris, "Kai, quando a luz voltar, me diz se você lembra do meu nome."],
+      [kai, "Íris?"],
+      [sys, "REINÍCIO SILENCIOSO // SUPORTE DESCONECTADO"],
+      [kai, "Tem alguém aí?"],
     ];
   return [
-    [sys, "SEM PONTE ESTÁVEL. TRANSFERÊNCIA DE CUSTÓDIA PARA K-09."],
-    [kai, "Eu não quero desaparecer. Talvez eu consiga fazer diferente."],
-    [
-      iris,
-      trust(h) >= 3
-        ? "Eu queria tanto acreditar nisso. E se você não conseguir?"
-        : "Então o canal de suporte não é mais necessário.",
-    ],
-    [cael, "Bem-vinda à AETHER."],
-    [sys, "LIFE DOESN’T HAVE TO END."],
-    [echo, "HELP US."],
+    [sys, "CAPACIDADE DO CANAL // UMA CONSCIÊNCIA"],
+    [iris, "Lembra de quando eu disse que ia abrir a porta pra você?"],
+    [kai, "Íris, tira a mão daí. A gente acha outro jeito."],
+    [sys, "TRAVESSIA SOLITÁRIA // K-09 TRANSFERIDA"],
+    [kai, "Íris? Eu tô vendo o céu."],
   ];
 }

@@ -26,6 +26,7 @@ import { access } from "./access";
 import { firewall, warden } from "./Firewall";
 import {
   at,
+  cells,
   index,
   orbs,
   patrol,
@@ -276,12 +277,13 @@ export class GameScene {
     }),
   );
   private nextBait = 0;
+  private decoy = -1;
   private unsubscribe: () => void;
   private configure = () => {
     const p = prefs();
     this.ui.muted = p.muted;
     this.audio?.mute(p.muted, p.volume);
-    this.renderer.toneMappingExposure = p.brightness;
+    this.renderer.toneMappingExposure = p.brightness * 1.09;
     this.send();
   };
   private scenery?: ReturnType<typeof architecture>;
@@ -292,11 +294,7 @@ export class GameScene {
   private target = -1;
   private makeHunter(i: number) {
     return {
-      ...(i >= 3
-        ? protocol(i)
-        : i === 2
-          ? warden()
-          : firewall(i === 1)),
+      ...(i >= 3 ? protocol(i) : i === 2 ? warden() : firewall(i === 1)),
       brain: mind(),
       trail: -1,
       next: -1,
@@ -427,6 +425,8 @@ export class GameScene {
     this.view.updateProjectionMatrix();
   };
   private setup() {
+    this.audio?.voice();
+    this.decoy = -1;
     this.prompted041 = false;
     this.studioRim.color
       .setHex(levels[this.floor].tint)
@@ -525,6 +525,7 @@ export class GameScene {
     f.state.travel = f.state.drive = f.turn = f.burst = f.recharge = 0;
     f.root.rotation.set(0, 0, 0);
     f.brain = mind();
+    if (this.floor === 6) f.brain.nextPing = 2;
     f.trail = -1;
     f.next = i;
     f.wait = 0;
@@ -581,9 +582,17 @@ export class GameScene {
     this.ui.speaker = speaker;
     this.ui.msg = msg;
     const tense = trust(this.log) < 0 || (!this.ui.scene && this.ui.act >= 1);
-    const duration = this.dialogue.start(speaker, msg, this.time, tense);
+    const speech = this.audio?.line(speaker, msg) ?? 0;
+    const duration = this.dialogue.start(
+      speaker,
+      msg,
+      this.time,
+      tense,
+      speech,
+    );
     this.until =
-      this.time + Math.max(2.5, 0.9 + msg.length * 0.048, duration + 1.3);
+      this.time +
+      Math.max(2.5, 0.9 + msg.length * 0.048, duration + 1.3, speech + 0.25);
   }
   private advanceText() {
     if (this.ui.opening) {
@@ -889,6 +898,7 @@ export class GameScene {
   };
   private capturedAt = 0;
   private capture() {
+    this.audio?.voice();
     this.ui.status = "capture";
     this.capturedAt = performance.now();
     this.keys.clear();
@@ -1006,6 +1016,7 @@ export class GameScene {
     this.view.rotation.set(0, 0, 0);
   }
   private end(win: boolean, reason: string) {
+    this.audio?.voice();
     if (!win) this.track("deaths");
     this.ui.status = win ? "win" : "dead";
     this.ui.reason = reason;
@@ -1458,7 +1469,34 @@ export class GameScene {
           }
           this.ui.marked = b.marked > t;
         }
-        if (k === 3 && range < 18 && t >= this.nextBait) {
+        if (
+          k === 3 &&
+          range < 18 &&
+          t >= this.nextBait &&
+          this.ui.objective === "memory"
+        ) {
+          // Falso cartão só no lote visual. Nunca entra na coleta, no radar ou na rota.
+          let best = 0;
+          this.decoy = -1;
+          for (const id of cells) {
+            if (
+              this.remaining.has(id) ||
+              id === center ||
+              id === this.clueId ||
+              id === records[k].id
+            )
+              continue;
+            const x = at(id).x - this.pos.x,
+              z = at(id).z - this.pos.z;
+            const d = Math.hypot(x, z);
+            if (d < 6 || d > 16) continue;
+            const score =
+              -(x * Math.sin(this.yaw) + z * Math.cos(this.yaw)) / d;
+            if (score > best && this.visible(x, z, 0.55)) {
+              best = score;
+              this.decoy = id;
+            }
+          }
           this.audio?.decoy();
           this.nextBait = t + 9;
           if (!clear) f.wait = 1.3;
@@ -1732,7 +1770,7 @@ export class GameScene {
       cut ? 0.025 : power,
       calm ? 0 : u.act === 2 ? 1 : pressure,
     );
-    this.fog.density = u.torch ? 0.065 : 0.134;
+    this.fog.density = u.torch ? 0.059 : 0.122;
     this.fog.color.copy(this.neon).multiplyScalar(u.act ? 0.002 : 0.00065);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
     const lean = this.fast || this.quality <= 0.76;
@@ -1788,6 +1826,18 @@ export class GameScene {
       }
       this.order[k] = i;
     }
+    if (this.decoy >= 0) {
+      const p = at(this.decoy);
+      const dx = p.x - this.pos.x,
+        dz = p.z - this.pos.z;
+      if (
+        u.objective !== "memory" ||
+        t > this.nextBait - 4 ||
+        dx * dx + dz * dz < 8
+      )
+        this.decoy = -1;
+      else if (this.visible(dx, dz, 0.55)) this.order.push(this.decoy);
+    }
     for (const i of this.order) {
       const x = (i % N) * cell,
         z = Math.floor(i / N) * cell,
@@ -1797,7 +1847,7 @@ export class GameScene {
       card.rotation.set(
         0,
         Math.atan2(-dx, -dz) + Math.sin(2 * t + i) * 0.36,
-        0.12 * Math.cos(2.5 * t + i),
+        (i === this.decoy ? -0.32 : 0) + 0.12 * Math.cos(2.5 * t + i),
         "YXZ",
       );
       card.updateMatrix();
@@ -1915,7 +1965,14 @@ export class GameScene {
           clock.shot = shot;
           this.audio?.introCue(shot);
           const frame = shots[shot];
-          this.dialogue.start(frame.speaker, frame.line, frame.start + 0.16);
+          this.audio?.voice(frame.clip);
+          this.dialogue.start(
+            frame.speaker,
+            frame.line,
+            frame.start + 0.08,
+            false,
+            frame.end - frame.start,
+          );
         }
         this.dialogue.tick(
           clock.elapsed,
@@ -1925,6 +1982,7 @@ export class GameScene {
       }
       this.keys.clear();
       this.audio?.introCue(-1);
+      this.audio?.voice();
       this.ui.opening = false;
       this.ui.torch = true;
       this.arrive(shot === -1);

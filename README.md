@@ -23,13 +23,13 @@ Criado por Luís Otávio.
 
 ## Partida
 
-Nova campanha abre com um prólogo de 17 segundos. Segure Espaço para pular, P para pausar ou M para silenciar. Ao terminar, a lanterna acende e Kai já pode se mover. Continuar e repetir o andar não reiniciam a abertura. Nos sete andares, recolha 8, 10, 12, 14, 16, 18 e 20 memórias, respectivamente. Ao completar cada meta, siga a linha até a chave e atravesse a porta no centro. A última chave inicia uma contagem de 30 segundos.
+Nova campanha abre com um prólogo de 16,8 segundos. Segure Espaço para pular, P para pausar ou M para silenciar. Ao terminar, a lanterna acende e Kai já pode se mover. Continuar e repetir o andar não reiniciam a abertura. Nos sete andares, recolha 8, 10, 12, 14, 16, 18 e 20 memórias, respectivamente. Ao completar cada meta, siga a linha até a chave e atravesse a porta no centro. A última chave inicia uma contagem de 30 segundos.
 
 O segundo Firewall do mesmo tipo entra no 8º, 9º, 10º, 11º, 12º, 12º e 13º cartão, respectivamente. O aviso ×2 indica que os dois estão no setor. O reforço alterna entre interceptação e patrulha. A chave muda de lugar e a distância mínima do último cartão cresce de 8 para 14 trechos pelos corredores.
 
 Kai corre por até 6,25 segundos com fôlego cheio. A recuperação começa após 0,45 segundo sem correr. Se esgotar a barra, espere recuperar 22% antes de disparar de novo.
 
-O Sentinel revela o cone de visão em vermelho. O Interceptor apita antes de acelerar. Pare quando o pulso do Warden passar. O Mímico imita o rádio de Íris. Aponte a luz no olho do Vigia para travá-lo. O Ceifador antecipa curvas. O Arconte combina silêncio, pulso e arrancada. As sondas drenam energia a partir do terceiro andar. A morte preserva o andar e as decisões. O progresso desta versão fica separado do protótipo de três andares.
+O Sentinel revela o cone de visão em vermelho. O Interceptor apita antes de acelerar. Pare quando o pulso do Warden passar. O Mímico imita o rádio de Íris e projeta cartões falsos. Aponte a luz no olho do Vigia para travá-lo. O Ceifador antecipa curvas. O Arconte combina silêncio, pulso e arrancada. As sondas drenam energia a partir do terceiro andar. A morte preserva o andar e as decisões. O progresso desta versão fica separado do protótipo de três andares.
 
 | Teclas | Ação |
 | --- | --- |
@@ -64,16 +64,20 @@ Localize o LOG de manutenção ciano e guarde os três dígitos. No painel âmba
 
 A rota é fechada na entrada do elevador do sétimo andar, antes do epílogo.
 
-- **Hora Zero** tem prioridade com duas ou mais sobrecargas.
-- **Renascimento** exige cinco terminais resolvidos, Sinal 041, confiança de pelo menos quatro e um painel do sexto ou sétimo andar. Tem prioridade sobre Libertação.
-- **Libertação** exige três registros preservados, incluindo o sexto ou o sétimo, e confiança positiva ou resgate do Sinal 041. Há um caminho alternativo pelo Sinal 041 com dois registros de Voss, três interferências do Echo e confiança de pelo menos quatro.
-- **Continuidade** acontece nos demais casos.
+- **Reinício Silencioso** tem prioridade com duas ou mais sobrecargas.
+- **Renascimento** exige cinco terminais resolvidos, Sinal 041, confiança de pelo menos quatro e um painel do sexto ou sétimo andar. Tem prioridade sobre Eco Fantasma.
+- **Eco Fantasma** exige três registros preservados, incluindo o sexto ou o sétimo, e confiança positiva ou resgate do Sinal 041. Há um caminho alternativo pelo Sinal 041 com dois registros de Voss, três interferências do Echo e confiança de pelo menos quatro.
+- **Travessia Solitária** acontece nos demais casos.
 
-A confiança começa em zero. Cada registro soma um ponto. Resgatar 041 e compartilhar a fita somam dois pontos extras cada. Uma sobrecarga desconta dois pontos. Correr com luz acesa por 0,55 s durante um alerta desconta um ponto por alerta, até três no total. Mortes e detecções alteram falas, sem bloquear rotas. O contador de detecções só rearma após um segundo fora de detecção.
+A confiança começa em zero. Cada registro soma um ponto. Resgatar 041 e compartilhar a fita somam dois pontos extras cada. Uma sobrecarga desconta dois pontos. Correr com luz acesa por 0,55 s durante um alerta desconta um ponto por alerta, até três no total. Uma rota alternativa para Eco Fantasma surge com o Sinal 041, confiança positiva, pelo menos duas mortes e oito detecções. O contador de detecções só rearma após um segundo fora de detecção.
 
 Para verificar as rotas, os quebra-cabeças, a galeria e a migração de saves, execute `npm test` (requer Node 24 ou superior).
 
 </details>
+
+## Arte e áudio
+
+O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de quatro falas da abertura e cinco dos elevadores. Se o áudio não carregar, o rádio acompanha a legenda. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
 
 ## Calibração
 
@@ -96,6 +100,6 @@ O teste usa um perfil isolado com movimento reduzido. Percorre os sete andares p
 
 ## Projeto
 
-O código fica em `src`, as imagens em `public` e os testes em `tests`. A adaptação dos diálogos, a confiança de Íris e os finais ficam em `src/game/story.ts`.
+O código fica em `src`, as imagens e falas em `public` e os testes em `tests`. A adaptação dos diálogos, a confiança de Íris e os finais ficam em `src/game/story.ts`.
 
 `npm run typecheck` verifica o TypeScript, `npm test` roda os testes de lógica pura e `npm run build` gera a versão de distribuição em `dist`. Use `npm run preview` para conferir a compilação localmente.

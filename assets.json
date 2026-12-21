@@ -1,0 +1,91 @@
+{
+  "Higgsfield": [
+    {
+      "file": "public/memories/01.jpg",
+      "job": "f0a837c7-1286-4188-81e6-735812b3520f"
+    },
+    {
+      "file": "public/memories/02.jpg",
+      "job": "14eaba51-649b-4ee6-bd3e-0416c1766378"
+    },
+    {
+      "file": "public/memories/03.jpg",
+      "job": "c67adb7a-bcf7-4878-9aa6-541f9323e09b"
+    },
+    {
+      "file": "public/memories/04.jpg",
+      "job": "f20f706c-048a-4d9d-bf88-6f64564109e3"
+    },
+    {
+      "file": "public/memories/05.jpg",
+      "job": "916528fb-7923-494f-8d31-4facc2b90ef9"
+    },
+    {
+      "file": "public/memories/06.jpg",
+      "job": "ae966f53-ba5e-4e51-97b9-678937dc0b11"
+    },
+    {
+      "file": "public/memories/07.jpg",
+      "job": "d5b8adfc-9843-4694-aa68-8f8eb0dee47f"
+    },
+    {
+      "file": "public/textures/deck.jpg",
+      "job": "6ceeea83-3698-427b-ad88-43b3c75dc20f"
+    },
+    {
+      "file": "public/textures/server.jpg",
+      "job": "a3ca4996-1100-441f-98df-fa1f754142fd"
+    },
+    {
+      "file": "public/textures/roof.jpg",
+      "job": "e645038a-65f5-49b2-bda5-6b5fa0c8ad68"
+    }
+  ],
+  "ElevenLabs": [
+    {
+      "file": "public/audio/operacao.mp3",
+      "voice": "RFgLCblpOzr6uL1vxGRk",
+      "generation": "7G7YuagW031lXbOKXLHy"
+    },
+    {
+      "file": "public/audio/ruptura.mp3",
+      "voice": "BG0ZffZX9WDo5dUnLWCR",
+      "generation": "7uc2BtzJzeB7yt65Qh9q"
+    },
+    {
+      "file": "public/audio/integridade.mp3",
+      "voice": "RFgLCblpOzr6uL1vxGRk",
+      "generation": "rjGe6wwyGbT3BjhFm84p"
+    },
+    {
+      "file": "public/audio/rede.mp3",
+      "voice": "R6sklUlDCUbkHWPVctvl",
+      "generation": "lGX2M79HJQx7iZXMJdwl"
+    },
+    {
+      "file": "public/audio/eco.mp3",
+      "voice": "VL8OhSdXRmJ9XnM32bK3",
+      "generation": "yeLPGUhDg8UOYmCRcZwS"
+    },
+    {
+      "file": "public/audio/kai.mp3",
+      "voice": "BG0ZffZX9WDo5dUnLWCR",
+      "generation": "08RD3gChMeRPOTKVF2Nf"
+    },
+    {
+      "file": "public/audio/iris.mp3",
+      "voice": "R6sklUlDCUbkHWPVctvl",
+      "generation": "E89gvURH1wp79KicvYNv"
+    },
+    {
+      "file": "public/audio/reset.mp3",
+      "voice": "RFgLCblpOzr6uL1vxGRk",
+      "generation": "0ajmVlaj75teG5cte34c"
+    },
+    {
+      "file": "public/audio/alerta.mp3",
+      "voice": "R6sklUlDCUbkHWPVctvl",
+      "generation": "o4VfY43sW56a6Y5ILNvy"
+    }
+  ]
+}

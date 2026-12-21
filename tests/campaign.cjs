@@ -42,7 +42,7 @@ async function campaign(expected) {
     g.render();
     if (
       expected === "rebirth" ||
-      (expected === "free" && [0, 2, 5].includes(n))
+      (expected === "echo_ghost" && [0, 2, 5].includes(n))
     ) {
       walk(g.clueId);
       key("KeyE");
@@ -64,7 +64,7 @@ async function campaign(expected) {
           g.log.hacked & (1 << n),
         "PIN",
       );
-    } else if (expected === "zero" && n < 2) {
+    } else if (expected === "silent_reset" && n < 2) {
       walk(m.records[n].id);
       g.keys.add("KeyX");
       for (let j = 0; j < 25; j++) tick(0.05);
@@ -201,7 +201,12 @@ async function run() {
         .getEntriesByType("resource")
         .find((e) => e.name.includes("/maze.ts")).name;
     });
-    for (const ending of ["control", "free", "zero", "rebirth"]) {
+    for (const ending of [
+      "solitary",
+      "echo_ghost",
+      "silent_reset",
+      "rebirth",
+    ]) {
       await page.evaluate(campaign, ending);
       console.log("OK", ending);
     }

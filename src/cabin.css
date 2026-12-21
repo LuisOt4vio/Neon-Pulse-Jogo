@@ -386,12 +386,12 @@
   background: #044754;
 }
 .uplinks [data-burn="true"],
-.uplinks[data-end="zero"] span {
+.uplinks[data-end="silent_reset"] span {
   color: #ff5a68;
   background: #49091e;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .uplinks[data-end="free"] [data-live="true"] {
+  .uplinks[data-end="echo_ghost"] [data-live="true"] {
     animation: linkUp 1.8s infinite;
   }
   @keyframes linkUp {

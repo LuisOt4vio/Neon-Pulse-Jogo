@@ -34,19 +34,19 @@ test("migração sem perder o sinal da campanha antiga", () => {
 });
 
 for (const [saved, burned, echoes, warnings, expected] of [
-  [0, 0, 0, 0, "control"],
-  [7, 0, 2, 0, "control"],
-  [7, 0, 3, 0, "free"],
-  [37, 0, 0, 0, "free"],
-  [37, 0, 0, 3, "control"],
-  [37, 10, 0, 0, "zero"],
+  [0, 0, 0, 0, "solitary"],
+  [7, 0, 2, 0, "solitary"],
+  [7, 0, 3, 0, "echo_ghost"],
+  [37, 0, 0, 0, "echo_ghost"],
+  [37, 0, 0, 3, "solitary"],
+  [37, 10, 0, 0, "silent_reset"],
 ]) {
   test(`Registros ${saved}, sobrecargas ${burned}, ecos ${echoes}, alertas ignorados ${warnings} → ${expected}`, () => {
     const h = empty();
     Object.assign(h, { saved, burned });
     Object.assign(h.metrics, {
-      deaths: 9,
-      detections: 22,
+      deaths: 1,
+      detections: 7,
       ignoredIrisWarnings: warnings,
       echoWhispersSeen: echoes,
     });
@@ -58,9 +58,9 @@ for (const [saved, burned, echoes, warnings, expected] of [
     assert.ok(
       text.includes(
         {
-          free: "THE SIGNAL IS FREE",
-          control: "LIFE DOESN’T HAVE TO END",
-          zero: "CORE SHUTDOWN",
+          echo_ghost: "ECO FANTASMA",
+          solitary: "TRAVESSIA SOLITÁRIA",
+          silent_reset: "REINÍCIO SILENCIOSO",
         }[expected],
       ),
     );
@@ -77,4 +77,18 @@ test("Renascimento exige terminais únicos e o resgate de 041", () => {
   h.saved &= ~2;
   persist(h);
   assert.notEqual(outcome(h), "rebirth");
+});
+
+test("041 consegue seguir o rastro após duas mortes e oito detecções", () => {
+  const h = empty();
+  h.saved = 2;
+  persist(h);
+  h.metrics.detections = 8;
+  h.metrics.deaths = 1;
+  assert.equal(outcome(h), "solitary");
+  h.metrics.deaths++;
+  h.metrics.detections--;
+  assert.equal(outcome(h), "solitary");
+  h.metrics.detections++;
+  assert.equal(outcome(h), "echo_ghost");
 });

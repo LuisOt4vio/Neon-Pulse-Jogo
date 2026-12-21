@@ -6,20 +6,20 @@ const endings = {
     "CONSENT ONLINE.",
     "A rede devolve um nome a cada sinal. Pela primeira vez, ninguém é obrigado a acordar. A primeira mensagem vem de 041. “Pode me chamar de Lia.”",
   ],
-  free: [
-    "LIBERTAÇÃO",
-    "THE SIGNAL IS FREE.",
-    "As telas de Vértice expõem o PULSE. Parte das consciências alcança a rede externa. No último pacote recebido, dois sinais seguem juntos.",
+  solitary: [
+    "TRAVESSIA SOLITÁRIA",
+    "K-09 ONLINE.",
+    "Kai desperta no primeiro trem de Vértice. O rádio ainda está quente. Ela deixa o banco ao lado vazio até o fim da linha.",
   ],
-  control: [
-    "CONTINUIDADE",
-    "LIFE DOESN’T HAVE TO END.",
-    "Kai continua ativa. Os Firewalls aguardam ordens. Na primeira solicitação de suporte, há uma frase que o filtro da AETHER não conseguiu apagar.",
+  echo_ghost: [
+    "ECO FANTASMA",
+    "UNKNOWN SOURCE.",
+    "Às 02:14, todos os rádios de Vértice transmitem a voz de Kai. No laboratório, uma segunda Kai escuta a transmissão terminar dois segundos antes de abrir a boca.",
   ],
-  zero: [
-    "HORA ZERO",
-    "CORE SHUTDOWN.",
-    "A sobrecarga atravessa os setores. A última luz do núcleo se apaga. Pela primeira vez, o sistema não inicia outra sessão.",
+  silent_reset: [
+    "REINÍCIO SILENCIOSO",
+    "SUPPORT OFFLINE.",
+    "A rede reinicia. Uma lanterna acende no primeiro andar. Kai espera uma voz que sempre esteve ali, até hoje.",
   ],
 };
 type Ending = keyof typeof endings;
@@ -27,7 +27,7 @@ type Ending = keyof typeof endings;
 // Arte de reserva enquanto o PNG do final não existe em public/endings.
 // Segue a composição da tela: peso visual à direita, área escura à esquerda.
 function EndingFallback({ id }: { id: Ending }) {
-  if (id === "free")
+  if (id === "solitary")
     return (
       <svg
         viewBox="0 0 1600 900"
@@ -48,10 +48,34 @@ function EndingFallback({ id }: { id: Ending }) {
         <rect width="1600" height="900" fill="url(#ef-free-sky)" />
         <rect width="1600" height="900" fill="url(#ef-free-glow)" />
         <g fill="none" stroke="currentColor" strokeLinecap="round">
-          <circle cx="1150" cy="372" r="128" strokeWidth="5" strokeOpacity=".82" />
-          <circle cx="1150" cy="372" r="226" strokeWidth="4" strokeOpacity=".58" />
-          <circle cx="1150" cy="372" r="338" strokeWidth="3" strokeOpacity=".4" />
-          <circle cx="1150" cy="372" r="468" strokeWidth="2.5" strokeOpacity=".25" />
+          <circle
+            cx="1150"
+            cy="372"
+            r="128"
+            strokeWidth="5"
+            strokeOpacity=".82"
+          />
+          <circle
+            cx="1150"
+            cy="372"
+            r="226"
+            strokeWidth="4"
+            strokeOpacity=".58"
+          />
+          <circle
+            cx="1150"
+            cy="372"
+            r="338"
+            strokeWidth="3"
+            strokeOpacity=".4"
+          />
+          <circle
+            cx="1150"
+            cy="372"
+            r="468"
+            strokeWidth="2.5"
+            strokeOpacity=".25"
+          />
           <circle
             cx="1150"
             cy="372"
@@ -105,11 +129,44 @@ function EndingFallback({ id }: { id: Ending }) {
             opacity=".6"
           />
         </g>
-        <g stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="3 15">
-          <line className="ef-rise" x1="1384" y1="720" x2="1384" y2="430" strokeOpacity=".6" />
-          <line className="ef-rise" x1="1468" y1="690" x2="1468" y2="470" strokeOpacity=".45" />
-          <line className="ef-rise" x1="980" y1="740" x2="980" y2="560" strokeOpacity=".4" />
-          <line className="ef-rise" x1="1216" y1="780" x2="1216" y2="590" strokeOpacity=".5" />
+        <g
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray="3 15"
+        >
+          <line
+            className="ef-rise"
+            x1="1384"
+            y1="720"
+            x2="1384"
+            y2="430"
+            strokeOpacity=".6"
+          />
+          <line
+            className="ef-rise"
+            x1="1468"
+            y1="690"
+            x2="1468"
+            y2="470"
+            strokeOpacity=".45"
+          />
+          <line
+            className="ef-rise"
+            x1="980"
+            y1="740"
+            x2="980"
+            y2="560"
+            strokeOpacity=".4"
+          />
+          <line
+            className="ef-rise"
+            x1="1216"
+            y1="780"
+            x2="1216"
+            y2="590"
+            strokeOpacity=".5"
+          />
         </g>
         <path
           d="M0 900V812H92V748H166V790H252V724H330V772H424V700H512V760H604V732H692V794H782V740H872V780H968V716H1052V768H1142V738H1236V798H1332V744H1424V784H1512V732H1600V900Z"
@@ -150,7 +207,7 @@ function EndingFallback({ id }: { id: Ending }) {
         </g>
       </svg>
     );
-  if (id === "control")
+  if (id === "echo_ghost")
     return (
       <svg
         viewBox="0 0 1600 900"
@@ -172,11 +229,46 @@ function EndingFallback({ id }: { id: Ending }) {
             strokeOpacity=".16"
             strokeWidth="2"
           />
-          <rect x="700" y="330" width="200" height="180" strokeOpacity=".45" strokeWidth="3" />
-          <rect x="610" y="280" width="380" height="280" strokeOpacity=".28" strokeWidth="2.5" />
-          <rect x="500" y="214" width="600" height="412" strokeOpacity=".18" strokeWidth="2" />
-          <rect x="380" y="140" width="840" height="560" strokeOpacity=".1" strokeWidth="2" />
-          <rect x="240" y="60" width="1120" height="720" strokeOpacity=".06" strokeWidth="2" />
+          <rect
+            x="700"
+            y="330"
+            width="200"
+            height="180"
+            strokeOpacity=".45"
+            strokeWidth="3"
+          />
+          <rect
+            x="610"
+            y="280"
+            width="380"
+            height="280"
+            strokeOpacity=".28"
+            strokeWidth="2.5"
+          />
+          <rect
+            x="500"
+            y="214"
+            width="600"
+            height="412"
+            strokeOpacity=".18"
+            strokeWidth="2"
+          />
+          <rect
+            x="380"
+            y="140"
+            width="840"
+            height="560"
+            strokeOpacity=".1"
+            strokeWidth="2"
+          />
+          <rect
+            x="240"
+            y="60"
+            width="1120"
+            height="720"
+            strokeOpacity=".06"
+            strokeWidth="2"
+          />
           <circle
             className="ef-spin"
             cx="800"
@@ -186,10 +278,30 @@ function EndingFallback({ id }: { id: Ending }) {
             strokeOpacity=".55"
             strokeDasharray="130 46 26 46"
           />
-          <circle cx="800" cy="420" r="140" strokeWidth="5" strokeOpacity=".8" />
+          <circle
+            cx="800"
+            cy="420"
+            r="140"
+            strokeWidth="5"
+            strokeOpacity=".8"
+          />
         </g>
-        <circle cx="800" cy="420" r="82" fill="#0b0a0e" stroke="currentColor" strokeWidth="3" />
-        <ellipse cx="800" cy="420" rx="52" ry="28" fill="currentColor" opacity=".9" />
+        <circle
+          cx="800"
+          cy="420"
+          r="82"
+          fill="#0b0a0e"
+          stroke="currentColor"
+          strokeWidth="3"
+        />
+        <ellipse
+          cx="800"
+          cy="420"
+          rx="52"
+          ry="28"
+          fill="currentColor"
+          opacity=".9"
+        />
         <circle cx="800" cy="420" r="14" fill="#07070b" />
         <circle cx="800" cy="420" r="5" fill="#fff6df" />
         <g fill="currentColor">
@@ -200,7 +312,7 @@ function EndingFallback({ id }: { id: Ending }) {
         </g>
       </svg>
     );
-  if (id === "zero")
+  if (id === "silent_reset")
     return (
       <svg
         viewBox="0 0 1600 900"
@@ -213,7 +325,14 @@ function EndingFallback({ id }: { id: Ending }) {
             <stop offset=".5" stopColor="currentColor" stopOpacity=".07" />
             <stop offset="1" stopColor="#050508" stopOpacity="0" />
           </radialGradient>
-          <linearGradient id="ef-zero-line" x1="0" y1="0" x2="1600" y2="0" gradientUnits="userSpaceOnUse">
+          <linearGradient
+            id="ef-zero-line"
+            x1="0"
+            y1="0"
+            x2="1600"
+            y2="0"
+            gradientUnits="userSpaceOnUse"
+          >
             <stop offset="0" stopColor="currentColor" stopOpacity=".05" />
             <stop offset=".42" stopColor="currentColor" stopOpacity=".65" />
             <stop offset=".7" stopColor="currentColor" stopOpacity=".35" />
@@ -249,7 +368,14 @@ function EndingFallback({ id }: { id: Ending }) {
           <line x1="926" y1="228" x2="878" y2="180" strokeOpacity=".4" />
           <line x1="1254" y1="556" x2="1302" y2="604" strokeOpacity=".3" />
         </g>
-        <circle cx="1090" cy="392" r="88" fill="#010102" stroke="currentColor" strokeWidth="3.5" />
+        <circle
+          cx="1090"
+          cy="392"
+          r="88"
+          fill="#010102"
+          stroke="currentColor"
+          strokeWidth="3.5"
+        />
         <circle
           cx="1090"
           cy="392"
@@ -259,7 +385,13 @@ function EndingFallback({ id }: { id: Ending }) {
           strokeOpacity=".3"
           strokeWidth="2"
         />
-        <circle className="ef-blink" cx="1090" cy="392" r="5" fill="currentColor" />
+        <circle
+          className="ef-blink"
+          cx="1090"
+          cy="392"
+          r="5"
+          fill="currentColor"
+        />
         <polyline
           points="0,744 832,744 862,744 874,706 888,780 902,744 1600,744"
           fill="none"
@@ -377,18 +509,21 @@ export default function Final({
   return (
     <section className={"final ending-" + id}>
       <div className="ending-art" aria-hidden="true">
-        <img
-          key={id}
-          alt=""
-          src={id === "rebirth" ? "/memories/02.jpg" : `/endings/${id}.png`}
-          hidden={artFailed}
-          onLoad={(e) => e.currentTarget.classList.add("loaded")}
-          onError={(e) => {
-            e.currentTarget.hidden = true;
-            setArtFailed(true);
-          }}
-        />
-        {artFailed && <EndingFallback id={id} />}
+        {id === "rebirth" && !artFailed ? (
+          <img
+            key={id}
+            alt=""
+            src="/memories/02.jpg"
+            hidden={artFailed}
+            onLoad={(e) => e.currentTarget.classList.add("loaded")}
+            onError={(e) => {
+              e.currentTarget.hidden = true;
+              setArtFailed(true);
+            }}
+          />
+        ) : (
+          <EndingFallback id={id} />
+        )}
       </div>
       <header>
         <span className="tint">AETHER / {signal}</span>
@@ -401,28 +536,17 @@ export default function Final({
         <p className="my-4 text-amber-200">
           {id === "rebirth"
             ? "Kai e Íris abrem a rede às outras consciências."
-            : id === "zero"
-              ? count(log.burned) + " setores queimados. Nenhuma rota resistiu."
-              : id === "free"
-                ? !(log.saved & 96)
-                  ? "O Sinal 041 retransmitiu as provas de Maya."
-                  : count(log.saved) +
-                    " assinaturas preservadas. Canal externo ativo."
-                : !(log.saved & 96)
-                  ? "O canal externo ficou fechado."
-                  : count(log.saved) < 3
-                    ? "Faltaram assinaturas para sustentar a transmissão."
-                    : "Íris perdeu o vínculo antes de estabilizar a ponte."}
+            : id === "silent_reset"
+              ? count(log.burned) +
+                " setores em sobrecarga. Canal de apoio perdido."
+              : id === "echo_ghost"
+                ? "Uma cópia atravessou o canal. A outra continua na rede."
+                : "Apenas uma assinatura cruzou a ponte."}
         </p>
-        {id === "control" && <small>HELP US.</small>}
         <button ref={primary} aria-keyshortcuts="R Enter" onClick={restart}>
           NOVA CAMPANHA [R]
         </button>
-        <button
-          className="back"
-          aria-keyshortcuts="Escape"
-          onClick={menu}
-        >
+        <button className="back" aria-keyshortcuts="Escape" onClick={menu}>
           VOLTAR AO MENU [Esc]
         </button>
       </div>

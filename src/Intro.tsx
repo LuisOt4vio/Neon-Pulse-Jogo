@@ -95,7 +95,7 @@ export default function Intro({
         typed = chars;
       }
       bar.style.transform = "scaleX(" + clamp(clock.hold) + ")";
-      const help = i === 3 && t > 3.7;
+      const help = i === 3 && t > 4.1;
       if (host.classList.contains("instructions") !== help)
         host.classList.toggle("instructions", help);
       if (clock.elapsed + 0.0007 < next) return;
@@ -117,7 +117,7 @@ export default function Intro({
         ")";
       host.style.setProperty(
         "--fade",
-        String(clamp((clock.elapsed - 16.76) / 0.24)),
+        String(clamp((clock.elapsed - (shots[3].end - 0.24)) / 0.24)),
       );
       ctx.clearRect(0, 0, w, h);
       if (calm.matches) return;

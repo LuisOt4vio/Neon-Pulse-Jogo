@@ -2,6 +2,29 @@ import * as T from "three";
 import { racks } from "./hardware";
 import { deck, cabinet } from "./finishes";
 import { N } from "./maze";
+type MaterialName = "deck" | "server" | "roof";
+const plates = new Map<MaterialName, HTMLImageElement>();
+
+// Carrega antes de gerar o primeiro material. Uma falha preserva a arte de Canvas.
+export async function prepareSurfaces() {
+  const names = ["deck", "server", "roof"] as const;
+  await Promise.race([
+    Promise.all(
+      names.map(async (name) => {
+        const image = new Image();
+        image.src = "/textures/" + name + ".jpg";
+        try {
+          await image.decode();
+          plates.set(name, image);
+        } catch {
+          /* recurso indisponível */
+        }
+      }),
+    ),
+    new Promise((resolve) => window.setTimeout(resolve, 1200)),
+  ]);
+}
+
 function ducts(p: CanvasRenderingContext2D) {
   p.fillStyle = "#182430";
   p.fillRect(0, 0, 512, 512);
@@ -61,7 +84,7 @@ export function disposeSurfaces() {
   order.length = 0;
 }
 function buildSurface(
-  kind: "deck" | "server" | "roof",
+  kind: MaterialName,
   level: number,
   anisotropy: number,
 ): Surface {
@@ -95,6 +118,29 @@ function buildSurface(
       p.fillRect(0, y, 512, 0.65);
     }
   }
+  const plate = plates.get(kind);
+  if (plate) {
+    p.resetTransform();
+    p.globalAlpha = roof ? 0.88 : floor ? 0.81 : 0.87;
+    p.drawImage(plate, 0, 0, size, size);
+    p.globalAlpha = 1;
+    if (roof) {
+      for (const x of [65, 321]) {
+        p.fillStyle = "#10181e";
+        p.fillRect(x, 122, 81, 14);
+        p.fillStyle = "#c1ffff";
+        p.fillRect(x + 7, 127, 67, 4);
+      }
+    } else if (!floor) {
+      // As faixas coincidem com os frisos em relevo dos racks.
+      for (const y of [48, size - 48]) {
+        p.fillStyle = "#070e15";
+        p.fillRect(0, y - 9, size, 18);
+        p.fillStyle = "#6a818b";
+        p.fillRect(0, y - 10, size, 1);
+      }
+    }
+  }
   const pixels = p.getImageData(0, 0, size, size);
   // O canal alfa guarda a emissão das faixas. O custo do brilho não depende
   // da resolução da janela e os mipmaps estabilizam as linhas distantes.
@@ -126,9 +172,9 @@ function buildSurface(
   // R guarda altura, G rugosidade. Uma textura linear atende os dois mapas.
   const packed = new Uint8Array(data.length);
   for (let i = 0; i < data.length; i += 4) {
-    packed[i] = Math.min(255, data[i + 1] * 1.7);
+    packed[i] = Math.min(255, (data[i] + 2 * data[i + 1] + data[i + 2]) * 0.48);
     packed[i + 1] = floor
-      ? 191 - data[i + 3] * 0.56
+      ? 205 - data[i + 3] * 0.62
       : 200 - Math.min(90, data[i] * 0.6);
     packed[i + 3] = 255;
     if (roof) data[i + 3] = data[i + 1] > 170 ? 130 : 0;
@@ -150,13 +196,13 @@ function buildSurface(
     map,
     roughnessMap: detail,
     bumpMap: detail,
-    bumpScale: floor ? 0.028 : 0.042,
+    bumpScale: floor ? 0.038 : 0.052,
     metalness: floor ? 0.43 : 0.28,
     roughness: 1,
   };
 }
 export function surface(
-  kind: "deck" | "server" | "roof",
+  kind: MaterialName,
   level: number,
   anisotropy = 2,
 ): Surface {

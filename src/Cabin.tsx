@@ -162,7 +162,7 @@ export default function Cabin({ ui }: { ui: HUD }) {
           >
             <path
               d={
-                blank || final === "zero"
+                blank || final === "silent_reset"
                   ? "M0 40H480"
                   : "M0 40H68L77 29L82 40H91L98 4L106 59L111 40H136L141 33L145 40H230L240 30L247 40H252L258 7L267 57L273 40H289L294 33L300 40H382L391 30L398 40H403L409 6L418 60L424 40H480"
               }
