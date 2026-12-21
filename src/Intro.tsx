@@ -248,7 +248,7 @@ export default function Intro({
         <b>SESSÃO {String(session).padStart(2, "0")}　//　WAKE UP</b>
         <strong>
           [{keyName(prefs().keys.KeyF)}] Lanterna　 [
-          {keyName(prefs().keys.ShiftLeft)}] Correr　 [T] Rastrear
+          {keyName(prefs().keys.ShiftLeft)}] Correr　 [Segure Tab] Croqui
         </strong>
         Recolha os cartões de memória.
       </div>

@@ -1,3 +1,4 @@
+import { menuArrows } from "./menuKeyboard";
 import { count, type History } from "./game/story";
 import { useEffect, useRef, useState } from "react";
 const endings = {
@@ -478,7 +479,17 @@ export default function Final({
   menu: () => void;
 }) {
   const [name, signal, text] = endings[id];
-  const [artFailed, setArtFailed] = useState(false);
+  const [art, setArt] = useState(0);
+  const sources =
+    id === "rebirth"
+      ? ["/endings/free.png", "/memories/02.jpg"]
+      : [
+          "/endings/" +
+            { solitary: "control", silent_reset: "zero", echo_ghost: "echo" }[
+              id
+            ] +
+            ".png",
+        ];
   const primary = useRef<HTMLButtonElement>(null);
   const settled = useRef(false);
   const actions = useRef({ restart, menu });
@@ -507,30 +518,32 @@ export default function Final({
     return () => window.removeEventListener("keydown", key);
   }, []);
   return (
-    <section className={"final ending-" + id}>
+    <section
+      className={"final ending-" + id}
+      aria-label="Fim da campanha"
+      onKeyDown={menuArrows}
+    >
       <div className="ending-art" aria-hidden="true">
-        {id === "rebirth" && !artFailed ? (
-          <img
-            key={id}
-            alt=""
-            src="/memories/02.jpg"
-            hidden={artFailed}
-            onLoad={(e) => e.currentTarget.classList.add("loaded")}
-            onError={(e) => {
-              e.currentTarget.hidden = true;
-              setArtFailed(true);
-            }}
-          />
+        {art < sources.length ? (
+          <>
+            <EndingFallback id={id} />
+            <img
+              key={sources[art]}
+              alt=""
+              src={sources[art]}
+              onLoad={(e) => e.currentTarget.classList.add("loaded")}
+              onError={() => setArt(art + 1)}
+            />
+          </>
         ) : (
           <EndingFallback id={id} />
         )}
       </div>
       <header>
         <span className="tint">AETHER / {signal}</span>
-        <span>07 SETORES • {count(log.saved)} REGISTROS</span>
+        <span>SESSÃO ENCERRADA</span>
       </header>
       <div className="content">
-        <small className="tint">THE LAST PULSE</small>
         <h1>{name}</h1>
         <p>{text}</p>
         <p className="my-4 text-amber-200">
@@ -543,14 +556,38 @@ export default function Final({
                 ? "Uma cópia atravessou o canal. A outra continua na rede."
                 : "Apenas uma assinatura cruzou a ponte."}
         </p>
-        <button ref={primary} aria-keyshortcuts="R Enter" onClick={restart}>
-          NOVA CAMPANHA [R]
-        </button>
-        <button className="back" aria-keyshortcuts="Escape" onClick={menu}>
-          VOLTAR AO MENU [Esc]
-        </button>
+        <dl className="session-stats">
+          <div>
+            <dt>Registros</dt>
+            <dd>{count(log.saved)}</dd>
+          </div>
+          <div>
+            <dt>Sobrecargas</dt>
+            <dd>{count(log.burned)}</dd>
+          </div>
+          <div>
+            <dt>Reinícios</dt>
+            <dd>{log.metrics.deaths}</dd>
+          </div>
+        </dl>
+        <div className="ui-actions">
+          <button
+            className="ui-button primary"
+            ref={primary}
+            aria-keyshortcuts="R"
+            onClick={restart}
+          >
+            Jogar novamente <kbd>R</kbd>
+          </button>
+          <button
+            className="ui-button"
+            aria-keyshortcuts="Escape"
+            onClick={menu}
+          >
+            Menu principal <kbd>Esc</kbd>
+          </button>
+        </div>
       </div>
-      <footer>PROJETO PULSE　 /　 SESSÃO ENCERRADA</footer>
     </section>
   );
 }

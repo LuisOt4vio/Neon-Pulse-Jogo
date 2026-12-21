@@ -99,7 +99,7 @@ function alloy(
   vec2 npGrid = floor(npUV * vec2(180., 420.));
   vec3 npH = fract(npGrid.xyx * .1031);
   npH += dot(npH, npH.yzx + 33.33);
-  npGrain = fract((npH.x + npH.y) * npH.z);
+  npGrain = mix(fract((npH.x + npH.y) * npH.z), .5, smoothstep(.3, 1.4, length(fwidth(npUV * vec2(180.,420.)))));
   npSeam = smoothstep(.44, .5, abs(fract(npUV.y * 5.) - .5));
   diffuseColor.rgb *= (.76 + .48 * npGrain) * (1. - .24 * npSeam);
  }`,
@@ -117,8 +117,8 @@ function alloy(
           `if (npChannel > -0.5) {
   float npCore = pow(clamp(normal.z, 0., 1.), 5.);
   float npLume = smoothstep(.04, .45, dot(vColor, vec3(.333)));
-  vec3 npEmit = vColor * (.34 + .52 * npCore) + vec3(.62 * npCore * npLume);
-  totalEmissiveRadiance = npEmit * npGlow * 1.55;
+  vec3 npEmit = vColor * (.34 + .52 * npCore) + vec3(.31 * npCore * npLume);
+  totalEmissiveRadiance = npEmit * npGlow * 1.28;
   diffuseColor.rgb *= .16;
   roughnessFactor = max(roughnessFactor, .22);
  }`,
@@ -331,14 +331,8 @@ export class Forge {
         shade[j * 2 + 1] = f[1];
         emit[j] = ch;
       });
-      shape.setAttribute(
-        "pinFinish",
-        new T.InstancedBufferAttribute(shade, 2),
-      );
-      shape.setAttribute(
-        "pinChannel",
-        new T.InstancedBufferAttribute(emit, 1),
-      );
+      shape.setAttribute("pinFinish", new T.InstancedBufferAttribute(shade, 2));
+      shape.setAttribute("pinChannel", new T.InstancedBufferAttribute(emit, 1));
       const mesh = new T.InstancedMesh(shape, this.material, pins.length);
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);

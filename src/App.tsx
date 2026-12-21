@@ -2,6 +2,7 @@ import Settings, { useSettings } from "./Settings";
 import { keyName } from "./game/settings";
 import { codes } from "./game/puzzles";
 import "./extras.css";
+import { menuArrows } from "./menuKeyboard";
 import Cabin from "./Cabin";
 import type { Dialogue } from "./game/dialogue";
 import Intro from "./Intro";
@@ -25,7 +26,6 @@ import {
 } from "react";
 import {
   AudioLines,
-  ChevronRight,
   Focus,
   Files,
   Zap,
@@ -135,7 +135,7 @@ export default function App() {
     prefs = useSettings(),
     interact = keyName(prefs.keys.KeyE),
     pauseKey = keyName(prefs.keys.Escape);
-  const radar = useRef<HTMLCanvasElement>(null);
+  const fieldMap = useRef<HTMLCanvasElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     game = useRef<GameScene | null>(null);
   const [ui, set] = useState(initial),
@@ -160,7 +160,7 @@ export default function App() {
     try {
       game.current = new GameScene(
         canvas.current!,
-        radar.current!,
+        fieldMap.current!,
         sync,
         updateSession,
         () => setConfig("video"),
@@ -172,6 +172,11 @@ export default function App() {
     return () => game.current?.dispose();
   }, []);
   const { status, act, count, energy, timer, msg, muted } = ui;
+  const stopPrimary = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if ((status === "pause" || status === "dead") && !config)
+      stopPrimary.current?.focus({ preventScroll: true });
+  }, [status, config]);
   const level = levels[ui.floor];
   const menu = status === "menu",
     playing = status === "play";
@@ -193,25 +198,22 @@ export default function App() {
     >
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
 
-      <div className="radar" hidden={!playing || ui.scene || ui.opening}>
-        <div className="dial">
-          <canvas
-            ref={radar}
-            width={400}
-            height={400}
-            aria-label="Mapa giratório. Memórias em branco. Você em ciano, porta em verde e chave em amarelo."
-          />
-          <svg viewBox="-20 -20 40 40" aria-hidden="true">
-            <path
-              d="M0 -19 L13 12 0 7 -13 12 Z"
-              fill="#00edff"
-              stroke="#020609"
-              strokeWidth="3"
-            />
-          </svg>
+      <aside className="field-map" hidden aria-label="Croqui do setor">
+        <div className="field-map-heading">
+          <strong>Croqui do setor</strong>
+          <span>Andar {String(ui.floor + 1).padStart(2, "0")}</span>
         </div>
-        <span>[TAB]　{recordCount(ui.evidence)}/7 ARQ.</span>
-      </div>
+        <canvas
+          ref={fieldMap}
+          width={432}
+          height={432}
+          aria-label="Corredores percorridos e posição atual"
+        />
+        <div className="field-map-heading">
+          <span>{recordCount(ui.evidence)} / 7 registros</span>
+          <span>Solte Tab para fechar</span>
+        </div>
+      </aside>
       {error ? (
         <section>
           WebGL 2 indisponível. Ative a aceleração gráfica do navegador para
@@ -363,7 +365,10 @@ export default function App() {
                 ) : (
                   <>
                     <h2>ACESSO RESTRITO</h2>
-                    <b className="pin-display" aria-label={`PIN ${ui.pin.length} de 3`}>
+                    <b
+                      className="pin-display"
+                      aria-label={`PIN ${ui.pin.length} de 3`}
+                    >
                       {ui.pin.padEnd(3, "_").split("").join(" ")}
                     </b>
                     <p role="status">
@@ -394,9 +399,7 @@ export default function App() {
                         type="button"
                         aria-label="Apagar"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          game.current?.terminalPress("Backspace")
-                        }
+                        onClick={() => game.current?.terminalPress("Backspace")}
                       >
                         ⌫
                       </button>
@@ -417,7 +420,8 @@ export default function App() {
                       </button>
                     </div>
                     <small>
-                      0–9 DIGITAR　 /　 ⌫ APAGAR　 /　 ENTER VALIDAR　 /　 TAB NAVEGAR
+                      0–9 DIGITAR　 /　 ⌫ APAGAR　 /　 ENTER VALIDAR　 /　 TAB
+                      NAVEGAR
                     </small>
                   </>
                 )}
@@ -485,20 +489,21 @@ export default function App() {
               <div style={{ transform: `scaleX(${energy / 100})` }} />
             </div>
           </div>
-          <div className="absolute bottom-[5%] right-[4%] text-right">
-            {!ui.locked && (
-              <small className="aim-hint">Clique para mirar</small>
-            )}
-            <small className="commands" onClick={() => canvas.current?.click()}>
-              [F2] VÍDEO　[{pauseKey}] PAUSA
+          {!ui.locked && (
+            <small className="aim-hint absolute bottom-[5%] right-[4%]">
+              Clique para mirar
             </small>
-          </div>
+          )}
           {ui.flash > 0 && (
             <div className="flash" style={{ opacity: ui.flash * 0.28 }} />
           )}
         </div>
       ) : (
-        <section className={status}>
+        <section
+          className={status + " stop-screen"}
+          aria-label={title}
+          onKeyDown={menuArrows}
+        >
           <header>
             <span className="flex items-center gap-3">
               <Focus size={22} /> AETHER <em>/</em> K-09
@@ -551,26 +556,34 @@ export default function App() {
               </div>
             </dl>
             <div className="stop-actions">
-              <button onClick={() => game.current?.startGame()}>
+              <button
+                ref={stopPrimary}
+                className="ui-button primary"
+                onClick={() => game.current?.startGame()}
+              >
                 {status === "pause" ? (
                   <Play size={17} />
                 ) : (
                   <RotateCcw size={17} />
                 )}
-                {status === "pause"
-                  ? `RETOMAR [${pauseKey}]`
-                  : "REPETIR ANDAR [R]"}
-                <ChevronRight />
+                {status === "pause" ? "RETOMAR" : "REPETIR ANDAR [R]"}
+                {status === "pause" && <kbd>{pauseKey}</kbd>}
               </button>
               {status === "pause" && (
-                <button className="back" onClick={() => setConfig("general")}>
-                  AJUSTES E CONTROLES
+                <button
+                  className="ui-button"
+                  onClick={() => setConfig("general")}
+                >
+                  AJUSTES
                 </button>
               )}
               {config && status === "pause" && (
                 <Settings initial={config} close={() => setConfig(null)} />
               )}
-              <button className="back" onClick={() => game.current?.menu()}>
+              <button
+                className="ui-button"
+                onClick={() => game.current?.menu()}
+              >
                 MENU PRINCIPAL
               </button>
             </div>

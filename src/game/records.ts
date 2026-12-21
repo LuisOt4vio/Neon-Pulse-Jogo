@@ -1,5 +1,5 @@
 import * as T from "three";
-import { at, cell, cells, N, mid, index, records } from "./maze";
+import { at, cell, N, records } from "./maze";
 
 export function panel() {
   const canvas = document.createElement("canvas");
@@ -42,111 +42,89 @@ export function panel() {
   }
   return { mesh, show };
 }
-export class Radar {
-  private tile = document.createElement("canvas");
-  private seen = new Set<number>();
-  private last = -1;
-  private prev = NaN;
-  private count = -1;
-  private unit = 16;
-  private marker: SVGElement;
-  constructor(private canvas: HTMLCanvasElement) {
-    this.marker = canvas.nextElementSibling as SVGElement;
-  }
-  reset() {
-    this.seen.clear();
-    this.last = -1;
-    this.prev = NaN;
-    this.unit = cells.some(
-      (i) => i % N < 3 || i % N > N - 4 || i < 3 * N || i >= (N - 3) * N,
-    )
-      ? 12
-      : 16;
-    this.tile.width = this.tile.height = N * 16;
-    const ctx = this.tile.getContext("2d")!;
-    ctx.fillStyle = "#334e5d";
-    for (const i of cells)
-      ctx.fillRect((i % N) * 16, Math.floor(i / N) * 16, 16, 16);
-  }
-  expand(active: boolean) {
-    this.canvas.closest(".radar")?.classList.toggle("wide", active);
-  }
-  draw(
-    time: number,
-    x: number,
-    z: number,
-    yaw: number,
-    target: number,
-    key: boolean,
-    remaining: Set<number>,
-  ) {
-    const here = index(x, z),
-      u = (x / cell - mid) * this.unit,
-      v = (z / cell - mid) * this.unit;
-    const signature = Math.round(u * 4) * 2000 + Math.round(v * 4);
-    const refresh =
-      !this.seen.has(here) || this.count !== remaining.size || this.key !== key;
-    if (!refresh && time - this.last < 1 / 60) return;
-    if (this.prev !== yaw || signature !== this.location) {
-      const cos = Math.cos(yaw),
-        sin = Math.sin(yaw);
-      this.marker.style.transform =
-        "translate(" +
-        (u * cos - v * sin) / 0.4 +
-        "%," +
-        (u * sin + v * cos) / 0.4 +
-        "%)";
-      if (this.prev !== yaw)
-        this.canvas.style.transform = "rotate(" + yaw + "rad)";
-      this.prev = yaw;
-      this.location = signature;
-    }
-    this.last = time;
-    if (!refresh) return;
-    this.key = key;
-    this.count = remaining.size;
-    this.seen.add(here);
-    const tile = this.tile.getContext("2d")!;
-    tile.fillStyle = "#477f92";
-    tile.fillRect((here % N) * 16, Math.floor(here / N) * 16, 16, 16);
-    const c = this.canvas.getContext("2d")!;
-    c.clearRect(0, 0, 400, 400);
-    c.save();
-    c.translate(200, 200);
-    // A diagonal inteira cabe no visor mesmo quando o mapa gira 45 graus.
+export class FieldMap {
+  private trail = document.createElement("canvas");
+  private visited = new Uint8Array(N * N);
+  private size: number;
+  private context: CanvasRenderingContext2D;
+  private ink: CanvasRenderingContext2D;
+  private shown = false;
+  private frame: HTMLElement;
+  private lastX = NaN;
+  private lastZ = NaN;
+  private lastYaw = NaN;
+  private dirty = true;
 
-    const size = N * this.unit;
-    c.drawImage(this.tile, -size / 2, -size / 2, size, size);
-    for (let j = 0; j < 48; j++) {
-      c.fillStyle = j % 12 ? "#537886" : "#88dbe6";
-      c.fillRect(-1, -195, 2, j % 12 ? 5 : 11);
-      c.rotate(Math.PI / 24);
-    }
-    c.fillStyle = "#c8faff";
-    c.textAlign = "center";
-    c.font = "bold 19px monospace";
-    c.fillText("N", 0, -161);
-    for (const i of remaining) {
-      const a = ((i % N) - mid) * this.unit,
-        b = (Math.floor(i / N) - mid) * this.unit;
-      c.fillStyle = "#061220";
-      c.fillRect(a - 7, b - 7, 14, 14);
-      c.fillStyle = "#f2ffff";
-      c.fillRect(a - 5, b - 5, 10, 10);
-    }
-    c.strokeStyle = "#6affaa";
-    c.lineWidth = 4;
-    c.strokeRect(-7, -7, 14, 14);
-    if (key) {
-      const a = ((target % N) - mid) * this.unit,
-        b = (Math.floor(target / N) - mid) * this.unit;
-      c.fillStyle = "#ffbf39";
-      c.beginPath();
-      c.arc(a, b, 10, 0, Math.PI * 2);
-      c.fill();
-    }
+  constructor(private canvas: HTMLCanvasElement) {
+    this.frame = canvas.closest<HTMLElement>(".field-map")!;
+    this.context = canvas.getContext("2d")!;
+    this.trail.width = this.trail.height = canvas.width;
+    this.ink = this.trail.getContext("2d")!;
+    this.size = (canvas.width - 24) / N;
+  }
+
+  reset() {
+    this.visited.fill(0);
+    this.ink.clearRect(0, 0, this.trail.width, this.trail.height);
+    this.dirty = true;
+  }
+
+  visit(id: number) {
+    if (this.visited[id]) return;
+    this.visited[id] = 1;
+    const x = 12 + (id % N) * this.size;
+    const y = 12 + Math.floor(id / N) * this.size;
+    this.ink.fillStyle = "#255664";
+    this.ink.fillRect(x, y, this.size, this.size);
+    this.ink.fillStyle = "#83c8ce";
+    this.ink.fillRect(
+      x + this.size * 0.38,
+      y + this.size * 0.38,
+      this.size * 0.24,
+      this.size * 0.24,
+    );
+    this.dirty = true;
+  }
+
+  expand(active: boolean) {
+    if (this.shown === active) return;
+    this.shown = active;
+    this.frame.hidden = !active;
+  }
+
+  draw(x: number, z: number, yaw: number) {
+    if (
+      !this.shown ||
+      (!this.dirty &&
+        this.lastX === x &&
+        this.lastZ === z &&
+        this.lastYaw === yaw)
+    )
+      return;
+    this.lastX = x;
+    this.lastZ = z;
+    this.lastYaw = yaw;
+    this.dirty = false;
+    const c = this.context;
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    c.drawImage(this.trail, 0, 0);
+    c.save();
+    c.translate(
+      12 + (x / cell + 0.5) * this.size,
+      12 + (z / cell + 0.5) * this.size,
+    );
+    c.rotate(-yaw);
+    c.beginPath();
+    c.moveTo(0, -10);
+    c.lineTo(6, 6);
+    c.lineTo(0, 3);
+    c.lineTo(-6, 6);
+    c.closePath();
+    c.fillStyle = "#96fff7";
+    c.strokeStyle = "#050a0f";
+    c.lineWidth = 3;
+    c.stroke();
+    c.fill();
     c.restore();
   }
-  private location = NaN;
-  private key = false;
 }

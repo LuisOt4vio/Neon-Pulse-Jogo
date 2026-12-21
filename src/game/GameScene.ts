@@ -1,10 +1,11 @@
+import { firewallOptics } from "./firewallOptics";
 import { videoLimits, command, prefs, save, subscribe } from "./settings";
 import { memories, unlocked, remember } from "./memories";
 import { note, pinPress } from "./puzzles";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
 import { shots, type IntroClock } from "./prologue";
-import { panel, Radar } from "./records";
+import { panel, FieldMap } from "./records";
 import { protocol, Probes } from "./protocols";
 import {
   outcome,
@@ -252,18 +253,7 @@ export class GameScene {
   private clueId = -1;
   private hackUntil = 0;
   private walking = false;
-  private cone = new T.Mesh(
-    new T.CircleGeometry(1, 24, -0.47, 0.94)
-      .rotateX(-Math.PI / 2)
-      .rotateY(-Math.PI / 2),
-    new T.MeshBasicMaterial({
-      color: 0xff1535,
-      transparent: true,
-      opacity: 0.19,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
-  );
+  private opticOrigin = new T.Vector3();
   private wave = new T.Mesh(
     new T.RingGeometry(0.976, 1, 72).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({
@@ -304,6 +294,7 @@ export class GameScene {
     }
     if (old.resolution !== p.resolution || old.adaptive !== p.adaptive) {
       this.quality = 1;
+      this.renderTier = 0;
       this.stalls = this.frames = this.sample = this.stable = 0;
       this.resize();
     }
@@ -313,7 +304,7 @@ export class GameScene {
     this.send();
   };
   private scenery?: ReturnType<typeof architecture>;
-  private radar: Radar;
+  private fieldMap: FieldMap;
   private prompted041 = false;
   private readingUntil = 0;
   private deferred = "";
@@ -323,8 +314,12 @@ export class GameScene {
     model.root.traverse((o) => {
       if (o instanceof T.Mesh && !o.material.transparent) o.castShadow = true;
     });
+    const optics = firewallOptics(i, levels[i].tint);
+    this.scene.add(optics.mesh);
     return {
       ...model,
+      optics,
+      tracking: false,
       brain: mind(),
       trail: -1,
       next: -1,
@@ -338,8 +333,11 @@ export class GameScene {
   // Cada andar monta só o seu Firewall; os anteriores são descartados ao trocar
   // de andar, e a ala auxiliar é recriada no mesmo lugar (sem custo no boot).
   private foes: (ReturnType<GameScene["makeHunter"]> | undefined)[] = [];
-  private disposeHunter(root: T.Object3D) {
-    this.scene.remove(root);
+  private disposeHunter(hunter: GameScene["hunters"][number]) {
+    const { root, optics } = hunter;
+    this.scene.remove(root, optics.mesh);
+    optics.mesh.geometry.dispose();
+    optics.mesh.material.dispose();
     root.traverse((o) => {
       if (o instanceof T.Mesh) {
         if (o instanceof T.InstancedMesh) o.dispose();
@@ -368,6 +366,8 @@ export class GameScene {
   private guideUntil = 0;
   private waypoint = -1;
   private quality = 1;
+  private minimumScale = 0.5;
+  private renderTier: 0 | 1 | 2 = 0;
   private video = prefs();
   private stalls = 0;
   private stats = false;
@@ -383,7 +383,7 @@ export class GameScene {
     private updateSession: (reset?: boolean) => number,
     private openVideo: () => void,
   ) {
-    this.radar = new Radar(mapCanvas);
+    this.fieldMap = new FieldMap(mapCanvas);
     remember(this.log.saved);
     this.scene.add(this.rack.mesh, this.clue.mesh);
     this.renderer = new T.WebGLRenderer({
@@ -414,8 +414,7 @@ export class GameScene {
     }
     this.guide.frustumCulled = false;
     this.scene.add(this.walls, this.access.gate, this.access.key, this.guide);
-    this.cone.frustumCulled = false;
-    this.scene.add(this.wave, this.cone);
+    this.scene.add(this.wave);
     this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
     this.resize();
     this.setup();
@@ -438,12 +437,19 @@ export class GameScene {
     this.hidden = false;
     const w = innerWidth,
       h = innerHeight,
-      s =
-        Math.min(
-          devicePixelRatio,
-          videoLimits[this.video.resolution].width / w,
-          videoLimits[this.video.resolution].height / h,
-        ) * this.quality;
+      base = Math.min(
+        devicePixelRatio,
+        videoLimits[this.video.resolution].width / w,
+        videoLimits[this.video.resolution].height / h,
+      );
+    const scaleFloor = [0.32, 0.27, 0.18][this.renderTier];
+    const pixelFloor = [368, 320, 208][this.renderTier];
+    this.minimumScale = Math.min(
+      1,
+      Math.max(scaleFloor, pixelFloor / (base * w)),
+    );
+    this.quality = Math.max(this.minimumScale, this.quality);
+    const s = base * this.quality;
     const width = Math.max(1, Math.floor(w * s)),
       height = Math.max(1, Math.floor(h * s));
     if (this.canvas.width !== width || this.canvas.height !== height)
@@ -462,11 +468,11 @@ export class GameScene {
       loadFloor(this.floor);
       if (this.built >= 0) {
         const old = this.foes[this.built];
-        if (old) this.disposeHunter(old.root);
+        if (old) this.disposeHunter(old);
         this.foes[this.built] = undefined;
       }
       const oldWing = this.hunters[1];
-      if (oldWing) this.disposeHunter(oldWing.root);
+      if (oldWing) this.disposeHunter(oldWing);
       const active = (this.foes[this.floor] ??= this.makeHunter(this.floor));
       // Camada 1: luzes de estúdio e câmera de captura/menu.
       active.root.traverse((o) => o.layers.enable(1));
@@ -496,7 +502,7 @@ export class GameScene {
     this.quietFor = this.ignoredAlert = this.exposedFor = 0;
     this.readingUntil = 0;
     this.deferred = "";
-    this.wave.visible = this.cone.visible = false;
+    this.wave.visible = false;
     this.nextBait = 6;
     this.walking = false;
     this.hackUntil = 0;
@@ -510,8 +516,9 @@ export class GameScene {
     this.lines = [];
     this.past = [];
     this.lastNode = -1;
+    this.guideUntil = 0;
     this.drainUntil = this.recoverAt = 0;
-    this.radar.reset();
+    this.fieldMap.reset();
     this.access.reset();
     this.chips.count = 0;
     this.warningUntil = this.pressure = this.surgeAt = 0;
@@ -524,8 +531,9 @@ export class GameScene {
         0;
     this.tired = this.sprint = false;
     this.keys.clear();
-    this.radar.expand(false);
+    this.fieldMap.expand(false);
     this.pos = { ...at(start) };
+    this.fieldMap.visit(start);
     this.frames = this.sample = this.stalls = this.stable = 0;
     this.ui = {
       ...initial,
@@ -555,6 +563,7 @@ export class GameScene {
     f.brain = mind();
     if (this.floor === 6) f.brain.nextPing = 2;
     f.trail = -1;
+    f.tracking = f.optics.mesh.visible = false;
     f.next = i;
     f.wait = 0;
     f.patrol = 0;
@@ -583,7 +592,6 @@ export class GameScene {
     this.routePoints.clearUpdateRanges();
     this.routePoints.addUpdateRange(0, n * 3);
     this.routePoints.needsUpdate = true;
-    this.guideUntil = this.time + (this.floor === 0 ? 3 : 1.75);
   }
   private send() {
     this.ui.bond = trust(this.log);
@@ -735,7 +743,7 @@ export class GameScene {
     this.ui.status = "pause";
     this.keys.clear();
     this.intro.hold = 0;
-    this.radar.expand(false);
+    this.fieldMap.expand(false);
     this.audio?.pause();
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.send();
@@ -838,10 +846,13 @@ export class GameScene {
       this.ui.status === "play" &&
       !this.ui.scene &&
       !this.ui.opening &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
       e.code === "Tab"
     ) {
       e.preventDefault();
-      this.radar.expand(true);
+      this.fieldMap.expand(true);
       return;
     }
     if (e.metaKey || e.altKey) return;
@@ -915,7 +926,7 @@ export class GameScene {
       this.ui.terminal = this.ui.note ? "note" : "code";
       this.ui.pin = "";
       this.ui.denied = false;
-      this.radar.expand(false);
+      this.fieldMap.expand(false);
       this.audio?.codec();
       if (this.ui.locked) document.exitPointerLock();
       this.send();
@@ -937,12 +948,9 @@ export class GameScene {
       this.ui.torch = !this.ui.torch;
       this.audio?.click();
     }
-    if (
-      !this.ui.scene &&
-      (key === "Space" || key === "KeyT") &&
-      this.time > this.nextHint
-    ) {
+    if (!this.ui.scene && key === "KeyT" && this.time > this.nextHint) {
       this.route();
+      this.guideUntil = this.time + (this.floor === 0 ? 3 : 1.75);
       this.nextHint = this.time + (this.floor === 0 ? 3 : 5);
       this.audio?.codec();
     }
@@ -959,7 +967,7 @@ export class GameScene {
       )
         this.startGame();
     }
-    if (e.code === "Tab") this.radar.expand(false);
+    if (e.code === "Tab") this.fieldMap.expand(false);
     this.keys.delete(command(e.code));
   };
   private capturedAt = 0;
@@ -968,7 +976,7 @@ export class GameScene {
     this.ui.status = "capture";
     this.capturedAt = performance.now();
     this.keys.clear();
-    this.radar.expand(false);
+    this.fieldMap.expand(false);
     this.view.layers.set(1);
     this.audio?.capture(this.floor);
     this.send();
@@ -1090,7 +1098,7 @@ export class GameScene {
     if (!this.capturedAt) this.audio?.end(win);
     this.capturedAt = 0;
     this.keys.clear();
-    this.radar.expand(false);
+    this.fieldMap.expand(false);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.send();
   }
@@ -1202,7 +1210,7 @@ export class GameScene {
     if (this.ui.scene) return;
     this.ui.scene = true;
     this.keys.clear();
-    this.radar.expand(false);
+    this.fieldMap.expand(false);
     this.ui.warning = false;
     this.ui.flash = 0;
     this.ui.threat = 0;
@@ -1406,14 +1414,8 @@ export class GameScene {
       this.access.isOpen(this.time)
     )
       return this.advance();
-    if (
-      (u.objective !== "memory" || this.time < this.guideUntil) &&
-      index(x, z) !== here
-    ) {
-      const end = this.guideUntil;
+    if ((u.act === 2 || this.time < this.guideUntil) && index(x, z) !== here)
       this.route();
-      this.guideUntil = end;
-    }
     if (this.probes.step(dt, this.time, this.pos.x, this.pos.z, u.act > 0)) {
       u.energy = Math.max(0, u.energy - 24);
       if (u.energy === 0) this.tired = true;
@@ -1422,6 +1424,7 @@ export class GameScene {
     }
     u.drained = this.time < this.drainUntil;
     if (here !== this.lastNode) {
+      this.fieldMap.visit(here);
       this.past.push(here);
       if (this.past.length > 4) this.past.shift();
       this.lastNode = here;
@@ -1444,7 +1447,7 @@ export class GameScene {
       tuning = senses[k],
       silent = k === 6 && t % 15 < 5;
     this.ui.pulse = this.ui.marked = this.ui.scramble = false;
-    this.wave.visible = this.cone.visible = false;
+    this.wave.visible = false;
     this.ui.trace = "hidden";
     this.ui.stunned = true;
     for (const f of this.hunters) {
@@ -1489,27 +1492,6 @@ export class GameScene {
         !!act,
       );
       if (!flank && f.wait <= 0) {
-        if (k === 0) {
-          this.cone.visible = true;
-          this.cone.position.set(p.x, 0.027, p.z);
-          // Recorte o leque na primeira parede de cada raio, sem luzes extras.
-          const points = this.cone.geometry.attributes.position;
-          const length =
-            (stealth ? tuning.dark : tuning.sight) * (act ? 1.18 : 1);
-          for (let i = 1; i < points.count; i++) {
-            const a =
-                f.root.rotation.y -
-                0.47 +
-                (0.94 * (i - 1)) / (points.count - 2),
-              rx = Math.sin(a),
-              rz = Math.cos(a);
-            let r = 0.15;
-            while (r < length && open(index(p.x + rx * r, p.z + rz * r)))
-              r += 0.25;
-            points.setXYZ(i, rx * r, 0, rz * r);
-          }
-          points.needsUpdate = true;
-        }
         if (k === 2 || k === 6) {
           if (t >= b.nextPing) {
             b.px = p.x;
@@ -1541,7 +1523,7 @@ export class GameScene {
           t >= this.nextBait &&
           this.ui.objective === "memory"
         ) {
-          // Falso cartão só no lote visual. Nunca entra na coleta, no radar ou na rota.
+          // Falso cartão só no lote visual. Nunca entra na coleta ou na rota.
           let best = 0;
           this.decoy = -1;
           for (const id of cells) {
@@ -1570,6 +1552,7 @@ export class GameScene {
       }
       if (k === 5 && range < 6) this.ui.scramble = true;
       const tracking = f.wait <= 0 && (heard || seen || b.marked > t);
+      f.tracking = tracking;
       if (tracking) {
         b.searchUntil = 0;
         if (
@@ -1683,8 +1666,9 @@ export class GameScene {
       }
       const moving = moved > 0;
       const blend = 1 - Math.exp(-dt * 14);
+      const drive = moving ? Math.min(1, moved / (dt * 4)) : 0;
       f.state.drive +=
-        ((moving ? Math.min(1, moved / (dt * 4)) : 0) - f.state.drive) * blend;
+        (drive - f.state.drive) * (1 - Math.exp(-dt * (moving ? 10 : 8)));
       const heading =
         k === 4 && moving && !tracking
           ? Math.atan2(dx, dz) + Math.sin(t * 5.2) * 0.81
@@ -1817,7 +1801,7 @@ export class GameScene {
       t = this.time;
     const calm = this.reduceMotion;
     const pressure = u.act === 1 ? this.pressure : 0;
-    // Falhas curtas e espaçadas. O painel, a chave e o radar permanecem legíveis.
+    // Falhas curtas e espaçadas. O painel e a chave permanecem legíveis.
     const cut = !calm && pressure > 0.65 && t % 2.37 < 0.084;
     const dip = !calm && t % 0.69 < 0.088 ? pressure * 0.76 : 0;
     let power = calm ? 1 : 1 - dip + pressure * 0.14 * Math.sin(t * 21);
@@ -1835,30 +1819,27 @@ export class GameScene {
       cut ? 0.025 : power,
       calm ? 0 : u.act === 2 ? 1 : pressure,
     );
-    this.fog.density = u.torch ? 0.059 : 0.122;
+    this.fog.density = u.torch
+      ? this.video.textures === "high"
+        ? 0.043
+        : 0.052
+      : 0.122;
     this.fog.color.copy(this.neon).multiplyScalar(u.act ? 0.002 : 0.00065);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
     const lean = this.video.textures === "low";
     this.scenery!.cull(index(this.pos.x, this.pos.z), lean);
-    this.scenery!.detail(this.pos, this.yaw);
+    this.scenery!.detail(
+      this.pos,
+      this.yaw,
+      this.view.aspect,
+      this.pitch,
+      this.quality,
+    );
     if (u.status === "play")
-      this.radar.draw(
-        t,
-        this.pos.x,
-        this.pos.z,
-        this.yaw,
-        this.target,
-        u.objective === "key",
-        this.remaining,
-      );
-    const gate = this.access.gate.position;
-    const gx = gate.x - this.pos.x,
-      gz = gate.z - this.pos.z;
-    this.access.gate.visible = gx * gx + gz * gz < 26 * 26;
-    if (this.access.key.visible || this.access.gate.visible)
-      this.access.animate(t, u.objective === "gate");
-    this.guide.visible =
-      u.objective !== "memory" || this.time < this.guideUntil;
+      this.fieldMap.draw(this.pos.x, this.pos.z, this.yaw);
+    // A arquitetura oclusa a porta. As malhas individuais usam o frustum da câmera.
+    this.access.animate(t, u.objective === "gate");
+    this.guide.visible = u.act === 2 || this.time < this.guideUntil;
     if (this.guide.visible && this.waypoint >= 0 && u.count > 0) {
       const q = at(this.waypoint);
       u.bearing = Math.atan2(q.x - this.pos.x, this.pos.z - q.z) + this.yaw;
@@ -1879,7 +1860,7 @@ export class GameScene {
           Math.max(0, depth) * this.view.aspect * 1.02 +
             Math.abs(this.pitch) * 2 * this.view.aspect +
             1.5 ||
-        dx * dx + dz * dz > 22 * 22 ||
+        dx * dx + dz * dz > 36 * 36 ||
         !this.visible(dx, dz, 0.55)
       )
         continue;
@@ -1921,7 +1902,13 @@ export class GameScene {
     this.chips.count = count;
     this.chips.visible = count > 0;
     if (count) this.chips.instanceMatrix.needsUpdate = true;
+    const halfWidth = this.view.aspect * 0.91;
+    const margin = 3.5 + halfWidth * (2.5 + 3 * Math.abs(Math.sin(this.pitch)));
+    const optics = senses[this.floor];
+    const opticalRange =
+      (u.torch ? optics.sight : optics.dark) * (u.act ? 1.18 : 1);
     for (const f of this.hunters) {
+      f.optics.mesh.visible = false;
       if (f.next < 0) continue;
       const p = f.root.position;
       const dx = p.x - this.pos.x,
@@ -1929,7 +1916,11 @@ export class GameScene {
         d2 = dx * dx + dz * dz;
       const depth = -dx * sin - dz * cos;
       f.root.visible =
-        depth > -2.4 && d2 < 27 * 27 && this.visible(dx, dz, 1.65);
+        depth > -2.4 &&
+        d2 < 36 * 36 &&
+        Math.abs(dx * cos - dz * sin) <=
+          Math.max(0, depth) * halfWidth + margin &&
+        this.visible(dx, dz, 1.65);
       if (f.root.visible) {
         f.state.attack = -1;
         f.state.corridor = true;
@@ -1948,6 +1939,21 @@ export class GameScene {
           f.turn,
         );
         f.root.rotation.z = f.state.stunned ? 0.46 : 0;
+        if (!f.state.stunned && !cut && d2 < 31 * 31) {
+          f.opticalOrigin(this.opticOrigin);
+          f.optics.aim(
+            this.opticOrigin,
+            p.x,
+            p.z,
+            f.root.rotation.y,
+            opticalRange,
+            Math.acos(optics.cone),
+            f.tracking,
+            t,
+            calm,
+            lean,
+          );
+        }
       }
     }
 
@@ -2095,7 +2101,12 @@ export class GameScene {
     this.frames++;
     if (elapsed > 0.021) this.stalls++;
     this.sample += elapsed;
-    if (this.sample >= 0.65) {
+    if (
+      this.sample >= 0.65 ||
+      (this.sample >= 0.32 &&
+        this.frames >= 4 &&
+        this.frames < this.sample * 36)
+    ) {
       const fps = this.frames / this.sample;
       if (this.stats)
         this.ui.performance =
@@ -2104,21 +2115,38 @@ export class GameScene {
           this.canvas.width +
           " × " +
           this.canvas.height;
-      this.stable = this.stalls === 0 && fps > 58 ? this.stable + 1 : 0;
+      const stallRate = this.stalls / this.frames;
+      const lowProfile =
+        this.video.resolution === "low" && this.video.textures === "low";
+      this.stable = fps >= 58 && stallRate < 0.08 ? this.stable + 1 : 0;
       if (
         this.video.adaptive &&
-        (fps < 54 || this.stalls >= 4) &&
-        this.quality > 0.5
+        (fps < 54 || (fps < 60 && stallRate >= 0.21)) &&
+        this.quality > this.minimumScale
       ) {
         this.stable = 0;
         this.quality = Math.max(
-          0.5,
+          this.minimumScale,
           this.quality * (fps < 25 ? 0.6 : fps < 43 ? 0.8 : 0.91),
         );
         this.resize();
-      } else if (this.video.adaptive && this.stable >= 14 && this.quality < 1) {
+      } else if (
+        this.video.adaptive &&
+        fps < (lowProfile ? 54 : 40) &&
+        this.renderTier < (lowProfile ? 2 : 1) &&
+        this.quality <= this.minimumScale
+      ) {
+        // O limite normal já foi atingido. Permite um passo extra em GPUs muito lentas.
+        this.renderTier = this.renderTier === 0 ? 1 : 2;
+        this.quality *= this.renderTier === 1 ? 0.87 : 0.65;
+        this.resize();
+      } else if (
+        this.video.adaptive &&
+        this.stable >= (fps >= 65 ? 2 : 6) &&
+        this.quality < 1
+      ) {
         this.stable = 0;
-        this.quality = Math.min(1, this.quality + 0.06);
+        this.quality = Math.min(1, this.quality + (fps >= 65 ? 0.14 : 0.05));
         this.resize();
       }
       this.stalls = this.sample = this.frames = 0;

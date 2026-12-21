@@ -244,6 +244,7 @@ export function nearby(
   geometry: T.BufferGeometry,
   ids: number[],
   ends: number[],
+  detailEnds?: number[][],
 ) {
   const n = geometry.getAttribute("position").count;
   if (!geometry.index)
@@ -261,8 +262,10 @@ export function nearby(
     let write = 0,
       start = 0;
     for (let j = 0; j < ids.length; j++) {
-      if (visible[ids[j]]) {
-        for (let i = start; i < ends[j]; i++) buffer.array[write++] = source[i];
+      const detail = visible[ids[j]];
+      if (detail) {
+        const end = detailEnds?.[detail - 1]?.[j] ?? ends[j];
+        for (let i = start; i < end; i++) buffer.array[write++] = source[i];
       }
       start = ends[j];
     }
@@ -272,44 +275,157 @@ export function nearby(
     buffer.needsUpdate = true;
   };
 }
-export function conduits(group: T.Group) {
+// O metal e os cabos usam cor por vértice. Um lote serve teto e piso.
+export function corridorHardware(
+  group: T.Group,
+  material: T.Material,
+  height: number,
+) {
+  type Part = [T.BufferGeometry, T.Color];
+  const steel = new T.Color(0x657d88);
+  const bracket = new T.Color(0x3b4e60);
+  const grateSteel = new T.Color(0x4d6270);
+  const copper = new T.Color(0x97714d);
+  const jacket = new T.Color(0x3e5968);
+  const cavity = new T.Color(0x0c141d);
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+  ) => new T.BoxGeometry(w, h, d).translate(x, y, z);
+  const pipe = (x: number, y: number, radius: number) =>
+    new T.CylinderGeometry(radius, radius, cell, 6, 1, true)
+      .rotateX(Math.PI / 2)
+      .translate(x, y, 0);
+  const ceilingY = height - 0.29;
+  const ceiling: Part[] = [
+    [pipe(-1.21, ceilingY, 0.16), steel],
+    [pipe(-0.83, ceilingY + 0.08, 0.087), copper],
+    [pipe(1.25, ceilingY - 0.02, 0.126), jacket],
+    [box(3.64, 0.11, 0.19, 0, height - 0.15, 1.44), bracket],
+    [box(0.44, 0.47, 0.32, -1.17, height - 0.18, 1.43), bracket],
+    [box(0.29, 0.43, 0.26, 1.25, height - 0.17, 1.43), bracket],
+    [box(0.49, 0.16, 0.56, 0.72, height - 0.08, -0.68), steel],
+  ];
+  const cables: Part[] = [-1, 1].map((side) => {
+    const route = new T.CatmullRomCurve3([
+      new T.Vector3(-0.8, ceilingY, 0.98),
+      new T.Vector3(-0.52, ceilingY - 0.28, 0.58 + 0.12 * side),
+      new T.Vector3(0.1, ceilingY - 0.37, 0.23 + 0.12 * side),
+      new T.Vector3(0.53, ceilingY - 0.16, -0.38),
+      new T.Vector3(0.68 + 0.09 * side, ceilingY + 0.1, -0.68),
+    ]);
+    return [
+      new T.TubeGeometry(route, 6, 0.034, 4, false),
+      side < 0 ? copper : jacket,
+    ];
+  });
+
+  // O fundo escuro fica abaixo das barras e do aro, dando profundidade de lado.
+  function bar(z: number) {
+    // As pontas ficam dentro do aro. Três faces bastam para desenhar cada barra.
+    const geometry = new T.BufferGeometry();
+    const w = 0.55,
+      y = 0.046,
+      r = 0.023;
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(
+        [
+          -w,
+          y,
+          z - r,
+          -w,
+          y,
+          z + r,
+          w,
+          y,
+          z + r,
+          w,
+          y,
+          z - r,
+          -w,
+          0.006,
+          z - r,
+          -w,
+          0.006,
+          z + r,
+          w,
+          0.006,
+          z + r,
+          w,
+          0.006,
+          z - r,
+        ],
+        3,
+      ),
+    );
+    geometry.setAttribute(
+      "uv",
+      new T.Float32BufferAttribute(new Float32Array(16), 2),
+    );
+    geometry.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2]);
+    const flat = geometry.toNonIndexed();
+    flat.computeVertexNormals();
+    geometry.dispose();
+    const count = flat.attributes.position.count;
+    return flat.setIndex(Array.from({ length: count }, (_, i) => i));
+  }
+  const grate: Part[] = [
+    [
+      new T.PlaneGeometry(1.18, 1.42)
+        .rotateX(-Math.PI / 2)
+        .translate(0, 0.007, 0),
+      cavity,
+    ],
+  ];
+  for (const x of [-0.57, 0.57])
+    grate.push([box(0.07, 0.063, 1.48, x, 0.024, 0), bracket]);
+  for (const z of [-0.71, 0.71])
+    grate.push([box(1.2, 0.063, 0.07, 0, 0.024, z), bracket]);
+  for (let j = -4; j <= 4; j++) grate.push([bar(j * 0.145), grateSteel]);
+
   const parts: T.BufferGeometry[] = [];
   const ends: number[] = [];
-  let size = 0;
-  for (const i of cells) {
-    const first = parts.length;
-    const p = at(i),
-      angle = open(i + 1) || open(i - 1) ? Math.PI / 2 : 0;
-    for (const x of [-1, 1])
-      parts.push(
-        new T.BoxGeometry(0.18, 0.22, cell)
-          .translate(x, 3.94, 0)
-          .rotateY(angle)
-          .translate(p.x, 0, p.z),
-      );
-    parts.push(new T.BoxGeometry(cell, 0.13, 0.24).translate(p.x, 4, p.z));
-    if (i % 3 === 0 && (open(i - N) || open(i + N))) {
-      const points = [-2.2, -1.1, 0.25, 1.5, 2.2].map(
-        (x) =>
-          new T.Vector3(
-            p.x + x,
-            3.99 - (1 - (x * x) / 4.84) * (0.46 + (i % 4) * 0.19),
-            p.z + 0.4 * Math.sin(x),
-          ),
-      );
-      parts.push(
-        new T.TubeGeometry(new T.CatmullRomCurve3(points), 6, 0.052, 3, false),
-      );
+  const roofEnds: number[] = [],
+    baseEnds: number[] = [];
+  let end = 0;
+  for (const id of cells) {
+    const { x, z } = at(id);
+    const eastWest = Number(open(id + 1)) + Number(open(id - 1));
+    const northSouth = Number(open(id - N)) + Number(open(id + N));
+    const angle = eastWest > northSouth ? Math.PI / 2 : 0;
+    // O perfil distante conserva a silhueta do teto, sem enviar as grades do piso.
+    const roof = [ceiling[0], ceiling[2], ceiling[3]];
+    const base = [...grate];
+    if (id % 3 !== 1) base.push(cables[1]);
+    const detail = [ceiling[1], ceiling[4], ceiling[5], ceiling[6]];
+    if (id % 3 !== 1) detail.push(cables[0]);
+    const modules = [...roof, ...base, ...detail];
+    for (let i = 0; i < modules.length; i++) {
+      if (i === roof.length) roofEnds.push(end);
+      if (i === roof.length + base.length) baseEnds.push(end);
+      const [shape, color] = modules[i];
+      const part = shape.clone().rotateY(angle).translate(x, 0, z);
+      // Mantém atributos iguais nos cilindros, caixas e planos.
+      const n = part.attributes.position.count;
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; ++i) color.toArray(colors, i * 3);
+      part.setAttribute("color", new T.BufferAttribute(colors, 3));
+      parts.push(part);
+      end += part.index!.count;
     }
-    for (let j = first; j < parts.length; j++) size += parts[j].index!.count;
-    ends.push(size);
+    ends.push(end);
   }
   const geometry = mergeGeometries(parts);
-  const pipes = new T.Mesh(
-    geometry,
-    new T.MeshLambertMaterial({ color: 0x293546, emissive: 0x050811 }),
-  );
-  pipes.renderOrder = 1;
-  group.add(pipes);
-  return { mesh: pipes, update: nearby(geometry, cells, ends) };
+  for (const part of parts) part.dispose();
+  for (const [shape] of [...ceiling, ...cables, ...grate]) shape.dispose();
+  const mesh = new T.Mesh(geometry, material);
+  mesh.name = "corridor-hardware";
+  mesh.renderOrder = -4;
+  group.add(mesh);
+  return nearby(geometry, cells, ends, [roofEnds, baseEnds]);
 }

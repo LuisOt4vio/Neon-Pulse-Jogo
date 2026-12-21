@@ -27,10 +27,10 @@ export const videoLimits = {
     shadow: 512,
   },
   high: {
-    width: 1920,
-    height: 1200,
+    width: 2560,
+    height: 1600,
     texture: 1024,
-    anisotropy: 8,
+    anisotropy: 16,
     shadow: 1024,
   },
 };

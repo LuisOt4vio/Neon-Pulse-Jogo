@@ -5,15 +5,21 @@ export function access(map: T.Texture) {
   const gate = new T.Group(),
     key = new T.Group();
   const c = at(center);
-  gate.position.set(c.x + cell / 2 - 0.08, 0, c.z);
+  const inset = 0.34;
+  gate.position.set(c.x + cell / 2 - inset, 0, c.z);
   gate.rotation.y = -Math.PI / 2;
+  gate.name = "elevator-door";
   const gold = new T.MeshBasicMaterial({ color: 0xffca42 });
-  const rim = new T.MeshBasicMaterial({ color: 0xba2444 });
+  const rim = new T.MeshBasicMaterial({ color: 0xe2a55f });
   const frame = new T.MeshLambertMaterial({
     color: 0x434857,
     emissive: 0x080b10,
   });
   const gap = new T.MeshBasicMaterial({ color: 0x010205 });
+  const skin = new T.MeshLambertMaterial({
+    color: 0x354759,
+    emissive: 0x101923,
+  });
   const cube = new T.BoxGeometry();
   function block(
     parent: T.Group,
@@ -37,7 +43,9 @@ export function access(map: T.Texture) {
     block(gate, rim, dir * 1.54, 1.67, 0.3, 0.04, 3.32, 0.04);
     const panel = new T.Group();
     block(panel, frame, 0, 1.6, 0.08, 1.49, 3.2, 0.1);
-    block(panel, gap, 0, 1.6, 0.14, 1.27, 2.93, 0.03);
+    block(panel, skin, 0, 1.6, 0.14, 1.27, 2.93, 0.03);
+    for (const y of [1.13, 2.09])
+      block(panel, frame, 0, y, 0.17, 1.08, 0.065, 0.04);
     block(panel, rim, -dir * 0.705, 1.6, 0.16, 0.021, 3.1, 0.03);
     gate.add(panel);
     return panel;
@@ -52,13 +60,32 @@ export function access(map: T.Texture) {
   ctx.font = "bold 42px monospace";
   ctx.textAlign = "center";
   ctx.fillStyle = "#d3ecff";
-  ctx.fillText("AETHER // ACESSO", 256, 55);
+  ctx.fillText("AETHER / ELEVADOR", 256, 55);
   const plate = new T.Mesh(
     new T.PlaneGeometry(2.62, 0.39),
-    new T.MeshBasicMaterial({ map: new T.CanvasTexture(sign) }),
+    new T.MeshBasicMaterial({ map: new T.CanvasTexture(sign), fog: false }),
   );
+  plate.material.map!.colorSpace = T.SRGBColorSpace;
   plate.position.set(0, 3.52, 0.24);
   gate.add(plate);
+  // A porta fica na parede leste. A placa suspensa marca o acesso nos
+  // corredores que chegam de lado e continua sujeita ao teste de profundidade.
+  const signpost = new T.InstancedMesh(plate.geometry, plate.material, 4);
+  signpost.name = "elevator-sign";
+  const transform = new T.Matrix4();
+  for (let i = 0; i < 4; i++) {
+    const yaw = (i * Math.PI) / 2;
+    transform
+      .makeRotationY(yaw)
+      .setPosition(
+        Math.sin(yaw) * 0.32,
+        3.38,
+        Math.cos(yaw) * 0.32 + cell / 2 - inset,
+      );
+    signpost.setMatrixAt(i, transform);
+  }
+  gate.add(signpost);
+  block(gate, rim, 0, 3.17, cell / 2 - 0.08, 0.68, 0.052, 0.68);
   const halo = new T.Sprite(
     new T.SpriteMaterial({
       map,
@@ -125,7 +152,8 @@ export function access(map: T.Texture) {
     if (width === lastWidth && ready === lastReady) return;
     lastWidth = width;
     lastReady = ready;
-    rim.color.setHex(ready ? 0x48ffd0 : 0xbb1931);
+    tunnel.visible = width > 0.015;
+    rim.color.setHex(ready ? 0x48ffd0 : 0xe2a55f);
     panels.forEach((panel, i) => {
       panel.scale.x = 1 - width * 0.96;
       panel.position.x = (i ? 1 : -1) * (0.75 + width * 0.72);

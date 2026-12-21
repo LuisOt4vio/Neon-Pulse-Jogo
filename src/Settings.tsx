@@ -1,22 +1,106 @@
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
+import { ArrowLeft } from "lucide-react";
 import {
   actions,
   labels,
   defaults,
   qualityNames,
   videoDefaults,
-  type Quality,
   keyName,
   prefs,
   save,
   subscribe,
   validKey,
+  type Quality,
   type Action,
 } from "./game/settings";
+import { menuArrows } from "./menuKeyboard";
+
 export function useSettings() {
   return useSyncExternalStore(subscribe, prefs);
 }
+
+const tabs = [
+  ["general", "Controles"],
+  ["audio", "Áudio"],
+  ["video", "Vídeo"],
+] as const;
+type Tab = (typeof tabs)[number][0];
+
+function Slider({
+  label,
+  min,
+  max,
+  step,
+  value,
+  change,
+  percent,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  change: (value: number) => void;
+  percent?: boolean;
+}) {
+  return (
+    <label className="setting-slider">
+      <span>{label}</span>
+      <output>{percent ? value + "%" : value.toFixed(2)}</output>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        style={
+          {
+            "--filled": ((value - min) / (max - min)) * 100 + "%",
+          } as CSSProperties
+        }
+        onChange={(e) => change(Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  change,
+  note,
+}: {
+  label: string;
+  checked: boolean;
+  change: () => void;
+  note?: string;
+}) {
+  return (
+    <label className="setting-toggle">
+      <span>
+        {label}
+        {note && <small>{note}</small>}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        checked={checked}
+        onChange={change}
+      />
+    </label>
+  );
+}
+
 export default function Settings({
   close,
   initial = "general",
@@ -24,17 +108,24 @@ export default function Settings({
   close: () => void;
   initial?: "general" | "video";
 }) {
-  const [page, setPage] = useState(initial);
-  const qualities = Object.keys(qualityNames) as Quality[];
-  const p = useSettings(),
-    [binding, setBinding] = useState<Action | null>(null),
-    [error, setError] = useState("");
+  const [page, setPage] = useState<Tab>(initial);
+  const [binding, setBinding] = useState<Action | null>(null);
+  const [error, setError] = useState("");
+  const p = useSettings();
   const dialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
+    d.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
     return () => d.close();
   }, []);
+
+  function selectTab(tab: Tab) {
+    setBinding(null);
+    setError("");
+    setPage(tab);
+  }
   function assign(code: string) {
     if (!binding) return;
     if (code === "Escape") {
@@ -52,17 +143,19 @@ export default function Settings({
       return;
     }
     save({ keys: { ...p.keys, [binding]: code } });
-    setError("");
     setBinding(null);
+    setError("");
   }
+
   return createPortal(
     <dialog
       className="settings"
-      aria-label="Ajustes e controles"
+      aria-labelledby="settings-title"
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        if (!binding) close();
+        else assign("Escape");
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -72,176 +165,229 @@ export default function Settings({
         e.stopPropagation();
         if (binding) {
           e.preventDefault();
-          assign(e.code);
+          if (!e.repeat) assign(e.code);
         } else if (e.key === "Escape" || e.code === "F2") {
           e.preventDefault();
-          close();
-        }
+          if (!e.repeat) close();
+        } else if (
+          (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+          e.target instanceof HTMLElement &&
+          e.target.getAttribute("role") === "tab"
+        ) {
+          e.preventDefault();
+          const index = tabs.findIndex(([id]) => id === page);
+          const [tab] = tabs[(index + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+          selectTab(tab);
+          dialog.current
+            ?.querySelector<HTMLButtonElement>("#settings-tab-" + tab)
+            ?.focus();
+        } else menuArrows(e);
       }}
     >
       <header>
-        <b>AJUSTES E CONTROLES</b>
-        <button onClick={close}>Voltar [Esc]</button>
+        <h1 id="settings-title">Ajustes</h1>
+        <button className="ui-button" onClick={close}>
+          <ArrowLeft /> Voltar <kbd>Esc</kbd>
+        </button>
       </header>
-      <nav className="settings-pages" aria-label="Categorias">
-        <button
-          aria-pressed={page === "general"}
-          onClick={() => setPage("general")}
-        >
-          Geral e controles
-        </button>
-        <button
-          aria-pressed={page === "video"}
-          onClick={() => {
-            setBinding(null);
-            setError("");
-            setPage("video");
-          }}
-        >
-          Vídeo
-        </button>
+      <nav className="settings-pages" role="tablist" aria-label="Categorias">
+        {tabs.map(([id, title]) => (
+          <button
+            key={id}
+            id={"settings-tab-" + id}
+            role="tab"
+            aria-selected={page === id}
+            aria-controls="settings-panel"
+            tabIndex={page === id ? 0 : -1}
+            className="ui-button"
+            onClick={() => selectTab(id)}
+          >
+            {title}
+          </button>
+        ))}
       </nav>
-      {page === "video" ? (
-        <div className="video-settings">
-          {(
-            [
-              [
-                "resolution",
-                "Resolução interna",
-                ["Até 920 × 575", "Até 1280 × 800", "Até 1920 × 1200"],
-              ],
-              [
-                "textures",
-                "Texturas",
-                [
-                  "256 px · sem relevo",
-                  "512 px · relevo e reflexos",
-                  "Até 1024 px · detalhes nos racks",
-                ],
-              ],
-              [
-                "shadows",
-                "Sombras da lanterna",
-                [
-                  "Sem sombras dinâmicas",
-                  "Sombras em 512 px",
-                  "Sombras em 1024 px",
-                ],
-              ],
-            ] as const
-          ).map(([key, label, notes]) => (
-            <div className="video-row" key={key}>
-              <div>
-                <b>{label}</b>
-                <small>{notes[qualities.indexOf(p[key])]}</small>
-              </div>
-              <div role="group" aria-label={label}>
-                {qualities.map((value) => (
+      <div
+        className="settings-content"
+        id="settings-panel"
+        role="tabpanel"
+        aria-labelledby={"settings-tab-" + page}
+      >
+        {page === "general" ? (
+          <div className="settings-controls">
+            <div className="settings-bindings">
+              {actions.map((action) => (
+                <div className="binding-row" key={action}>
+                  <span>{labels[action]}</span>
                   <button
-                    key={value}
-                    aria-pressed={p[key] === value}
-                    onClick={() => save({ [key]: value })}
+                    aria-label={
+                      labels[action] +
+                      " • " +
+                      (binding === action
+                        ? "Pressione uma tecla"
+                        : keyName(p.keys[action]))
+                    }
+                    className="ui-button keycap"
+                    data-listening={binding === action}
+                    onClick={() => {
+                      setBinding(action);
+                      setError("");
+                    }}
                   >
-                    {qualityNames[value]}
+                    {binding === action
+                      ? "Pressione…"
+                      : keyName(p.keys[action])}
                   </button>
-                ))}
-              </div>
+                </div>
+              ))}
             </div>
-          ))}
-          <label className="dynamic-scale">
-            <input
-              type="checkbox"
-              checked={p.adaptive}
-              onChange={() => save({ adaptive: !p.adaptive })}
-            />{" "}
-            Resolução dinâmica
-            <small>
-              Ajusta a resolução para buscar 60 FPS. Texturas e sombras seguem
-              sua escolha.
-            </small>
-          </label>
-        </div>
-      ) : (
-        <div className="prefs">
-          <div>
+            <div className="settings-card">
+              <Slider
+                label="Sensibilidade"
+                min={0.05}
+                max={3}
+                step={0.05}
+                value={p.sensitivity}
+                change={(sensitivity) => save({ sensitivity })}
+              />
+              <Toggle
+                label="Inverter eixo Y"
+                checked={p.invert}
+                change={() => save({ invert: !p.invert })}
+              />
+              <dl className="settings-shortcuts">
+                <div>
+                  <dt>Croqui do setor</dt>
+                  <dd>
+                    <kbd>Segure Tab</kbd>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Pedir direção</dt>
+                  <dd>
+                    <kbd>T</kbd>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        ) : page === "audio" ? (
+          <div className="settings-card">
+            <Slider
+              label="Volume geral"
+              min={0}
+              max={100}
+              step={1}
+              percent
+              value={p.volume}
+              change={(volume) => save({ volume })}
+            />
+            <Toggle
+              label="Silenciar áudio"
+              checked={p.muted}
+              change={() => save({ muted: !p.muted })}
+            />
+          </div>
+        ) : (
+          <div className="settings-card">
             {(
               [
-                ["sensitivity", "Sensibilidade", 0.05, 3, 0.05],
-                ["brightness", "Exposição", 0.65, 1.5, 0.05],
-                ["volume", "Volume geral", 0, 100, 1],
+                [
+                  "resolution",
+                  "Resolução",
+                  [
+                    "Menor custo gráfico",
+                    "Equilíbrio entre nitidez e desempenho",
+                    "Mais nitidez em telas grandes",
+                  ],
+                ],
+                [
+                  "textures",
+                  "Texturas",
+                  [
+                    "Estrutura 3D com menos acessórios",
+                    "Relevo e mais detalhes no corredor",
+                    "Superfícies mais nítidas e dutos visíveis mais longe",
+                  ],
+                ],
+                [
+                  "shadows",
+                  "Sombras da lanterna",
+                  [
+                    "Sombras dinâmicas desligadas",
+                    "Sombras dinâmicas essenciais",
+                    "Sombras dinâmicas mais definidas",
+                  ],
+                ],
               ] as const
-            ).map(([k, title, min, max, step]) => (
-              <label key={k}>
-                {title}
-                <output>{k === "volume" ? p[k] + "%" : p[k].toFixed(2)}</output>
-                <input
-                  type="range"
-                  min={min}
-                  max={max}
-                  step={step}
-                  value={p[k]}
-                  onChange={(e) => save({ [k]: Number(e.target.value) })}
-                />
-              </label>
+            ).map(([key, label, notes]) => (
+              <div className="video-row" key={key}>
+                <span>
+                  {label}
+                  <small>
+                    {
+                      notes[
+                        (Object.keys(qualityNames) as Quality[]).indexOf(p[key])
+                      ]
+                    }
+                  </small>
+                </span>
+                <div
+                  className="quality-options"
+                  role="group"
+                  aria-label={label}
+                >
+                  {(Object.keys(qualityNames) as Quality[]).map((value) => (
+                    <button
+                      key={value}
+                      className="ui-button"
+                      aria-pressed={p[key] === value}
+                      onClick={() => save({ [key]: value })}
+                    >
+                      {qualityNames[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
-            <label>
-              <input
-                type="checkbox"
-                checked={p.invert}
-                onChange={() => save({ invert: !p.invert })}
-              />{" "}
-              Inverter eixo Y
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={p.muted}
-                onChange={() => save({ muted: !p.muted })}
-              />{" "}
-              Silenciar áudio
-            </label>
-            <button onClick={() => save({ sensitivity: 0.75 })}>
-              Resetar sensibilidade
-            </button>
-            <p className="fixed-keys">
-              <b>Teclas fixas:</b> Esc pausa · ←/→ olham · T rastreia · Tab
-              amplia · Espaço ou clique avança · R compartilha · X sobrecarrega
-              · M silencia · F2 vídeo · F3 FPS · 0–9, ⌫ e Enter no painel.
-              Teclas reservadas não podem ser remapeadas.
-            </p>
+            <Toggle
+              label="Resolução dinâmica"
+              checked={p.adaptive}
+              change={() => save({ adaptive: !p.adaptive })}
+              note="Reduz a nitidez quando o jogo perde fluidez e recupera quando há folga."
+            />
+            <Slider
+              label="Exposição"
+              min={0.65}
+              max={1.5}
+              step={0.05}
+              value={p.brightness}
+              change={(brightness) => save({ brightness })}
+            />
           </div>
-          <div>
-            {actions.map((k) => (
-              <button
-                key={k}
-                className="binding"
-                onClick={() => {
-                  setBinding(k);
-                  setError("");
-                }}
-              >
-                {labels[k]}
-                <b>{binding === k ? "Pressione…" : keyName(p.keys[k])}</b>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
       <footer>
         <span role="status">
           {error ||
             (binding
               ? "Esc cancela a troca."
-              : "Alterações salvas automaticamente.")}
+              : "Alterações salvas automaticamente")}
         </span>
         <button
+          className="ui-button"
           onClick={() => {
-            save(page === "video" ? videoDefaults() : defaults());
+            save(
+              page === "video"
+                ? { ...videoDefaults(), brightness: defaults().brightness }
+                : page === "audio"
+                  ? { volume: defaults().volume, muted: defaults().muted }
+                  : defaults(),
+            );
             setBinding(null);
             setError("");
           }}
         >
-          {page === "video" ? "Restaurar vídeo" : "Restaurar padrões"}
+          Restaurar padrões
         </button>
       </footer>
     </dialog>,

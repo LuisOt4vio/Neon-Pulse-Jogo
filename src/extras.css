@@ -1,4 +1,3 @@
-.settings,
 .keypad article {
   margin: auto;
   background: linear-gradient(125deg, #102433, #050b13 65%);
@@ -13,94 +12,8 @@
   overflow: auto;
   box-shadow: 0 20px 80px #000;
 }
-.settings::backdrop,
 .keypad {
   background: #01030be8;
-}
-.settings header,
-.settings footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: #8cfff7;
-  flex-wrap: wrap;
-}
-.settings header b {
-  font:
-    italic 900 clamp(21px, 3vw, 40px) "Barlow Condensed",
-    sans-serif;
-}
-.settings footer {
-  font-size: 12px;
-  letter-spacing: 0;
-  color: #abbac8;
-}
-.settings button,
-.settings .binding {
-  clip-path: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  line-height: 1.15;
-  min-height: 0;
-  width: auto;
-  height: auto;
-  padding: 9px 12px;
-  background: #0b1923;
-  border: 1px solid #27414d;
-  font: inherit;
-  color: #e1f8ff;
-  text-transform: none;
-  cursor: pointer;
-  margin: 0;
-}
-.settings .binding {
-  width: 100%;
-  margin: 0 0 5px;
-}
-.settings button:is(:hover, :focus-visible) {
-  background: #102836;
-  border-color: cyan;
-  color: cyan;
-  transform: none;
-}
-.settings .binding b,
-.settings output {
-  color: #74e9f9;
-}
-.prefs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5%;
-  margin: 2.3vh 0;
-}
-.settings label {
-  display: block;
-  margin: 0 0 1.75vh;
-}
-.settings input {
-  accent-color: #56dcd7;
-}
-.settings input[type="range"] {
-  display: block;
-  width: 100%;
-  margin-top: 7px;
-}
-.settings output {
-  float: right;
-}
-.settings .prefs p {
-  font: 12px/1.65 monospace;
-  letter-spacing: 0;
-  color: #93b0c1;
-  margin: 15px 0;
-}
-@media (max-width: 620px) {
-  .prefs {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
 }
 .keypad {
   position: absolute;
@@ -276,74 +189,5 @@
     74% {
       translate: 0;
     }
-  }
-}
-
-.settings-pages,
-.video-row [role="group"] {
-  display: flex;
-  gap: 4px;
-}
-.settings-pages {
-  margin: 16px 0;
-  border-bottom: 1px solid #27414d;
-}
-.settings .settings-pages button {
-  flex: 1;
-  justify-content: center;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-}
-.settings .settings-pages [aria-pressed="true"] {
-  color: #71fff4;
-  border-color: #31efff;
-}
-.video-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px solid #203544;
-  flex-wrap: wrap;
-}
-.video-settings small {
-  display: block;
-  color: #a7bbc8;
-  font-size: 12px;
-  margin-top: 4px;
-  line-height: 1.45;
-}
-.settings .video-row button {
-  flex: 1;
-  justify-content: center;
-  min-width: 75px;
-}
-.settings .video-row [aria-pressed="true"] {
-  background: #7cfff2;
-  border-color: #7cfff2;
-  color: #06171e;
-  font-weight: 700;
-}
-.settings button:focus-visible {
-  outline: 2px solid #ffd600;
-  outline-offset: 2px;
-}
-.settings .dynamic-scale {
-  margin: 18px 0 26px;
-}
-.settings .dynamic-scale small {
-  margin-left: 22px;
-}
-@media (max-width: 620px) {
-  .video-row [role="group"] {
-    width: 100%;
-  }
-  .settings .video-row button {
-    min-width: 0;
-  }
-  .settings footer {
-    flex-wrap: wrap;
   }
 }

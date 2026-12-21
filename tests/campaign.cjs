@@ -40,6 +40,27 @@ async function campaign(expected) {
   for (let n = 0; n < m.levels.length; n++) {
     check(g.floor === n && !g.ui.reinforced && g.hunters[1].next < 0, "início");
     g.render();
+    if (expected === "rebirth") {
+      const hardware = g.walls.getObjectByName("corridor-hardware");
+      check(hardware?.geometry.drawRange.count > 0, "dutos, cabos e grades");
+      const hardwareVersion = hardware.geometry.index.version;
+      const racks = g.walls.getObjectByName("rack-structure");
+      const { array, version } = racks.instanceMatrix;
+      let farthest = 0;
+      for (let i = 0; i < racks.count * 16; i += 16)
+        farthest = Math.max(
+          farthest,
+          Math.hypot(array[i + 12] - g.pos.x, array[i + 14] - g.pos.z),
+        );
+      const limit = { low: 16, medium: 22, high: 28 }[g.video.textures];
+      check(farthest > 6 && farthest <= limit + 0.001, "alcance dos racks");
+      g.render();
+      check(racks.instanceMatrix.version === version, "cache da câmera parada");
+      check(
+        hardware.geometry.index.version === hardwareVersion,
+        "cache dos dutos e grades",
+      );
+    }
     if (
       expected === "rebirth" ||
       (expected === "echo_ghost" && [0, 2, 5].includes(n))
@@ -254,6 +275,170 @@ async function pauseAndVideo(page) {
     ["low", 512, 0],
   );
 }
+async function renderProfiles() {
+  const g = window.testGame;
+  const m = await import(window.mazeURL);
+  const settingsURL = performance
+    .getEntriesByType("resource")
+    .find((e) => e.name.includes("/game/settings.ts")).name;
+  const { prefs, save } = await import(settingsURL);
+  const previous = prefs();
+  g.saveFloor(0);
+  g.setup();
+  g.ui.status = "play";
+  g.ui.opening = false;
+  g.ui.torch = true;
+  const axes = [
+    [1, 0, 1],
+    [-1, 0, -1],
+    [0, 1, m.N],
+    [0, -1, -m.N],
+  ];
+  let hall;
+  for (const id of m.cells) {
+    for (const [x, z, step] of axes) {
+      let cells = 1;
+      while (m.open(id + cells * step)) cells++;
+      if (!hall || cells > hall.cells) hall = { id, x, z, cells };
+    }
+  }
+  const start = m.at(hall.id);
+  Object.assign(g.pos, start);
+  g.yaw = Math.atan2(-hall.x, -hall.z);
+  g.pitch = 0.12;
+  const results = [];
+  for (const textures of ["low", "medium", "high"]) {
+    save({ textures });
+    g.render();
+    const mesh = g.walls.getObjectByName("corridor-hardware");
+    const { index, attributes, drawRange } = mesh.geometry;
+    let roof = 0;
+    for (let i = 0; i < drawRange.count; i++) {
+      const v = index.getX(i);
+      if (attributes.position.getY(v) < 3) continue;
+      const x = attributes.position.getX(v) - start.x;
+      const z = attributes.position.getZ(v) - start.z;
+      if (Math.abs(x * hall.z - z * hall.x) < 2)
+        roof = Math.max(roof, x * hall.x + z * hall.z);
+    }
+    const maps = g.walls.getObjectByName("rack-structure").material.map;
+    results.push({ roof, size: maps.image.width });
+    if (g.renderer.getContext().getError()) throw Error("WebGL: " + textures);
+  }
+  save(previous);
+  return results;
+}
+async function fieldMapAndGate() {
+  const g = window.testGame;
+  const m = await import(window.mazeURL);
+  const url = performance
+    .getEntriesByType("resource")
+    .find((e) => e.name.includes("/game/settings.ts")).name;
+  const settings = await import(url);
+  const previous = settings.prefs();
+  g.saveFloor(0);
+  g.setup();
+  g.ui.status = "play";
+  g.ui.opening = false;
+  const gate = g.access.gate;
+  const sign = gate.getObjectByName("elevator-sign");
+  const map = document.querySelector(".field-map");
+  const trail = g.fieldMap.trail.getContext("2d");
+  const pixel = (id) =>
+    [id % m.N, Math.floor(id / m.N)].map(
+      (t) => 12 + (t + 0.5) * g.fieldMap.size,
+    );
+  const alpha = (id) => trail.getImageData(...pixel(id), 1, 1).data[3];
+  const from = m.at(m.start);
+  const dist = Math.hypot(gate.position.x - from.x, gate.position.z - from.z);
+  if (
+    dist <= 26 ||
+    !map.hidden ||
+    !alpha(m.start) ||
+    alpha(m.center) ||
+    alpha(m.start - m.N)
+  )
+    throw Error(
+      "O croqui deve começar fechado e registrar só o ponto inicial.",
+    );
+  for (const textures of ["low", "medium", "high"]) {
+    settings.save({ textures });
+    g.render();
+    if (!gate.visible || sign.count !== 4 || g.guide.visible)
+      throw Error("Elevador distante ou guia automático em " + textures);
+  }
+  g.down(new KeyboardEvent("keydown", { code: "Tab" }));
+  g.render();
+  if (map.hidden || alpha(m.center))
+    throw Error("O croqui não deve revelar o elevador.");
+  g.up(new KeyboardEvent("keyup", { code: "Tab" }));
+  if (!map.hidden) throw Error("O croqui deve fechar ao soltar Tab.");
+  Object.assign(g.pos, m.at(m.start - m.N));
+  g.move(1 / 60);
+  if (!alpha(m.start - m.N) || alpha(m.center))
+    throw Error("O croqui deve registrar a célula visitada.");
+  settings.save(previous);
+}
+async function rackCorners() {
+  const g = window.testGame;
+  const m = await import(window.mazeURL);
+  const url = performance
+    .getEntriesByType("resource")
+    .find((e) => e.name.includes("/game/settings.ts")).name;
+  const settings = await import(url);
+  const previous = settings.prefs();
+  for (const q of ["low", "medium", "high"]) {
+    settings.save({ textures: q });
+    for (let level = 0; level < m.levels.length; level++) {
+      g.saveFloor(level);
+      g.setup();
+      const cell = m.cells.find(
+        (id) => !m.open(id + 1) && m.open(id + m.N) && m.open(id + m.N + 1),
+      );
+      if (cell === undefined)
+        throw Error("Quina de teste indisponível no andar " + level);
+      const center = m.at(cell);
+      const target = { x: center.x + m.cell / 2, z: center.z };
+      const mesh = g.walls.getObjectByName("rack-structure");
+      const { normal, uv, alloy } = mesh.geometry.attributes;
+      let sides = 0;
+      for (let i = 0; i < uv.count; i += 3) {
+        if (alloy.getX(i) !== 0 || Math.abs(normal.getZ(i)) >= 0.72) continue;
+        const area =
+          (uv.getX(i + 1) - uv.getX(i)) * (uv.getY(i + 2) - uv.getY(i)) -
+          (uv.getY(i + 1) - uv.getY(i)) * (uv.getX(i + 2) - uv.getX(i));
+        if (Math.abs(area) < 1e-9)
+          throw Error("UV colapsado na face lateral em " + q + "/" + level);
+        sides++;
+      }
+      if (!sides) throw Error("Sem faces laterais no rack do andar " + level);
+      for (const side of [-1, 1]) {
+        Object.assign(g.pos, {
+          x: target.x + side * 0.23,
+          z: center.z + m.cell / 2 + 0.34,
+        });
+        g.pitch = 0;
+        g.yaw = 0;
+        g.render();
+        const matrices = mesh.instanceMatrix.array;
+        let found = false;
+        for (let i = 0; i < mesh.count * 16; i += 16) {
+          if (
+            Math.abs(matrices[i + 12] - target.x) < 0.001 &&
+            Math.abs(matrices[i + 14] - target.z) < 0.001 &&
+            matrices[i + 8] < -0.01
+          )
+            found = true;
+        }
+        if (!found)
+          throw Error("Rack sumiu na quina em " + q + "/" + level + "/" + side);
+      }
+      if (g.renderer.getContext().getError())
+        throw Error("WebGL em " + q + "/" + level);
+    }
+  }
+  settings.save(previous);
+}
 async function run() {
   const browser = await chromium.launch({
     channel: process.env.NP_BROWSER || "msedge",
@@ -299,6 +484,27 @@ async function run() {
     console.log("OK patrulha, reforço, captura e retry nos sete andares");
     await keypad(page);
     console.log("OK navegação no teclado virtual e erro de PIN");
+    const profiles = await page.evaluate(renderProfiles);
+    assert.deepEqual(
+      profiles.map((p) => p.size),
+      [256, 512, 1024],
+    );
+    assert.ok(
+      profiles[0].roof > 20 &&
+        profiles[1].roof > profiles[0].roof &&
+        profiles[2].roof > profiles[1].roof,
+      JSON.stringify(profiles),
+    );
+    console.log(
+      "OK alcance do teto por qualidade",
+      profiles.map((p) => p.roof.toFixed(1)).join(" / "),
+    );
+    await page.evaluate(fieldMapAndGate);
+    console.log("OK elevador distante e croqui em exploração");
+    await page.evaluate(rackCorners);
+    console.log(
+      "OK racks dos dois lados da quina, UV e WebGL nos sete andares e três qualidades",
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

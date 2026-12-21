@@ -882,13 +882,7 @@ export function corruption(k: number) {
     for (const s of sides) {
       // Ombreiras, pods traseiros e entradas laterais.
       g.oval(body, [s * 0.58, 0.02, 0.46], [0.18, 0.26, 0.28], shell);
-      g.box(
-        body,
-        [s * 0.71, 0.03, 0.43],
-        [0.06, 0.2, 0.22],
-        trim,
-        -s * 0.2,
-      );
+      g.box(body, [s * 0.71, 0.03, 0.43], [0.06, 0.2, 0.22], trim, -s * 0.2);
       g.box(
         body,
         [s * 0.735, 0.03, 0.555],
@@ -899,19 +893,26 @@ export function corruption(k: number) {
         1,
       );
       g.oval(body, [s * 0.47, 0.02, -0.62], [0.22, 0.24, 0.36], iron);
-      g.oval(
+      g.oval(body, [s * 0.48, 0.02, -0.9], [0.12, 0.13, 0.06], tint, true, 2);
+      g.ring(body, [s * 0.48, 0.02, -0.87], 0.17, 0.032, steel);
+      g.box(
         body,
-        [s * 0.48, 0.02, -0.9],
-        [0.12, 0.13, 0.06],
+        [s * 0.33, 0.02, -0.25],
+        [0.03, 0.05, 0.36],
         tint,
+        0,
         true,
         2,
       );
-      g.ring(body, [s * 0.48, 0.02, -0.87], 0.17, 0.032, steel);
-      g.box(body, [s * 0.33, 0.02, -0.25], [0.03, 0.05, 0.36], tint, 0, true, 2);
       g.box(body, [s * 0.325, -0.02, -0.25], [0.036, 0.09, 0.42], iron);
       // Antenas atrás das orelhas.
-      g.rod(head, [s * 0.55, 0.62, -0.11], [s * 0.72, 1.02, -0.34], 0.028, iron);
+      g.rod(
+        head,
+        [s * 0.55, 0.62, -0.11],
+        [s * 0.72, 1.02, -0.34],
+        0.028,
+        iron,
+      );
       g.oval(
         head,
         [s * 0.725, 1.04, -0.35],
@@ -921,8 +922,20 @@ export function corruption(k: number) {
         3,
       );
       // Presas superiores e inferiores mais longas.
-      spike(head, [s * 0.23, -0.17, 0.4], [s * 0.25, -0.46, 0.46], 0.055, ivory);
-      spike(jaw, [s * 0.21, -0.08, 0.16], [s * 0.26, -0.38, 0.42], 0.055, ivory);
+      spike(
+        head,
+        [s * 0.23, -0.17, 0.4],
+        [s * 0.25, -0.46, 0.46],
+        0.055,
+        ivory,
+      );
+      spike(
+        jaw,
+        [s * 0.21, -0.08, 0.16],
+        [s * 0.26, -0.38, 0.42],
+        0.055,
+        ivory,
+      );
       // Juntas esféricas e placas nas quatro patas.
       for (let j = 0; j < 2; j++) {
         const li = (s > 0 ? 2 : 0) + j;
@@ -1006,7 +1019,13 @@ export function corruption(k: number) {
         1,
       );
       g.oval(elbows[ai], [0, -0.025, 0], [0.145, 0.145, 0.145], trim);
-      spike(elbows[ai], [s * 0.1, -0.34, 0.2], [s * 0.19, -0.94, 0.28], 0.06, steel);
+      spike(
+        elbows[ai],
+        [s * 0.1, -0.34, 0.2],
+        [s * 0.19, -0.94, 0.28],
+        0.06,
+        steel,
+      );
       g.rod(
         elbows[ai],
         [s * 0.145, -0.38, 0.245],
@@ -1082,14 +1101,32 @@ export function corruption(k: number) {
     // Terceiro olho / fenda vertical na máscara.
     g.oval(head, [0, 0.27, 0.06], [0.1, 0.19, 0.055], black);
     g.oval(head, [0, 0.27, 0.105], [0.04, 0.125, 0.026], tint, true, 0);
-    g.ring(head, [0, 0.27, 0.085], 0.105, 0.02, steel, false, Math.PI * 1.6, 0.3);
+    g.ring(
+      head,
+      [0, 0.27, 0.085],
+      0.105,
+      0.02,
+      steel,
+      false,
+      Math.PI * 1.6,
+      0.3,
+    );
     // Cacos de máscara assimétricos.
     spike(head, [0.23, 0.35, -0.02], [0.43, 0.64, -0.1], 0.052, ivory);
     spike(head, [-0.2, 0.38, -0.04], [-0.31, 0.57, -0.12], 0.04, ivory);
     spike(head, [0.4, 0.05, -0.1], [0.62, 0.2, -0.26], 0.04, steel);
     spike(head, [-0.42, -0.08, -0.08], [-0.58, -0.3, -0.24], 0.045, steel);
     // Cabelos de cabos pendentes que balançam.
-    const hair = sway(head, [0, 0.16, -0.18], 0.035, 0.06, 0.035, 1.6, 0.4, 0.04);
+    const hair = sway(
+      head,
+      [0, 0.16, -0.18],
+      0.035,
+      0.06,
+      0.035,
+      1.6,
+      0.4,
+      0.04,
+    );
     for (const s of sides) {
       for (let j = 0; j < 3; j++) {
         const x = s * (0.12 + j * 0.12);
@@ -1172,8 +1209,20 @@ export function corruption(k: number) {
         big ? 0 : 2,
       );
       if (big) {
-        spike(body, [s * 0.86, 0.68, -0.04], [s * 1.02, 1.08, -0.2], 0.065, shell);
-        spike(body, [s * 0.92, 0.56, 0.04], [s * 1.24, 0.72, 0.02], 0.055, steel);
+        spike(
+          body,
+          [s * 0.86, 0.68, -0.04],
+          [s * 1.02, 1.08, -0.2],
+          0.065,
+          shell,
+        );
+        spike(
+          body,
+          [s * 0.92, 0.56, 0.04],
+          [s * 1.24, 0.72, 0.02],
+          0.055,
+          steel,
+        );
       }
       const ai = s > 0 ? 1 : 0;
       // Lâminas longas nos antebraços com fio emissivo.
@@ -1216,15 +1265,7 @@ export function corruption(k: number) {
       );
     }
     g.box(body, [0, -0.74, 0.25], [0.2, 0.42, 0.05], iron, 0.03);
-    g.box(
-      body,
-      [0, -0.76, 0.285],
-      [0.034, 0.2, 0.02],
-      tint,
-      0.03,
-      true,
-      2,
-    );
+    g.box(body, [0, -0.76, 0.285], [0.034, 0.2, 0.02], tint, 0.03, true, 2);
   } else if (k === 4) {
     // Esfera armilar: dois anéis orbitais inclinados.
     const haloA = orbit(body, [0, 0, 0], 1, 0.55);
@@ -1291,28 +1332,8 @@ export function corruption(k: number) {
     );
     g.ring(body, [0, 0, 0], 0.9, 0.036, steel, false, Math.PI * 0.66, 0.35);
     g.ring(body, [0, 0, 0], 0.9, 0.036, steel, false, Math.PI * 0.66, 3.49);
-    g.ring(
-      body,
-      [0, 0, 0.018],
-      0.9,
-      0.022,
-      tint,
-      true,
-      Math.PI * 0.34,
-      1.5,
-      0,
-    );
-    g.ring(
-      body,
-      [0, 0, 0.018],
-      0.9,
-      0.022,
-      tint,
-      true,
-      Math.PI * 0.28,
-      4.7,
-      1,
-    );
+    g.ring(body, [0, 0, 0.018], 0.9, 0.022, tint, true, Math.PI * 0.34, 1.5, 0);
+    g.ring(body, [0, 0, 0.018], 0.9, 0.022, tint, true, Math.PI * 0.28, 4.7, 1);
     // Lentes satélites ao redor do aro.
     for (let i = 0; i < 6; i++) {
       const a = (i * tau) / 6 + 0.26,
@@ -1382,7 +1403,12 @@ export function corruption(k: number) {
     // Abdômen segmentado atrás do corpo.
     for (let j = 0; j < 3; j++) {
       const r = 0.4 - j * 0.08;
-      g.oval(body, [0, 0.02, -1.02 - j * 0.16], [r, r * 0.8, 0.22], j % 2 ? iron : shell);
+      g.oval(
+        body,
+        [0, 0.02, -1.02 - j * 0.16],
+        [r, r * 0.8, 0.22],
+        j % 2 ? iron : shell,
+      );
       g.ring(
         body,
         [0, 0.02, -1.13 - j * 0.16],
@@ -1399,7 +1425,12 @@ export function corruption(k: number) {
       // Soquetes das pernas e cabos.
       for (let j = 0; j < 3; j++) {
         const z = 0.41 - j * 0.37;
-        g.oval(body, [s * 0.52, -0.16 + j * 0.03, z], [0.17, 0.17, 0.15], steel);
+        g.oval(
+          body,
+          [s * 0.52, -0.16 + j * 0.03, z],
+          [0.17, 0.17, 0.15],
+          steel,
+        );
         g.ring(
           body,
           [s * 0.53, -0.16 + j * 0.03, z + 0.02],
@@ -1426,7 +1457,13 @@ export function corruption(k: number) {
         );
       }
       // Chifres laterais e mandíbulas na cabeça.
-      spike(head, [s * 0.3, 0.13, -0.06], [s * 0.56, 0.52, -0.28], 0.065, shell);
+      spike(
+        head,
+        [s * 0.3, 0.13, -0.06],
+        [s * 0.56, 0.52, -0.28],
+        0.065,
+        shell,
+      );
       g.rod(
         head,
         [s * 0.34, 0.19, -0.1],
@@ -1541,7 +1578,13 @@ export function corruption(k: number) {
     for (const s of sides) {
       // Placas peitorais e ombreiras em camadas.
       g.box(body, [s * 0.4, -0.16, 0.36], [0.2, 0.44, 0.14], shell, s * 0.18);
-      g.box(body, [s * 0.42, -0.12, 0.445], [0.035, 0.3, 0.025], gold, s * 0.18);
+      g.box(
+        body,
+        [s * 0.42, -0.12, 0.445],
+        [0.035, 0.3, 0.025],
+        gold,
+        s * 0.18,
+      );
       g.rod(body, [s * 0.16, 0.05, 0.48], [s * 0.22, -0.55, 0.36], 0.032, gold);
       g.oval(body, [s * 0.94, 0.78, 0.02], [0.34, 0.2, 0.42], shell);
       g.box(body, [s * 0.94, 0.93, 0.03], [0.44, 0.07, 0.32], gold, s * 0.14);
@@ -1610,28 +1653,8 @@ export function corruption(k: number) {
     // Auréola atrás da coroa com gemas orbitando.
     const halo = orbit(body, [0, 1.02, -0.36], 2, 0.34);
     g.ring(halo, [0, 0, 0], 1.04, 0.05, gold);
-    g.ring(
-      halo,
-      [0, 0, 0.03],
-      0.91,
-      0.026,
-      tint,
-      true,
-      Math.PI * 0.72,
-      0.4,
-      0,
-    );
-    g.ring(
-      halo,
-      [0, 0, 0.03],
-      0.91,
-      0.026,
-      tint,
-      true,
-      Math.PI * 0.55,
-      2.4,
-      0,
-    );
+    g.ring(halo, [0, 0, 0.03], 0.91, 0.026, tint, true, Math.PI * 0.72, 0.4, 0);
+    g.ring(halo, [0, 0, 0.03], 0.91, 0.026, tint, true, Math.PI * 0.55, 2.4, 0);
     for (let i = 0; i < 6; i++) {
       const a = (i * tau) / 6 + 0.3;
       g.oval(
@@ -1669,6 +1692,12 @@ export function corruption(k: number) {
     );
   }
   const beam = new T.Vector3(0, 0, -1);
+  const emitter = new T.Vector3(
+    [0, 0, 0, 0.154, 0, 0.108, 0][k],
+    [0.105, 0.008, 0.194, 0, 0, 0.126, 0.19][k],
+    [0.307, 0.515, 0.133, 0.109, 0.108, 0.163, 0.257][k],
+  );
+  const emitterPart = k === 4 ? wheel : head;
   const update = g.finish(body, tint, beam);
   const cycle = dog ? 2.18 : spider ? 2.06 : heavy ? 1.87 : 1.72;
   const state = {
@@ -1727,13 +1756,15 @@ export function corruption(k: number) {
       : attacking
         ? (0.51 + 0.36 * wind + 0.11 * Math.sin(a * 18)) * (1 - snap)
         : 0.15 + urgency * 0.33 + 0.081 * Math.sin(t * 6) + 0.18 * pulse;
-    const step = Math.cos(2 * phase) * drive;
-    const sway = drive * stride * (heavy ? 0.067 : 0.092);
+    const step = Math.cos(2 * phase);
+    const gait = state.calm ? 0.48 : 1;
+    const weight = (heavy ? 0.057 : dog ? 0.043 : 0.036) * gait;
+    const sway = drive * stride * (heavy ? 0.067 : 0.092) * gait;
     const breath = Math.sin(t * 3.8 + k) * 0.024;
     body.position.y =
       (dog ? -0.37 : 0) +
       breath +
-      drive * (-0.067 + 0.051 * step) +
+      drive * (-0.067 - weight * step) +
       (spider ? 0.074 * drive * Math.sin(phase) : 0) -
       (dog ? -0.082 : 0.052) * lunge +
       patrol * (1 - drive) * 0.015 * Math.sin(t * 1.9 + k * 0.8) -
@@ -1744,7 +1775,7 @@ export function corruption(k: number) {
       patrol * (1 - drive) * 0.024 * Math.sin(t * 0.86 + k * 1.7);
     body.position.z = (dog && state.corridor ? -0.47 : 0) + 0.088 * lunge;
     body.rotation.set(
-      (dog ? 0.108 * step : 0.112 * drive) +
+      (dog ? 0.105 * step * drive * gait : (0.105 + 0.026 * step) * drive) +
         0.071 * lunge +
         0.064 * hunt +
         (spider ? -0.03 : 0.024) * alert * Math.sin(t * 2.05 + k),
@@ -1753,7 +1784,7 @@ export function corruption(k: number) {
     );
     head.rotation.x =
       -body.rotation.x * 0.65 +
-      0.051 * step +
+      0.029 * step * drive * gait +
       (dog ? 0.23 : 0.16) * lunge -
       0.068 * wind * scale +
       0.05 * alert * Math.sin(t * 2.1 + k * 0.9) -
@@ -1770,7 +1801,9 @@ export function corruption(k: number) {
         ? -0.137 +
           (state.calm
             ? 0
-            : 0.122 * Math.sin(Math.floor(t * 11) * 33) * (1 - 0.65 * alert))
+            : 0.097 *
+              (Math.sin(t * 8.7) + 0.25 * Math.sin(t * 17)) *
+              (1 - 0.65 * alert))
         : k === 2
           ? 0.117 * Math.sin(t * 2)
           : 0) +
@@ -1816,22 +1849,20 @@ export function corruption(k: number) {
     legs.forEach((p, i) => {
       if (spider) {
         const side = i < 3 ? -1 : 1;
-        const sweep = Math.sin(
-          phase + i * Math.PI + (side > 0 && k === 4 ? Math.PI : 0),
-        );
+        const legPhase = phase + i * Math.PI + (k === 5 ? (i % 3) * 0.28 : 0);
+        const sweep = Math.sin(legPhase);
+        const lift = Math.max(0, -sweep) ** 2;
         const scythe = k === 5 && i % 3 === 2;
         p.rotation.z =
           side *
           (0.07 * Math.sin(t * 3 + i) +
-            0.25 * drive * sweep +
+            0.18 * drive * lift * gait +
             (0.05 * alert + 0.09 * hunt) * Math.sin(t * 3.7 + i * 1.4) +
             (scythe
               ? 0.29 * pulse + 0.45 * wind + 0.12 * hunt - 0.39 * snap
               : 0.16 * wind + 0.14 * hunt + 0.03 * alert));
         p.rotation.x =
-          0.38 *
-            drive *
-            Math.cos(phase + i * Math.PI + (side > 0 && k === 4 ? Math.PI : 0)) +
+          0.38 * drive * Math.cos(legPhase) +
           (scythe ? 1.23 : -0.62) * snap +
           (scythe ? 0.16 : 0.05) * hunt * Math.sin(t * 2.6 + i);
         p.rotation.y = -side * (0.19 * sweep * drive + 0.45 * snap);
@@ -1841,11 +1872,14 @@ export function corruption(k: number) {
       const rear = dog && i % 2 === 1;
       const u =
         (state.travel / cycle + (dog ? [0, 0.51, 0.5, 0.01][i] : i * 0.5)) % 1;
-      const lift = Math.max(0, -Math.sin(tau * u));
-      const z =
-        (u < 0.5 ? 0.25 - u : -0.25 * Math.cos((u - 0.5) * tau)) *
-        cycle *
-        drive;
+      const swing = Math.max(0, 2 * u - 1);
+      const lift = Math.sin(Math.PI * swing) ** 2;
+      // A velocidade do pé casa nos dois contatos com o piso.
+      const forward =
+        u < 0.5
+          ? 0.25 - u
+          : -0.25 - 0.5 * swing + swing * swing * (3 - 2 * swing);
+      const z = forward * cycle * drive;
       const shin = shins[i],
         foot = paws[i],
         hip = shin.position,
@@ -1886,7 +1920,7 @@ export function corruption(k: number) {
         (1 - 0.3 * hunt) -
       turn * 0.42;
     tail.rotation.x =
-      0.139 * Math.cos(t * (8 + 2.4 * hunt)) + step * 0.22 + 0.1 * hunt;
+      0.139 * Math.cos(t * (8 + 2.4 * hunt)) + step * drive * 0.18 + 0.1 * hunt;
     fangs.forEach(
       (p, i) =>
         (p.rotation.z =
@@ -1922,8 +1956,7 @@ export function corruption(k: number) {
       if (state.stunned && !state.calm)
         body.position.x += 0.04 * Math.sin(t * 65);
     }
-    const rate =
-      k === 2 && state.sprint ? 22 : 7.4 + 4.4 * hunt + 1.6 * alert;
+    const rate = k === 2 && state.sprint ? 22 : 7.4 + 4.4 * hunt + 1.6 * alert;
     update((i) => {
       if (state.calm) return 1;
       if (k === 6 && act === 2) {
@@ -1948,6 +1981,8 @@ export function corruption(k: number) {
     beam,
     animate,
     state,
+    opticalOrigin: (target: T.Vector3) =>
+      emitterPart.localToWorld(target.copy(emitter)),
     eyeY: eyeY - (dog ? 0.37 : 0),
     eyeZ: eyeZ + (dog ? 0.46 : 0),
   };
