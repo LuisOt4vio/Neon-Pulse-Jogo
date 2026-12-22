@@ -1,7 +1,26 @@
+import {
+  audioFiles,
+  level,
+  prepareClips,
+  type Asset,
+  type Clip,
+} from "./audioAssets";
 import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
 import { shots } from "./prologue";
+
+type Ambience = "room" | "hunt" | "escape";
+type PlayingClip = { source: AudioBufferSourceNode; gain: GainNode };
+export type RoomSound = {
+  cell: number;
+  zone: number;
+  variant: number;
+  distance: number;
+  pan: number;
+  blocked: boolean;
+};
+type RoomProbe = (activeCell?: number) => RoomSound | undefined;
 
 const transitions = new Map([
   ["PULSE|DESVIO COMPORTAMENTAL. INICIANDO RESET.", "reset"],
@@ -21,16 +40,25 @@ const files = [
 }));
 export class AudioEngine {
   private c = new AudioContext();
-  private readonly shrieks: AudioBuffer[];
+  private readonly shrieks = new Map<number, AudioBuffer>();
   private radio = radioBank(this.c);
   private nextBlip = 0;
   private clips = new Map<string, AudioBuffer>();
+  private voiceGain = new Map<string, number>();
+  private assets = new Map<Asset, Clip[]>();
+  private loops = new Map<Asset, { gain: GainNode; amount: number }>();
+  private stepIndex = 0;
+  private heartIndex = 0;
+  private nextBreath = 0;
+  private pauseTimer = 0;
+  private disposed = false;
   private speaking?: AudioBufferSourceNode;
   private cue = 0;
   voice(name?: string) {
     this.speaking?.stop();
     this.speaking = undefined;
     const cue = ++this.cue;
+    this.atmosphere.gain.setTargetAtTime(1, this.c.currentTime, 0.17);
     if (!name) return 0;
     const start = this.c.currentTime;
     const play = () => {
@@ -38,12 +66,21 @@ export class AudioEngine {
       if (!clip || cue !== this.cue) return 0;
       const src = this.c.createBufferSource();
       src.buffer = clip;
-      src.connect(this.master);
-      src.start(0, this.c.currentTime - start);
+      const offset = this.c.currentTime - start;
+      if (offset >= clip.duration || this.c.state === "closed") return 0;
+      const gain = this.c.createGain();
+      gain.gain.value = this.voiceGain.get(name) ?? 1;
+      src.connect(gain).connect(this.sceneMix);
+      src.start(0, offset);
       this.speaking = src;
+      this.atmosphere.gain.setTargetAtTime(0.32, this.c.currentTime, 0.055);
       src.onended = () => {
         src.disconnect();
-        if (this.speaking === src) this.speaking = undefined;
+        gain.disconnect();
+        if (this.speaking === src) {
+          this.speaking = undefined;
+          this.atmosphere.gain.setTargetAtTime(1, this.c.currentTime, 0.23);
+        }
       };
       return clip.duration;
     };
@@ -61,40 +98,58 @@ export class AudioEngine {
     const src = this.c.createBufferSource();
     src.buffer = this.radio.get(id)!;
     src.playbackRate.value = pitch;
-    src.connect(this.master);
+    src.connect(this.sceneMix);
     src.start();
   }
   private master = this.c.createGain();
+  private sceneMix = this.c.createGain();
+  private atmosphere = this.c.createGain();
+  private roomPan = this.c.createStereoPanner();
+  private roomFilter = this.c.createBiquadFilter();
+  private roomGain = this.c.createGain();
+  private foot = this.c.createBiquadFilter();
+  private stepFilter = {
+    walk: this.c.createBiquadFilter(),
+    run: this.c.createBiquadFilter(),
+    sneak: this.c.createBiquadFilter(),
+  };
+  private transport = this.c.createGain();
   private noise = this.c.createBuffer(1, this.c.sampleRate, this.c.sampleRate);
   private near = this.c.createGain();
   private muffled = this.c.createBiquadFilter();
   private space = this.c.createGain();
   private pan = this.c.createStereoPanner();
   private hum = this.c.createOscillator();
-  private beat = 0;
   private dread = this.c.createGain();
   private cutoff = this.c.createBiquadFilter();
-  private strike = 0;
-  private reversal = 0;
-  private close = false;
-  private nextKnock = 0;
+  private chaseUntil = 0;
+  private ambience: Ambience = "room";
+  private atmosphereClip?: PlayingClip;
+  private roomCell?: number;
+  private heardRooms = new Set<number>();
+  private roomReady = 0;
+  private threatReady = 0;
+  private threatPending = false;
+  private huntCooldown = 0;
+  private fallbackUntil = 0;
+  private effort = 0;
   private nextPulse = 0;
-  private nextMachine = 0;
   private wind = this.c.createGain();
   private nextSpatial = 0;
-  private next = 0;
   private last = -2;
   private combo = 0;
   constructor() {
     for (const { name, bytes } of files) {
       void bytes
         .then(async (data) => {
-          if (data)
-            this.clips.set(name, await this.c.decodeAudioData(data.slice(0)));
+          if (!data || this.c.state === "closed") return;
+          const decoded = await this.c.decodeAudioData(data.slice(0));
+          this.clips.set(name, decoded);
+          this.voiceGain.set(name, level(decoded, 0.135));
         })
         .catch(() => {}); // Sem arquivo ou codec disponível, manter o rádio.
     }
-    this.shrieks = Array.from({ length: 7 }, (_, kind) => scream(this.c, kind));
+
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     const limit = this.c.createDynamicsCompressor();
@@ -102,11 +157,9 @@ export class AudioEngine {
     this.dread.gain.value = 0;
     this.cutoff.type = "lowpass";
     this.cutoff.frequency.value = 240;
-    this.cutoff.connect(this.dread).connect(this.master);
+    this.cutoff.connect(this.dread).connect(this.atmosphere);
     // Cluster desafinado em torno de ré. O filtro abre ao encurtar a distância.
-    for (const hz of [
-      36.71, 73.42, 74.2, 110.2, 155.57, 294.1, 311.44, 594.6,
-    ]) {
+    for (const hz of [36.71, 73.42, 110.2]) {
       const o = this.c.createOscillator(),
         amp = this.c.createGain(),
         pan = this.c.createStereoPanner();
@@ -118,7 +171,38 @@ export class AudioEngine {
       o.connect(amp).connect(pan).connect(this.cutoff);
       o.start();
     }
-    this.master.connect(limit).connect(this.c.destination);
+    limit.threshold.value = -16;
+    limit.knee.value = 17;
+    limit.ratio.value = 3.5;
+    limit.attack.value = 0.006;
+    limit.release.value = 0.17;
+    this.atmosphere.connect(this.sceneMix);
+    this.roomFilter.type = "lowpass";
+    this.roomFilter.Q.value = 0.5;
+    this.roomGain.gain.value = 0;
+    this.roomPan
+      .connect(this.roomFilter)
+      .connect(this.roomGain)
+      .connect(this.atmosphere);
+    this.foot.type = "highpass";
+    this.foot.frequency.value = 65;
+    this.foot.Q.value = 0.55;
+    this.foot.connect(this.sceneMix);
+    for (const mode of ["walk", "run", "sneak"] as const) {
+      const filter = this.stepFilter[mode];
+      filter.type = "lowpass";
+      filter.frequency.value =
+        mode === "walk" ? 1700 : mode === "run" ? 2350 : 480;
+      filter.Q.value = 0.55;
+      filter.connect(this.foot);
+    }
+    this.sceneMix.connect(this.master);
+    this.transport.gain.value = 0;
+    this.master
+      .connect(limit)
+      .connect(this.transport)
+      .connect(this.c.destination);
+    void this.loadEffects().catch(() => {});
     this.hum.type = "triangle";
     this.hum.frequency.value = 48;
     this.near.gain.value = 0;
@@ -129,12 +213,12 @@ export class AudioEngine {
       .connect(this.pan)
       .connect(this.muffled)
       .connect(this.space)
-      .connect(this.master);
+      .connect(this.sceneMix);
     const echo = this.c.createDelay(0.4),
       tail = this.c.createGain();
     echo.delayTime.value = 0.133;
     tail.gain.value = 0.19;
-    this.space.connect(echo).connect(tail).connect(this.master);
+    this.space.connect(echo).connect(tail).connect(this.sceneMix);
     this.hum.start();
     const air = this.c.createBufferSource(),
       filter = this.c.createBiquadFilter();
@@ -143,22 +227,137 @@ export class AudioEngine {
     filter.type = "lowpass";
     filter.frequency.value = 412;
     this.wind.gain.value = 0;
-    air.connect(filter).connect(this.wind).connect(this.master);
+    air.connect(filter).connect(this.wind).connect(this.atmosphere);
     air.start();
-    for (const hz of [54.7, 55.25, 109.6]) {
-      const osc = this.c.createOscillator(),
-        gain = this.c.createGain();
-      osc.frequency.value = hz;
-      gain.gain.value = hz > 100 ? 0.027 : 0.052;
-      osc.connect(gain).connect(this.wind);
-      osc.start();
+  }
+  private async loadEffects() {
+    const queue: Asset[] = [
+      "steps",
+      "scare",
+      "room",
+      "heart",
+      "hunt",
+      "metal",
+      "escape",
+      "breath",
+    ];
+    // Duas decodificações assíncronas por vez. Só os recortes úteis ficam na memória.
+    const decoder = new OfflineAudioContext(2, 1, 24000);
+    const worker = async () => {
+      for (
+        let asset = queue.shift();
+        asset && this.c.state !== "closed";
+        asset = queue.shift()
+      ) {
+        try {
+          const response = await fetch(
+            "/audio/" + encodeURIComponent(audioFiles[asset]),
+          );
+          if (!response.ok) continue;
+          const decoded = await decoder.decodeAudioData(
+            await response.arrayBuffer(),
+          );
+          if (this.disposed) return;
+          const clips = prepareClips(this.c, decoded, asset);
+          if (clips.length) this.assets.set(asset, clips);
+        } catch {
+          // O evento continua com síntese quando o arquivo ou o codec falhar.
+        }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  }
+
+  private mixLoop(asset: Asset, amount: number, fade: number) {
+    const clip = this.assets.get(asset)?.[0];
+    if (!clip) return;
+    let loop = this.loops.get(asset);
+    if (!loop && amount > 0.005) {
+      const gain = this.c.createGain();
+      gain.gain.value = 0;
+      const source = this.c.createBufferSource();
+      source.buffer = clip.buffer;
+      source.loop = true;
+      source
+        .connect(gain)
+        .connect(asset === "breath" ? this.sceneMix : this.atmosphere);
+      source.start();
+      loop = { gain, amount: 0 };
+      this.loops.set(asset, loop);
+    }
+    if (
+      loop &&
+      (amount === 0
+        ? loop.amount !== 0
+        : Math.abs(loop.amount - amount) > 0.012)
+    ) {
+      loop.amount = amount;
+      loop.gain.gain.setTargetAtTime(
+        amount * clip.gain,
+        this.c.currentTime,
+        fade,
+      );
     }
   }
+
+  private playClip(
+    clip: Clip,
+    amount: number,
+    rate = 1,
+    delay = 0,
+    output: AudioNode = this.sceneMix,
+    detune = 0,
+    max = Infinity,
+    fade: readonly [number, number] = [0.005, 0.06],
+  ): PlayingClip | undefined {
+    const c = this.c,
+      start = c.currentTime + delay;
+    const source = c.createBufferSource(),
+      gain = c.createGain();
+    source.buffer = clip.buffer;
+    source.playbackRate.value = rate;
+    source.detune.value = detune;
+    const duration = Math.min(
+      max,
+      clip.buffer.duration / (rate * 2 ** (detune / 1200)),
+    );
+    if (duration < 0.015) return;
+    gain.gain.setValueAtTime(0, start);
+    const attack = Math.min(fade[0], duration * 0.3);
+    const release = Math.min(fade[1], duration * 0.46);
+    const peak = clip.gain * amount;
+    gain.gain.linearRampToValueAtTime(peak * 0.18, start + attack * 0.38);
+    gain.gain.linearRampToValueAtTime(peak, start + attack);
+    gain.gain.setValueAtTime(peak, start + duration - release);
+    gain.gain.linearRampToValueAtTime(
+      peak * 0.16,
+      start + duration - release * 0.45,
+    );
+    gain.gain.linearRampToValueAtTime(0, start + duration);
+    source.connect(gain).connect(output);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(start);
+    source.stop(start + duration);
+    return { source, gain };
+  }
+
   resume() {
-    void this.c.resume();
+    window.clearTimeout(this.pauseTimer);
+    if (this.c.state === "closed") return;
+    void this.c.resume().catch(() => {});
+    this.transport.gain.setTargetAtTime(1, this.c.currentTime, 0.025);
   }
   pause() {
-    void this.c.suspend();
+    window.clearTimeout(this.pauseTimer);
+    if (this.c.state !== "running") return;
+    this.transport.gain.setTargetAtTime(0, this.c.currentTime, 0.012);
+    this.pauseTimer = window.setTimeout(
+      () => void this.c.suspend().catch(() => {}),
+      85,
+    );
   }
   mute(off: boolean, volume = 100) {
     this.master.gain.setTargetAtTime(
@@ -168,8 +367,10 @@ export class AudioEngine {
     );
   }
   dispose() {
+    this.disposed = true;
+    window.clearTimeout(this.pauseTimer);
     this.voice();
-    void this.c.close();
+    void this.c.close().catch(() => {});
   }
   private tone(
     f: number,
@@ -178,7 +379,7 @@ export class AudioEngine {
     v: number,
     type: OscillatorType = "sine",
     delay = 0,
-    output: AudioNode = this.master,
+    output: AudioNode = this.sceneMix,
   ) {
     const c = this.c,
       t = c.currentTime + delay,
@@ -194,7 +395,13 @@ export class AudioEngine {
     o.start(t);
     o.stop(t + d + 0.01);
   }
-  private hiss(hz: number, d: number, v: number, delay = 0) {
+  private hiss(
+    hz: number,
+    d: number,
+    v: number,
+    delay = 0,
+    output: AudioNode = this.sceneMix,
+  ) {
     const c = this.c,
       t = c.currentTime + delay,
       o = c.createBufferSource(),
@@ -206,11 +413,18 @@ export class AudioEngine {
     filter.Q.value = 1;
     g.gain.setValueAtTime(v, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(filter).connect(g).connect(this.master);
+    o.connect(filter).connect(g).connect(output);
     o.start(t, Math.random() * 0.1, d);
   }
   // Corpo de ruído com filtro descendo: peso do golpe, sempre pelo master (mute/volume).
-  private burst(hz: number, endHz: number, d: number, v: number, delay = 0) {
+  private burst(
+    hz: number,
+    endHz: number,
+    d: number,
+    v: number,
+    delay = 0,
+    output: AudioNode = this.sceneMix,
+  ) {
     const c = this.c,
       t = c.currentTime + delay,
       o = c.createBufferSource(),
@@ -225,7 +439,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(v, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(filter).connect(g).connect(this.master);
+    o.connect(filter).connect(g).connect(output);
     o.start(t, Math.random() * 0.2);
     o.stop(t + d + 0.02);
   }
@@ -237,6 +451,7 @@ export class AudioEngine {
       0.055,
     );
     if (shot < 0) return;
+    this.quietLoops();
     this.stopScore();
     this.near.gain.setTargetAtTime(0, now, 0.02);
     this.dread.gain.setTargetAtTime(shot === 2 ? 0.04 : 0.14, now, 0.08);
@@ -258,10 +473,58 @@ export class AudioEngine {
       this.tone(82, 39, 0.29, 0.25, "sine", 0.21);
     }
   }
-  step() {
-    this.hiss(1200, 0.14, 0.23);
-    this.tone(151, 48, 0.17, 0.26);
-    this.tone(723, 710, 0.15, 0.037, "triangle");
+  step(mode: "walk" | "run" | "sneak" = "walk") {
+    const clips = this.assets.get("steps");
+    const rate = 0.96 + Math.random() * 0.1;
+    const strength = mode === "run" ? 1.0 : mode === "sneak" ? 0.3 : 0.74;
+    if (clips?.length) {
+      const split = Math.max(1, clips.length - 5);
+      const clip =
+        clips[
+          mode === "run"
+            ? split + (this.stepIndex++ % Math.max(1, clips.length - split))
+            : this.stepIndex++ % split
+        ] ?? clips[0];
+      this.playClip(
+        clip,
+        strength,
+        rate * (mode === "run" ? 0.98 : 1),
+        0,
+        this.stepFilter[mode],
+      );
+      return;
+    }
+    this.hiss(
+      mode === "sneak" ? 370 : 630,
+      0.075,
+      0.18 * strength,
+      0,
+      this.stepFilter[mode],
+    );
+    this.tone(
+      115 * rate,
+      44,
+      0.09,
+      0.17 * strength,
+      "sine",
+      0,
+      this.stepFilter[mode],
+    );
+  }
+
+  breathing(running: boolean, fatigue: number, dt: number) {
+    const target = running ? 0.27 + fatigue * 0.73 : 0;
+    this.effort +=
+      (target - this.effort) * (1 - Math.exp(-dt / (running ? 0.66 : 3.1)));
+    const t = this.c.currentTime;
+    if (t < this.nextBreath) return;
+    if (this.assets.has("breath")) {
+      this.nextBreath = t + 0.085;
+      this.mixLoop("breath", Math.max(0, this.effort - 0.24) * 0.42, 0.25);
+    } else if (running && this.effort > 0.55) {
+      this.nextBreath = t + 1.32;
+      this.hiss(660, 0.3, 0.023 + this.effort * 0.036);
+    }
   }
   interference() {
     this.hiss(1400, 0.44, 0.11);
@@ -276,15 +539,17 @@ export class AudioEngine {
   }
   lift() {
     this.stopScore();
-    this.next = 0;
     this.near.gain.setTargetAtTime(0, this.c.currentTime, 0.025);
+    this.quietLoops();
     this.hiss(180, 0.8, 0.36);
     this.tone(92, 27, 1.48, 0.46, "triangle");
     this.tone(628, 621, 0.93, 0.083, "sine", 0.28);
   }
   door() {
-    this.tone(87, 35, 0.84, 0.44, "triangle");
-    this.hiss(350, 0.77, 0.38);
+    const clip = this.assets.get("metal")?.[0];
+    if (clip) this.playClip(clip, 0.87, 0.91);
+    this.tone(87, 35, 0.84, clip ? 0.19 : 0.44, "triangle");
+    if (!clip) this.hiss(350, 0.77, 0.38);
     this.tone(308, 109, 0.47, 0.13, "sawtooth", 0.12);
     this.tone(112, 48, 0.24, 0.41, "sine", 0.57);
   }
@@ -306,71 +571,255 @@ export class AudioEngine {
     this.tone(1450, 1430, 0.115, 0.054, "sine", 0.085);
   }
   transition() {
-    this.beat = 0;
-    this.next = 0;
     this.tone(89, 26, 0.82, 0.65, "triangle");
     this.tone(254, 701, 0.6, 0.12, "sawtooth");
     this.hiss(1400, 0.55, 0.32);
   }
-  private stopScore() {
-    this.close = false;
-    this.dread.gain.setTargetAtTime(0, this.c.currentTime, 0.035);
-    this.next = 0;
-    this.beat = 0;
+  private quietLoops() {
+    this.mixLoop("breath", 0, 0.13);
   }
-  private swell(freq: number, end: number, volume: number, duration: number) {
-    const c = this.c,
-      t = c.currentTime,
-      o = c.createOscillator(),
-      g = c.createGain();
-    o.type = "sawtooth";
-    o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(end, t + duration);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(volume, t + duration * 0.86);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    o.connect(g).connect(this.cutoff);
-    o.start();
-    o.stop(t + duration);
-  }
-  capture(floor: number) {
-    this.stopScore();
+
+  private stopAtmosphere() {
+    const cue = this.atmosphereClip;
+    this.atmosphereClip = undefined;
+    this.roomCell = undefined;
+    this.fallbackUntil = 0;
+    if (!cue) return;
     const t = this.c.currentTime;
-    for (const bus of [this.wind, this.near, this.dread, this.space])
-      bus.gain.setTargetAtTime(0, t, 0.008);
-    const source = this.c.createBufferSource();
-    source.buffer = this.shrieks[floor];
-    source.connect(this.master);
-    source.start(t + CAPTURE.start);
-    this.tone(136, 26, 0.64, 0.48, "sine", CAPTURE.start + 0.008);
-    this.tone(390, 38, 0.13, 0.23, "triangle", 0.746);
-    // Impacto sincronizado com o soco de FOV/tremor e com o flash na cor do andar.
-    const pulse = capturePulse(floor),
-      hit = captureImpact(floor),
-      weight = pulse.weight,
-      pitch = pulse.pitch,
-      body = 0.58 + 0.14 * weight;
-    this.tone(96 * pitch, 23, body, 0.88 * weight, "sine", hit);
-    this.tone(184 * pitch, 34, 0.4, 0.52 * weight, "triangle", hit);
-    this.tone(370 * pitch, 58, 0.19, 0.26 * weight, "sawtooth", hit);
-    this.burst(2800 * pitch, 190, 0.44, 0.78 * weight, hit);
-    this.hiss(4100 * pitch, 0.3, 0.44 * weight, hit);
-    this.hiss(860 * pitch, 0.52, 0.34 * weight, hit + 0.012);
-    // Golpes secundários (segunda mordida, saltos do Mímico, coroa do Arconte).
-    for (const [at, gain] of pulse.echo ?? []) {
-      this.tone(72 * pitch, 26, 0.34, 0.42 * weight * gain, "sine", hit + at);
-      this.tone(
-        210 * pitch,
-        48,
-        0.2,
-        0.22 * weight * gain,
-        "sawtooth",
-        hit + at,
+    // Substituir o trecho não precisa cortar a forma de onda.
+    if (typeof cue.gain.gain.cancelAndHoldAtTime === "function")
+      cue.gain.gain.cancelAndHoldAtTime(t);
+    else {
+      const value = cue.gain.gain.value;
+      cue.gain.gain.cancelScheduledValues(t);
+      cue.gain.gain.setValueAtTime(value, t);
+    }
+    cue.gain.gain.linearRampToValueAtTime(0, t + 0.95);
+    cue.source.stop(t + 0.98);
+  }
+
+  private cueEnded(cue: PlayingClip | undefined) {
+    this.atmosphereClip = cue;
+    cue?.source.addEventListener(
+      "ended",
+      () => {
+        if (this.atmosphereClip !== cue) return;
+        this.atmosphereClip = undefined;
+        this.roomCell = undefined;
+      },
+      { once: true },
+    );
+  }
+
+  private roomAcoustics(t: number, probe?: RoomProbe) {
+    if (!probe) return;
+    if (this.roomCell === undefined && (this.speaking || t < this.roomReady))
+      return;
+    const source = probe(this.roomCell);
+    if (!source) return;
+
+    const falloff = 0.93 / (1 + (source.distance / 4.2) ** 2);
+    this.roomGain.gain.setTargetAtTime(
+      falloff * (source.blocked ? 0.24 : 1),
+      t,
+      0.21,
+    );
+    this.roomPan.pan.setTargetAtTime(source.pan * 0.86, t, 0.15);
+    this.roomFilter.frequency.setTargetAtTime(
+      source.blocked ? 390 : Math.max(850, 4600 - source.distance * 315),
+      t,
+      0.22,
+    );
+    if (
+      this.atmosphereClip ||
+      this.heardRooms.has(source.zone) ||
+      source.blocked ||
+      source.distance > 5.2
+    )
+      return;
+
+    const clips = this.assets.get("room");
+    const clip = clips?.[source.variant] ?? clips?.[0];
+    this.heardRooms.add(source.zone);
+    this.roomReady = t + (clip?.buffer.duration ?? 3.5) + 4;
+    if (clip) {
+      this.roomCell = source.cell;
+      this.cueEnded(
+        this.playClip(clip, 0.86, 1, 0, this.roomPan, 0, Infinity, [1.6, 2.7]),
       );
+    } else {
+      // Um ronco local e breve continua disponível quando a gravação falta.
+      this.tone(48, 42, 1.9, 0.075, "sine", 0, this.roomPan);
+    }
+  }
+
+  private scheduleAtmosphere(
+    mode: Ambience,
+    t: number,
+    near: number,
+    probe?: RoomProbe,
+  ) {
+    if (mode !== this.ambience) {
+      this.stopAtmosphere();
+      this.ambience = mode;
+      this.threatPending = mode !== "room";
+      this.threatReady = t + 0.65;
+      if (mode === "room") this.roomReady = Math.max(this.roomReady, t + 2);
+    }
+    if (mode === "room") {
+      this.roomAcoustics(t, probe);
+      return;
+    }
+    if (!this.threatPending || t < this.threatReady || this.speaking) return;
+    this.threatPending = false;
+    if (mode === "hunt" && t < this.huntCooldown) return;
+    if (mode === "hunt") this.huntCooldown = t + 11;
+    const clip = this.assets.get(mode)?.[0];
+    if (clip)
+      this.cueEnded(
+        this.playClip(
+          clip,
+          mode === "hunt" ? 0.61 + near * 0.22 : 0.83,
+          1,
+          0,
+          this.atmosphere,
+          0,
+          Infinity,
+          [0.78, 1.75],
+        ),
+      );
+    else this.fallbackUntil = t + 3.3;
+  }
+
+  resetRoomAudio() {
+    this.stopScore();
+    this.heardRooms.clear();
+    this.roomReady = 0;
+    this.huntCooldown = 0;
+  }
+
+  private stopScore() {
+    this.stopAtmosphere();
+    this.ambience = "room";
+    this.threatPending = false;
+    this.chaseUntil = 0;
+    this.nextPulse = 0;
+    this.effort = 0;
+  }
+  capture(floor: number, lead = 0) {
+    this.stopScore();
+    this.quietLoops();
+    const c = this.c,
+      t = c.currentTime;
+    const scene = this.sceneMix.gain;
+    scene.cancelScheduledValues(t);
+    scene.setValueAtTime(scene.value, t);
+    scene.linearRampToValueAtTime(0, t + 0.035);
+    scene.setValueAtTime(0, t + lead + CAPTURE.end);
+    scene.linearRampToValueAtTime(1, t + lead + CAPTURE.end + 0.07);
+
+    const pulse = capturePulse(floor);
+    const hit = lead + captureImpact(floor);
+    const onset = lead + CAPTURE.start;
+    const tail = CAPTURE.end - CAPTURE.start;
+    const palette = [
+      [0, 0.94, -155],
+      [1, 1.2, 190],
+      [2, 0.83, -340],
+      [1, 1.03, 105],
+      [2, 1.11, 245],
+      [0, 1.23, 135],
+      [2, 0.78, -410],
+    ];
+    const [variant, rate, cents] = palette[floor];
+    const clip = this.assets.get("scare")?.[variant];
+    if (clip) {
+      const grit = c.createWaveShaper(),
+        send = c.createGain();
+      const amount = floor === 3 || floor === 4 ? 2.55 : 1.65;
+      grit.curve = Float32Array.from(
+        { length: 257 },
+        (_, i) => Math.tanh((i / 128 - 1) * amount) / Math.tanh(amount),
+      );
+      send.gain.value = 0.82;
+      grit.connect(send).connect(this.master);
+      const echo = c.createDelay(0.2),
+        wet = c.createGain(),
+        low = c.createBiquadFilter();
+      echo.delayTime.value = floor === 2 || floor === 6 ? 0.112 : 0.075;
+      low.type = "lowpass";
+      low.frequency.value = 1700;
+      wet.gain.value = floor === 3 ? 0.15 : 0.09;
+      grit.connect(echo).connect(low).connect(wet).connect(this.master);
+      this.playClip(
+        clip,
+        0.82,
+        rate,
+        onset,
+        grit,
+        cents,
+        tail - 0.095,
+        [0.008, 0.27],
+      );
+      window.setTimeout(
+        () => {
+          grit.disconnect();
+          send.disconnect();
+          wet.disconnect();
+        },
+        (lead + CAPTURE.end + 0.35) * 1000,
+      );
+    } else {
+      let buffer = this.shrieks.get(floor);
+      if (!buffer) {
+        buffer = scream(c, floor);
+        this.shrieks.set(floor, buffer);
+      }
+      this.playClip(
+        { buffer, gain: 0.69 },
+        1,
+        1,
+        onset,
+        this.master,
+        0,
+        tail - 0.06,
+      );
+    }
+    const { weight, pitch } = pulse;
+    this.tone(
+      96 * pitch,
+      23,
+      0.54,
+      (clip ? 0.48 : 0.74) * weight,
+      "sine",
+      hit,
+      this.master,
+    );
+    this.tone(184 * pitch, 34, 0.3, 0.3 * weight, "triangle", hit, this.master);
+    this.burst(
+      2800 * pitch,
+      190,
+      0.36,
+      (clip ? 0.25 : 0.62) * weight,
+      hit,
+      this.master,
+    );
+    for (const [offset, gain] of pulse.echo ?? []) {
+      if (hit + offset < lead + CAPTURE.end - 0.1)
+        this.tone(
+          72 * pitch,
+          26,
+          0.21,
+          0.34 * weight * gain,
+          "sine",
+          hit + offset,
+          this.master,
+        );
     }
   }
   end(win: boolean) {
     this.stopScore();
+    this.quietLoops();
     this.wind.gain.setTargetAtTime(0, this.c.currentTime, 0.14);
     this.near.gain.setTargetAtTime(0, this.c.currentTime, 0.02);
     if (win) {
@@ -392,173 +841,85 @@ export class AudioEngine {
     act: number,
     distance: number,
     pan: number,
-    floor: number,
     blocked: boolean,
+    detected = false,
+    roomProbe?: RoomProbe,
   ) {
-    const t = this.c.currentTime,
-      k = Math.max(0, 1 - distance / 24) * (blocked ? 0.27 : 1);
-    if (t >= this.nextSpatial) {
-      this.nextSpatial = t + 1 / 48;
-      this.muffled.frequency.setTargetAtTime(
-        blocked ? 270 : 580 + 6200 * k * k,
-        t,
-        0.085,
-      );
-      this.space.gain.setTargetAtTime(blocked ? 0.35 : 0.35 + 0.8 * k, t, 0.09);
-      const tension = Math.min(
-        1,
-        k * 1.08 + (act === 2 ? 0.3 : act ? 0.14 : 0),
-      );
-      this.cutoff.frequency.setTargetAtTime(
-        152 + 2150 * tension ** 2 + 0.036 * 1000 * Math.sin(t * 3),
-        t,
-        0.085,
-      );
-      this.dread.gain.setTargetAtTime(
-        (act ? 0.28 : 0.035) + tension * (0.79 + 0.14 * Math.sin(8 * t)),
-        t,
-        0.14,
-      );
-      if (!blocked && distance < 7 && !this.close) {
-        this.close = true;
-        if (t > this.strike) {
-          this.strike = t + 4.2;
-          this.tone(801, 112, 0.71, 0.115, "sawtooth", 0, this.pan);
-          this.tone(101, 29, 1.4, 0.61, "sine");
-          this.hiss(2040, 0.88, 0.48);
-        }
-      }
-      if (blocked || distance > 12) this.close = false;
-      if (t >= this.reversal && (act || k > 0.33)) {
-        this.reversal = t + 4.9 - tension * 2.6;
-        this.swell(
-          118 + floor * 33,
-          512 + floor * 68,
-          0.076,
-          2.23 - tension * 0.79,
-        );
-        this.swell(152, 547, 0.043, 2.2 - tension * 0.79);
-      }
-      this.wind.gain.setTargetAtTime(
-        (0.33 + 0.09 * Math.sin(t * 0.67)) * (act ? 0.49 : 1),
-        t,
-        0.2,
-      );
-      this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.07);
-      this.near.gain.setTargetAtTime(
-        k * k * (0.45 + 0.18 * Math.sin(t * (7 + k * 17))),
-        t,
-        0.04,
-      );
-      this.hum.frequency.setTargetAtTime(43 + 64 * k * k, t, 0.08);
-    }
-    if (t > this.nextKnock) {
-      this.nextKnock = t + 4 + Math.random() * 6;
-      const hz = 156 + Math.random() * 87;
-      this.tone(hz, hz * 0.87, 1.5, 0.056, "triangle");
-      this.tone(hz * 2.37, hz * 2.31, 0.86, 0.035, "sine", 0.044);
-      this.tone(hz, hz * 0.85, 0.92, 0.019, "triangle", 0.36);
-    }
-    const urgent = act
-      ? Math.max(0, 1 - distance / 12) * (blocked ? 0.22 : 1)
-      : 0;
+    const t = this.c.currentTime;
+    // O ato indica progressão. A música de caça precisa de detecção real.
+    if (detected && distance < (blocked ? 6 : 17)) this.chaseUntil = t + 1.05;
+    if (t < this.nextSpatial) return;
+    this.nextSpatial = t + 1 / 20;
     const escape = act === 2;
-    if (k > 0.25 && t > this.nextPulse) {
-      this.nextPulse = t + Math.max(0.29, 1.14 - k * 0.78 - urgent * 0.19);
-      this.tone(91, 38, 0.26, k * 0.35 + urgent * 0.17);
-      this.tone(
-        78,
-        32,
-        0.21,
-        k * 0.26 + urgent * 0.11,
-        "sine",
-        0.144 - urgent * 0.054,
-      );
-      if (urgent > 0.12)
-        this.tone(259, 381, 0.24, urgent * 0.105, "triangle", 0.02, this.pan);
-    }
-    if (k > 0.09 && t > this.nextMachine) {
-      this.nextMachine = t + 1.75 - k * 1.14;
-      if (floor === 0) {
-        this.tone(237, 56, 0.33, k * 0.24, "triangle", 0, this.pan);
-        this.tone(518, 409, 0.44, k * 0.08, "triangle", 0.12, this.pan);
-      } else if (floor === 1) {
-        for (let j = 0; j < 3; j++)
-          this.tone(
-            750 - j * 93,
-            282,
-            0.12,
-            k * 0.076,
-            "triangle",
-            j * 0.095,
-            this.pan,
-          );
-      } else if (floor === 3) {
-        // O Mímico devolve o passo com um pequeno atraso.
-        for (const delay of [0, 0.17, 0.46])
-          this.tone(117, 41, 0.16, k * 0.28, "triangle", delay, this.pan);
-      } else if (floor === 4) {
-        for (const hz of [411, 422])
-          this.tone(hz, hz * 0.68, 0.74, k * 0.061, "sine", 0, this.pan);
-      } else if (floor === 5) {
-        for (const delay of [0, 0.09])
-          this.tone(89, 559, 0.29, k * 0.095, "sawtooth", delay, this.pan);
-      } else if (floor === 6) {
-        for (const hz of [62, 93, 129])
-          this.tone(hz, hz * 0.72, 0.95, k * 0.16, "triangle", 0, this.pan);
+    const chase = !escape && t < this.chaseUntil;
+    const near = Math.max(0, 1 - distance / 11) * (blocked ? 0.18 : 1);
+
+    this.scheduleAtmosphere(
+      escape ? "escape" : chase ? "hunt" : "room",
+      t,
+      near,
+      roomProbe,
+    );
+    this.wind.gain.setTargetAtTime(0, t, 0.2);
+    this.dread.gain.setTargetAtTime(
+      t < this.fallbackUntil
+        ? escape || chase
+          ? 0.17 + near * 0.1
+          : 0.057
+        : 0,
+      t,
+      0.24,
+    );
+    this.cutoff.frequency.setTargetAtTime(130 + near * 720, t, 0.12);
+
+    this.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.13);
+    this.space.gain.setTargetAtTime(0.42, t, 0.12);
+    this.muffled.frequency.setTargetAtTime(
+      blocked ? 210 : 470 + near * 1400,
+      t,
+      0.12,
+    );
+    this.near.gain.setTargetAtTime(
+      escape ? 0 : near * near * (chase ? 0.065 : 0.14),
+      t,
+      0.12,
+    );
+    this.hum.frequency.setTargetAtTime(43 + 23 * near, t, 0.12);
+
+    const fear = !escape && !blocked && distance < (chase ? 7 : 4.8) ? near : 0;
+    const pulse = Math.max(fear, this.effort);
+    if (!this.speaking && pulse > 0.08 && t >= this.nextPulse) {
+      const interval = 1.77 - pulse * 1.19;
+      this.nextPulse = t + interval;
+      const hearts = this.assets.get("heart");
+      if (hearts?.length) {
+        this.playClip(
+          hearts[this.heartIndex++ % hearts.length],
+          0.07 + pulse * 0.57,
+          0.77 + pulse * 0.49,
+          0,
+          this.atmosphere,
+        );
       } else {
-        this.tone(178, 46, 0.91, k * 0.124, "sawtooth", 0, this.pan);
-        this.tone(83, 39, 1.04, k * 0.27, "triangle", 0, this.pan);
+        this.tone(
+          87,
+          34,
+          0.21,
+          0.055 + pulse * 0.16,
+          "sine",
+          0,
+          this.atmosphere,
+        );
+        this.tone(
+          71,
+          32,
+          0.17,
+          0.035 + pulse * 0.12,
+          "sine",
+          0.14,
+          this.atmosphere,
+        );
       }
     }
-    if (t < this.next) return;
-    if (!act && k < 0.25) {
-      this.next = t + 0.31;
-      return;
-    }
-    const n = this.beat++ % 16;
-    const span =
-      30 /
-      ((escape ? 178 : act ? 125 : 108) + k * 54 + floor * 6 + urgent * 37);
-    this.next = Math.max(t, this.next) + span;
-    const chord = [73.42, 69.3, 73.42, 77.78, 73.42, 73.42, 51.91, 55][n % 8];
-    if (escape && n % 2 === 1) this.hiss(1840, 0.075, 0.19);
-    if ([0, 3, 6, 8, 9, 12, 14].includes(n) || (escape && n % 2 === 0)) {
-      this.tone(
-        escape ? 174 : 138,
-        32,
-        escape ? 0.16 : 0.34,
-        escape ? 0.53 : 0.16 + k * 0.42,
-      );
-      this.tone(
-        chord * 1.02,
-        chord * 0.98,
-        escape ? 0.16 : 0.47,
-        0.17,
-        "triangle",
-      );
-      this.hiss(478, escape ? 0.08 : 0.16, 0.11 + k * 0.2);
-    }
-    if (n === 2 || n === 7 || n === 13 || (k > 0.64 && n % 2 === 0)) {
-      this.tone(
-        chord * 4,
-        chord * 3.6,
-        span * (escape ? 0.84 : 1.87),
-        0.16,
-        "sawtooth",
-        0,
-        this.cutoff,
-      );
-      this.tone(
-        chord * 4.24,
-        chord * 3.97,
-        span * (escape ? 0.75 : 1.8),
-        0.102,
-        "sawtooth",
-        0.014,
-        this.cutoff,
-      );
-    }
-    if (n === 0 || n === 11) this.hiss(3420, 0.67, 0.079 + k * 0.13);
   }
 }

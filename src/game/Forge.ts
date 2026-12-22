@@ -126,7 +126,8 @@ function alloy(
         .replace(
           "#include <opaque_fragment>",
           `float npRim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.6);
- outgoingLight += signal * npRim * (npChannel < -0.5 ? .055 : .11);
+ outgoingLight += signal * npRim * (npChannel < -0.5 ? .064 : .11);
+ if(npChannel < -.5) outgoingLight += diffuseColor.rgb * vec3(.026,.031,.043);
  #include <opaque_fragment>`,
         );
   };

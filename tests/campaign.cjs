@@ -150,7 +150,11 @@ async function pursuit() {
     wing.root.position.z -= 1.85;
     for (let i = 0; i < 40 && g.ui.status === "play"; i++) step();
     check(g.ui.status === "capture", "captura");
-    g.renderCapture(0.5);
+    check(
+      g.ui.captureLead >= 0.55 && g.ui.captureLead <= 1.43,
+      "espera da captura",
+    );
+    g.renderCapture(g.ui.captureLead + 0.5);
     g.renderCapture(10);
     check(g.ui.status === "dead", "morte");
     g.startGame();
@@ -165,6 +169,47 @@ async function pursuit() {
       "retry",
     );
   }
+}
+
+async function captureApproaches() {
+  const g = window.testGame;
+  const m = await import(window.mazeURL);
+  for (let floor = 0; floor < m.levels.length; floor++) {
+    g.saveFloor(floor);
+    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      g.setup();
+      Object.assign(g.ui, { status: "play", opening: false, torch: false, act: 1 });
+      const lead = g.hunters[0];
+      g.spawn(lead, m.start);
+      lead.root.position.z += 1.4;
+      g.yaw = yaw;
+      g.keys.add("KeyS");
+      g.move(1 / 60);
+      if (g.ui.status !== "capture")
+        throw Error(`Captura ao recuar: andar ${floor + 1}, rotação ${yaw}`);
+      g.renderCapture(g.ui.captureLead + 0.22);
+      const shot = lead.root.position.clone();
+      if (shot.y < 90 || shot.z >= 0) throw Error("Firewall fora do jumpscare");
+      g.renderCapture(10);
+    }
+  }
+  g.saveFloor(0);
+  g.setup();
+  Object.assign(g.ui, { status: "play", opening: false, torch: false, act: 1 });
+  const diagonal = m.cells.find(
+    (i) => m.open(i + m.N + 1) && !m.open(i + 1) && m.open(i + m.N),
+  );
+  if (diagonal === undefined) throw Error("Falta quina para testar captura");
+  const origin = m.at(diagonal);
+  const lead = g.hunters[0];
+  const edge = m.cell / 2 - 0.4;
+  g.pos.x = origin.x + edge;
+  g.pos.z = origin.z + edge - 0.25;
+  g.spawn(lead, diagonal + m.N + 1);
+  lead.root.position.x -= edge - 0.2;
+  lead.root.position.z -= edge;
+  g.move(1 / 60);
+  if (g.ui.status !== "play") throw Error("Captura através da quina");
 }
 
 async function keypad(page) {
@@ -201,6 +246,63 @@ async function pauseAndVideo(page) {
     () => !window.testGame.ui.opening && window.testGame.ui.locked,
   );
   await page.keyboard.up("Space");
+  await page.evaluate(() => {
+    const g = window.testGame;
+    window.shortcutCheck = { canceled: false, yaw: g.yaw };
+    window.addEventListener("keydown", function check(event) {
+      if (event.code !== "KeyA" || !event.ctrlKey) return;
+      window.shortcutCheck.canceled = event.defaultPrevented;
+      window.removeEventListener("keydown", check);
+    });
+  });
+  await page.keyboard.down("Control");
+  await page.keyboard.down("a");
+  await page.mouse.down();
+  await page.mouse.move(556, 290, { steps: 3 });
+  await page.mouse.up();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const g = window.testGame;
+      const back = new MouseEvent("auxclick", { button: 3, cancelable: true });
+      const zoom = new WheelEvent("wheel", { ctrlKey: true, cancelable: true });
+      return [
+        window.shortcutCheck.canceled,
+        g.keys.has("KeyA"),
+        g.yaw !== window.shortcutCheck.yaw,
+        !g.canvas.dispatchEvent(back),
+        !g.canvas.dispatchEvent(zoom),
+        g.ui.locked,
+      ];
+    }),
+    [true, true, true, true, true, true],
+  );
+  await page.keyboard.up("a");
+  await page.keyboard.up("Control");
+  assert.equal(await page.evaluate(() => window.testGame.keys.has("KeyA")), false);
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const url = performance
+        .getEntriesByType("resource")
+        .find((entry) => entry.name.includes("/settings.ts")).name;
+      const { prefs, save } = await import(url);
+      const keys = prefs().keys;
+      save({ keys: { ...keys, KeyC: "ControlLeft" } });
+      const press = (type, code, ctrlKey) =>
+        !window.dispatchEvent(new KeyboardEvent(type, { code, ctrlKey, cancelable: true }));
+      const g = window.testGame;
+      try {
+        press("keydown", "ControlRight", true);
+        const canceled = press("keydown", "KeyA", true);
+        const held = g.keys.has("KeyA") && g.keys.has("KeyC");
+        press("keyup", "ControlRight", false);
+        press("keyup", "KeyA", false);
+        return [canceled, held, !g.keys.has("KeyA") && !g.keys.has("KeyC")];
+      } finally {
+        save({ keys });
+      }
+    }),
+    [true, true, true],
+  );
   // Reproduz o navegador que libera o ponteiro antes do keydown do mesmo Esc.
   await page.evaluate(
     () =>
@@ -439,6 +541,160 @@ async function rackCorners() {
   }
   settings.save(previous);
 }
+async function frameClarity() {
+  const g = window.testGame;
+  const url = performance
+    .getEntriesByType("resource")
+    .find((e) => e.name.includes("/game/settings.ts")).name;
+  const { prefs, save } = await import(url);
+  const previous = prefs();
+  save({
+    resolution: "high",
+    textures: "high",
+    shadows: "low",
+    adaptive: false,
+  });
+  g.render();
+  const target = g.clarity.target;
+  if (
+    g.filterSupported &&
+    (!g.filterActive ||
+      target.width !== g.canvas.width ||
+      target.height !== g.canvas.height)
+  )
+    throw Error("A suavização deve usar a resolução interna da cena.");
+  if (g.renderer.getRenderTarget() || g.renderer.getContext().getError())
+    throw Error("Framebuffer não restaurado após a renderização.");
+  g.filterBudget = false;
+  g.render();
+  if (g.filterActive || g.clarity.target || g.renderer.getContext().getError())
+    throw Error("A renderização leve deve liberar o framebuffer do filtro.");
+  save(previous);
+}
+async function audioAssets(page) {
+  await page.waitForFunction(
+    () => window.testGame.audio.assets.size === 8,
+    null,
+    { timeout: 20000 },
+  );
+  const mix = await page.evaluate(() => {
+    const audio = window.testGame.audio;
+    const c = audio.c;
+    const calmLimit = audio.assets.get("scare");
+    const prepared =
+      audio.assets.get("steps").length === 10 &&
+      audio.assets
+        .get("steps")
+        .every(
+          (clip) =>
+            clip.buffer.duration < 0.1 && clip.buffer.numberOfChannels === 1,
+        ) &&
+      calmLimit.length === 3 &&
+      calmLimit.every((clip) => clip.gain < 0.7 && clip.buffer.duration > 1.2);
+    audio.voice();
+    audio.resetRoomAudio();
+    const g = window.testGame;
+    const walking = g.walking;
+    const oldTime = g.time;
+    g.time = 0;
+    const probeAtStart = g.roomSound();
+    g.walking = false;
+    g.time = 120;
+    const probeStanding = g.roomSound();
+    g.walking = walking;
+    g.time = oldTime;
+    const started = c.currentTime;
+    const source = {
+      cell: 21,
+      zone: 1,
+      variant: 0,
+      distance: 3,
+      pan: -0.7,
+      blocked: false,
+    };
+    audio.scheduleAtmosphere("room", started + 120, 0, () => undefined);
+    const silentWithoutSource = !audio.atmosphereClip;
+    audio.scheduleAtmosphere("room", started + 121, 0, () => ({
+      ...source,
+      blocked: true,
+    }));
+    const silentBehindWall = !audio.atmosphereClip;
+    audio.scheduleAtmosphere("room", started + 122, 0, () => source);
+    const sourcePlayed =
+      audio.roomCell === 21 &&
+      !!audio.atmosphereClip &&
+      !audio.atmosphereClip.source.loop;
+    audio.stopAtmosphere();
+    audio.scheduleAtmosphere("room", started + 160, 0, () => source);
+    const staysQuietOnReturn = !audio.atmosphereClip;
+    audio.scheduleAtmosphere("hunt", started + 161, 0);
+    audio.scheduleAtmosphere("hunt", started + 162, 0);
+    const startsHunt = !!audio.atmosphereClip;
+    audio.stopAtmosphere();
+    audio.scheduleAtmosphere("hunt", started + 200, 0);
+    const huntDoesNotLoop = !audio.atmosphereClip;
+    const acousticCheck =
+      !probeAtStart &&
+      !probeStanding &&
+      silentWithoutSource &&
+      silentBehindWall &&
+      sourcePlayed &&
+      staysQuietOnReturn &&
+      startsHunt &&
+      huntDoesNotLoop;
+    for (let i = 0; i < 240; i++) audio.breathing(true, 0.92, 1 / 60);
+    const running = audio.effort;
+    for (let i = 0; i < 180; i++) audio.breathing(false, 0.9, 1 / 60);
+    const recovering = audio.effort;
+    for (let i = 0; i < 460; i++) audio.breathing(false, 0, 1 / 60);
+    const rested = audio.effort;
+    const timings = [];
+    const original = c.createBufferSource;
+    c.createBufferSource = function () {
+      const source = original.call(c);
+      const start = source.start.bind(source);
+      source.start = (...args) => {
+        if (calmLimit.some((clip) => clip.buffer === source.buffer))
+          timings.push([
+            args[0] - c.currentTime,
+            source.playbackRate.value,
+            source.detune.value,
+          ]);
+        return start(...args);
+      };
+      return source;
+    };
+    try {
+      audio.capture(0, 0.62);
+      audio.capture(6, 1.36);
+    } finally {
+      c.createBufferSource = original;
+    }
+    return {
+      prepared,
+      timings,
+      acousticCheck,
+      running,
+      recovering,
+      rested,
+    };
+  });
+  assert.equal(mix.prepared, true);
+  assert.equal(mix.acousticCheck, true);
+  assert.ok(
+    mix.running > 0.8 &&
+      mix.recovering > 0.2 &&
+      mix.recovering < mix.running &&
+      mix.rested < 0.08,
+  );
+  assert.equal(mix.timings.length, 2);
+  for (const [i, lead] of [0.62, 1.36].entries()) {
+    const [delay, rate, detune] = mix.timings[i];
+    assert.ok(Math.abs(delay - (lead + 0.076)) < 0.04);
+    assert.ok(rate > 0 && detune !== 0);
+  }
+  assert.notEqual(mix.timings[0][1], mix.timings[1][1]);
+}
 async function run() {
   const browser = await chromium.launch({
     channel: process.env.NP_BROWSER || "msedge",
@@ -471,6 +727,10 @@ async function run() {
     });
     await pauseAndVideo(page);
     console.log("OK Esc, foco da pausa, F2 e rádio da Kai");
+    await audioAssets(page);
+    console.log(
+      "OK ambiente por posição, recuperação do pulso e grito sincronizado",
+    );
     for (const ending of [
       "solitary",
       "echo_ghost",
@@ -482,6 +742,8 @@ async function run() {
     }
     await page.evaluate(pursuit);
     console.log("OK patrulha, reforço, captura e retry nos sete andares");
+    await page.evaluate(captureApproaches);
+    console.log("OK captura pelos quatro ângulos nos sete andares e bloqueio pela quina");
     await keypad(page);
     console.log("OK navegação no teclado virtual e erro de PIN");
     const profiles = await page.evaluate(renderProfiles);
@@ -505,6 +767,8 @@ async function run() {
     console.log(
       "OK racks dos dois lados da quina, UV e WebGL nos sete andares e três qualidades",
     );
+    await page.evaluate(frameClarity);
+    console.log("OK suavização, framebuffer e caminho leve");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -180,6 +180,7 @@ strong {
   position: absolute;
   top: 50%;
   left: 50%;
+  transform: translate(-50%, -50%);
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -294,7 +295,7 @@ strong {
   font: inherit;
   color: #96fff7;
   text-transform: uppercase;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 .stats {
   top: 6%;
@@ -435,7 +436,9 @@ strong {
 }
 .intro:after {
   content: "";
-  box-shadow: inset 0 3.5vh #010208, inset 0 -3.5vh #010208;
+  box-shadow:
+    inset 0 3.5vh #010208,
+    inset 0 -3.5vh #010208;
   background:
     linear-gradient(0deg, #01030afb, #03061299 15%, transparent 36%),
     radial-gradient(ellipse at center, transparent 55%, #02061075);
@@ -642,23 +645,22 @@ strong {
 .breach-tear {
   z-index: 2;
   inset: -5% 0;
-  background:
-    linear-gradient(
-      180deg,
-      transparent 0 9%,
-      color-mix(in srgb, currentColor 88%, white) 9% 10.6%,
-      transparent 10.6% 22%,
-      #ff2050aa 22% 22.8%,
-      transparent 22.8% 24%,
-      #18e7ffaa 24% 24.7%,
-      transparent 24.7% 43%,
-      color-mix(in srgb, currentColor 82%, white) 43% 45.4%,
-      transparent 45.4% 63%,
-      #18e7ff88 63% 63.8%,
-      transparent 63.8% 76%,
-      color-mix(in srgb, currentColor 88%, white) 76% 77%,
-      transparent 77% 100%
-    );
+  background: linear-gradient(
+    180deg,
+    transparent 0 9%,
+    color-mix(in srgb, currentColor 88%, white) 9% 10.6%,
+    transparent 10.6% 22%,
+    #ff2050aa 22% 22.8%,
+    transparent 22.8% 24%,
+    #18e7ffaa 24% 24.7%,
+    transparent 24.7% 43%,
+    color-mix(in srgb, currentColor 82%, white) 43% 45.4%,
+    transparent 45.4% 63%,
+    #18e7ff88 63% 63.8%,
+    transparent 63.8% 76%,
+    color-mix(in srgb, currentColor 88%, white) 76% 77%,
+    transparent 77% 100%
+  );
   mix-blend-mode: screen;
   will-change: transform, opacity;
   animation: breach-tear-bars 0.5s steps(1, end)
@@ -700,21 +702,20 @@ strong {
 }
 /* 0 · Sentinel — viseira horizontal e segunda mordida. */
 .breach[data-floor="0"] .breach-tear {
-  background:
-    linear-gradient(
-      180deg,
-      transparent 0 15%,
-      color-mix(in srgb, currentColor 92%, white) 15% 16.2%,
-      transparent 16.2% 39%,
-      #18e7ff99 39% 40%,
-      transparent 40% 43%,
-      color-mix(in srgb, currentColor 88%, white) 43% 48%,
-      transparent 48% 50%,
-      #ff205099 50% 51%,
-      transparent 51% 78%,
-      color-mix(in srgb, currentColor 86%, white) 78% 79.2%,
-      transparent 79.2% 100%
-    );
+  background: linear-gradient(
+    180deg,
+    transparent 0 15%,
+    color-mix(in srgb, currentColor 92%, white) 15% 16.2%,
+    transparent 16.2% 39%,
+    #18e7ff99 39% 40%,
+    transparent 40% 43%,
+    color-mix(in srgb, currentColor 88%, white) 43% 48%,
+    transparent 48% 50%,
+    #ff205099 50% 51%,
+    transparent 51% 78%,
+    color-mix(in srgb, currentColor 86%, white) 78% 79.2%,
+    transparent 79.2% 100%
+  );
   animation-duration: 0.68s;
 }
 /* 1 · Interceptor — riscos diagonais varrendo a tela. */
@@ -1080,6 +1081,19 @@ strong {
     opacity: 0.96;
   }
 }
+.breach-blackout {
+  z-index: 6;
+  background: #000;
+  animation: breach-reveal 1ms steps(1, end) var(--reveal) both;
+}
+@keyframes breach-reveal {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 .breach-cut {
   z-index: 5;
   background: #000;
@@ -1138,42 +1152,17 @@ strong {
   border-left: 2px solid #ecb345;
   padding: 12px 16px;
 }
-.sector-footer,
 .final footer {
   justify-content: space-between;
   border-top: 1px solid #9fbdd544;
   padding-top: 2.4vh;
 }
-.checkpoints {
-  display: flex;
-  gap: 5px;
-  transform: skewX(-18deg);
-  margin: 1em 0 2em;
-}
-.checkpoints i {
-  height: 5px;
-  width: min(4vw, 50px);
-  background: #20303d;
-}
-.checkpoints [data-done="true"] {
-  background: var(--light);
-}
-.pause,
-.dead,
 .final {
   background:
     linear-gradient(90deg, #02070cf9, #030813ca 45%, #0104094d),
     radial-gradient(ellipse at 85% 48%, transparent, #02050af5);
 }
-.pause {
-  --light: #4af2f0;
-}
-.dead {
-  --light: #ff455f;
-}
-.final .content h1,
-.dead .content h1,
-.pause .content h1 {
+.final .content h1 {
   letter-spacing: 0;
 }
 @media (max-width: 700px) {
@@ -1186,9 +1175,7 @@ strong {
   }
 }
 .memory-count,
-.stop-status,
-.session-stats dt,
-.stop-actions {
+.session-stats dt {
   display: flex;
   align-items: center;
 }
@@ -1217,78 +1204,9 @@ strong {
   background: var(--light);
   box-shadow: 0 0 10px var(--light);
 }
-.pause,
-.dead {
-  gap: clamp(14px, 3vh, 36px);
-  padding: 5vh 7vw;
-}
-.dead {
-  box-shadow: inset 0 0 140px rgba(255, 22, 56, 0.28);
-  background:
-    radial-gradient(ellipse at 80% 45%, #42071750, transparent 64%),
-    linear-gradient(90deg, #04060bf9, #08070ed9 52%, #09050ac2);
-}
-.dead::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent 0 3px,
-    #05020824 3px 4px
-  );
-}
-.dead h1 {
-  text-shadow:
-    -2px 0 #ff1638,
-    2px 0 #00eafa8f,
-    0 0 0.34em #ff163846;
-}
-.stop-status {
-  gap: 0.8em;
-}
-.pause .content h1,
-.dead .content h1 {
-  font-size: min(8.7vw, 14vh);
-  margin: 0.055em 0 0.22em;
-}
-.pause .content h1 {
-  text-shadow: 0 0 0.38em #29eaf837;
-}
-.location {
-  text-transform: uppercase;
-  letter-spacing: 0.13em;
-  font-size: clamp(11px, 1.05vw, 16px);
-}
-:is(.pause, .dead) .checkpoints {
-  margin: 1.5vh 0 3.6vh;
-  gap: 6px;
-}
-:is(.pause, .dead) .checkpoints i {
-  height: 3px;
-}
-.session-stats,
-.stop-actions {
-  width: min(86vw, clamp(490px, 40vw, 695px));
-  gap: clamp(6px, 1vw, 16px);
-}
-.session-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-}
-.session-stats > div {
-  background: linear-gradient(115deg, #13222bd6, #0a121bb3);
-  border: 1px solid #9eb5c82b;
-  border-top: 2px solid color-mix(in srgb, var(--light) 46%, transparent);
-  padding: clamp(8px, 1.6vh, 17px) clamp(8px, 1.1vw, 21px);
-}
 .session-stats dt {
   gap: 0.6em;
-  font-size: clamp(10px, 0.82vw, 14px);
   text-transform: uppercase;
-  color: #c2d1dc;
-  letter-spacing: 0.07em;
 }
 .session-stats svg {
   color: var(--light);
@@ -1304,50 +1222,6 @@ strong {
 .session-stats dd span {
   font-size: 0.63em;
   color: #9daebb;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .dead h1 {
-    animation: signal-break 0.34s steps(1) both;
-  }
-  @keyframes signal-break {
-    0%,
-    36% {
-      transform: translateX(-4px) skewX(4deg);
-      text-shadow:
-        8px 1px #ff1638,
-        -4px -2px #00f0ff;
-    }
-    17%,
-    65% {
-      transform: translateX(2px);
-      text-shadow:
-        -3px 0 #ff1638,
-        3px 0 #00f0ff;
-    }
-    80% {
-      transform: translateX(-1px);
-    }
-  }
-}
-@media (max-width: 560px) {
-  .session-stats dt {
-    font-size: clamp(8px, 2.2vw, 11px);
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .stop-actions {
-    flex-direction: column;
-  }
-  .stop-actions button {
-    width: 100%;
-  }
-  :is(.pause, .dead) header {
-    font-size: 9px;
-    letter-spacing: 0.03em;
-  }
-  :is(.pause, .dead) header span:first-child {
-    gap: 5px;
-  }
 }
 .stealth[data-trace="detected"] {
   color: #ff8189;

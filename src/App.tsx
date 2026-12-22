@@ -29,10 +29,12 @@ import {
   Focus,
   Files,
   Zap,
-  Pause,
-  Skull,
+  Activity,
+  MapPin,
+  LogOut,
   RotateCcw,
   Play,
+  Settings2,
   Flashlight,
   FlashlightOff,
   Volume2,
@@ -180,11 +182,13 @@ export default function App() {
   const level = levels[ui.floor];
   const menu = status === "menu",
     playing = status === "play";
-  const title = status === "dead" ? "SESSÃO ENCERRADA" : "PAUSA";
+  const dead = status === "dead";
+  const floorLabel = String(ui.floor + 1).padStart(2, "0");
   const breachStyle = {
     color: "#" + level.tint.toString(16).padStart(6, "0"),
-    "--impact": `${captureImpact(ui.floor)}s`,
-    "--cut": `${CAPTURE.cut}s`,
+    "--impact": `${ui.captureLead + captureImpact(ui.floor)}s`,
+    "--cut": `${ui.captureLead + CAPTURE.cut}s`,
+    "--reveal": `${ui.captureLead + CAPTURE.start}s`,
     "--flash": capturePulse(ui.floor).flash,
   } as CSSProperties;
   return (
@@ -246,6 +250,7 @@ export default function App() {
           <i className="breach-flash" />
           <i className="breach-snap" />
           <i className="breach-cut" />
+          <i className="breach-blackout" />
         </div>
       ) : playing && ui.opening ? (
         <Intro
@@ -501,101 +506,119 @@ export default function App() {
       ) : (
         <section
           className={status + " stop-screen"}
-          aria-label={title}
+          aria-labelledby="stop-title"
           onKeyDown={menuArrows}
         >
-          <header>
-            <span className="flex items-center gap-3">
-              <Focus size={22} /> AETHER <em>/</em> K-09
+          <header className="stop-header">
+            <span className="stop-identity">
+              <Focus size={20} aria-hidden="true" /> AETHER <em>/</em> K-09
             </span>
-            <span>
-              {status === "dead" ? "PRÓXIMA SESSÃO" : "SESSÃO"}{" "}
-              {String(n).padStart(2, "0")}
+            <span className="stop-session">
+              {dead ? "PRÓXIMA SESSÃO" : "SESSÃO"}
+              <b>{String(n).padStart(2, "0")}</b>
             </span>
           </header>
-          <div className="content">
-            <small className="tint stop-status">
-              {status === "pause" ? <Pause size={16} /> : <Skull size={18} />}
-              {status === "pause" ? "SINAL SUSPENSO" : ui.reason}
-            </small>
-            <h1>{title}</h1>
-            <p className="location">
-              Andar 0{ui.floor + 1}　/　{sectors[ui.floor]}
-            </p>
-            <div
-              className="checkpoints"
-              aria-label={`Andar ${ui.floor + 1} de ${levels.length}`}
-            >
-              {levels.map((l, i) => (
-                <i key={l.name} data-done={i <= ui.floor} />
-              ))}
-            </div>
-            <dl className="session-stats">
-              <div>
-                <dt>
-                  <ScanLine />
-                  Memórias
-                </dt>
-                <dd>
-                  {String(count).padStart(2, "0")} <span>/ {level.quota}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>
-                  <Files />
-                  Registros
-                </dt>
-                <dd>{String(recordCount(ui.evidence)).padStart(2, "0")}</dd>
-              </div>
-              <div>
-                <dt>
-                  <Zap />
-                  Sobrecargas
-                </dt>
-                <dd>{String(recordCount(ui.burned)).padStart(2, "0")}</dd>
-              </div>
-            </dl>
-            <div className="stop-actions">
-              <button
-                ref={stopPrimary}
-                className="ui-button primary"
-                onClick={() => game.current?.startGame()}
-              >
-                {status === "pause" ? (
-                  <Play size={17} />
-                ) : (
-                  <RotateCcw size={17} />
+          <div className="stop-layout">
+            <div className="stop-command">
+              <div className="stop-heading">
+                {dead && (
+                  <p className="stop-reason">
+                    <Activity size={16} aria-hidden="true" /> {ui.reason}
+                  </p>
                 )}
-                {status === "pause" ? "RETOMAR" : "REPETIR ANDAR [R]"}
-                {status === "pause" && <kbd>{pauseKey}</kbd>}
-              </button>
-              {status === "pause" && (
+                <h1 id="stop-title">
+                  {dead ? (
+                    <>
+                      Sessão <br />
+                      encerrada
+                    </>
+                  ) : (
+                    "Pausa"
+                  )}
+                </h1>
+              </div>
+              <div className="stop-actions">
+                <button
+                  ref={stopPrimary}
+                  className="ui-button primary"
+                  onClick={() => game.current?.startGame()}
+                >
+                  {dead ? (
+                    <RotateCcw aria-hidden="true" />
+                  ) : (
+                    <Play aria-hidden="true" />
+                  )}
+                  {dead ? "Repetir andar" : "Retomar"}
+                  <kbd>{dead ? "R" : pauseKey}</kbd>
+                </button>
+                {!dead && (
+                  <button
+                    className="ui-button"
+                    onClick={() => setConfig("general")}
+                  >
+                    <Settings2 aria-hidden="true" /> Ajustes
+                  </button>
+                )}
                 <button
                   className="ui-button"
-                  onClick={() => setConfig("general")}
+                  onClick={() => game.current?.menu()}
                 >
-                  AJUSTES
+                  <LogOut aria-hidden="true" /> Menu principal
                 </button>
-              )}
-              {config && status === "pause" && (
-                <Settings initial={config} close={() => setConfig(null)} />
-              )}
-              <button
-                className="ui-button"
-                onClick={() => game.current?.menu()}
-              >
-                MENU PRINCIPAL
-              </button>
+              </div>
+            </div>
+            <div className="stop-sector">
+              <div className="stop-sector-id">
+                <span>
+                  ANDAR <b>{floorLabel}</b> /{" "}
+                  {String(levels.length).padStart(2, "0")}
+                </span>
+                <MapPin size={19} aria-hidden="true" />
+              </div>
+              <h2>{sectors[ui.floor]}</h2>
+              <p>{level.name}</p>
+              <div className="stop-progress" aria-hidden="true">
+                {levels.map((l, i) => (
+                  <i
+                    key={l.name}
+                    data-state={
+                      i === ui.floor
+                        ? "current"
+                        : i < ui.floor
+                          ? "visited"
+                          : undefined
+                    }
+                  />
+                ))}
+              </div>
+              <dl className="stop-data">
+                <div>
+                  <dt>
+                    <ScanLine aria-hidden="true" /> Memórias
+                  </dt>
+                  <dd>
+                    {String(count).padStart(2, "0")}{" "}
+                    <span>/ {level.quota}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>
+                    <Files aria-hidden="true" /> Registros
+                  </dt>
+                  <dd>{String(recordCount(ui.evidence)).padStart(2, "0")}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <Zap aria-hidden="true" /> Sobrecargas
+                  </dt>
+                  <dd>{String(recordCount(ui.burned)).padStart(2, "0")}</dd>
+                </div>
+              </dl>
             </div>
           </div>
-          <footer className="sector-footer">
-            <span>
-              NEON <em>//</em> PULSE
-            </span>
-            <span>
-              {chapters[ui.floor]}　/　{level.name.toUpperCase()}
-            </span>
-          </footer>
+          {config && !dead && (
+            <Settings initial={config} close={() => setConfig(null)} />
+          )}
         </section>
       )}
     </main>

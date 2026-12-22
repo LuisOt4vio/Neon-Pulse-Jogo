@@ -138,7 +138,7 @@ function buildSurface(
           0.002 * Math.exp(-14 * d)),
     );
     for (let i = y * size * 4; i < (y + 1) * size * 4; i += 4) {
-      const grain = Math.floor(Math.random() * 11) - 5;
+      const grain = Math.floor(Math.random() * 7) - 3;
       for (let k = 0; k < 3; k++) pixels.data[i + k] += grain;
       if (floor) {
         const x = (i / 4) % size;
@@ -187,7 +187,7 @@ function buildSurface(
     map,
     roughnessMap: detail,
     bumpMap: detail,
-    bumpScale: floor ? 0.038 : 0.052,
+    bumpScale: floor ? 0.024 : 0.031,
     metalness: floor ? 0.43 : 0.28,
     roughness: 1,
   };

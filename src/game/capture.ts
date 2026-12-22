@@ -1,10 +1,12 @@
 // Janela e pulso do jumpscare (segundos desde capture()).
 // Compartilhado entre a câmera (GameScene), o overlay (App/CSS) e o áudio.
 export const CAPTURE = {
-  start: 0.076, // primeiro quadro do Firewall + início do grito
-  cut: 0.86, // corte seco para o preto
-  end: 1.14, // tela de sessão encerrada
+  start: 0.076, // primeiro quadro do Firewall
+  cut: 1.0, // corte seco para o preto
+  end: 1.52, // tela de sessão encerrada
   fov: 78, // FOV de gameplay
+  minLead: 0.55,
+  maxLead: 1.43,
 } as const;
 
 export interface CapturePulse {
@@ -112,12 +114,16 @@ export const capturePulses: readonly CapturePulse[] = [
 
 const span = CAPTURE.cut - CAPTURE.start;
 
+export function captureLead(random = Math.random()): number {
+  return CAPTURE.minLead + (CAPTURE.maxLead - CAPTURE.minLead) * random;
+}
+
 export function capturePulse(floor: number): CapturePulse {
   return capturePulses[floor] ?? capturePulses[0];
 }
 
 export function captureImpact(floor: number): number {
-  return CAPTURE.start + capturePulse(floor).impact * span;
+  return Math.max(0.235, CAPTURE.start + capturePulse(floor).impact * span);
 }
 
 /**

@@ -132,7 +132,7 @@ export function firewallOptics(k: number, tint: number) {
       signal.setXYZW(j + 1, side * u, u, 1, 0);
       signal.setXYZW(vertices + j + 1, side * u, u, 1, 1);
     }
-    uniforms.power.value = tracking ? 0.43 : 0.28;
+    uniforms.power.value = tracking ? 0.34 : 0.24;
     uniforms.phase.value = calm ? 0 : time * speed;
     positions.needsUpdate = signal.needsUpdate = true;
     geometry.setDrawRange(0, rays * (low ? 3 : 6));

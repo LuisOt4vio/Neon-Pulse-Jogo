@@ -3,11 +3,20 @@ import assert from "node:assert/strict";
 import {
   CAPTURE,
   captureFov,
+  captureLead,
   captureImpact,
   capturePulse,
   capturePulses,
   captureShake,
 } from "../src/game/capture.ts";
+
+test("Espera varia e a captura inteira termina em até três segundos", () => {
+  const earliest = captureLead(0);
+  const latest = captureLead(1);
+  assert.ok(earliest >= 0.5 && latest > earliest);
+  assert.ok(latest + CAPTURE.end <= 3);
+  assert.ok(captureLead(0.5) > earliest && captureLead(0.5) < latest);
+});
 
 test("Sete pulsos de captura dentro da janela visível", () => {
   assert.equal(capturePulses.length, 7);

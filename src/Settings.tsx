@@ -353,10 +353,10 @@ export default function Settings({
               label="Resolução dinâmica"
               checked={p.adaptive}
               change={() => save({ adaptive: !p.adaptive })}
-              note="Reduz a nitidez quando o jogo perde fluidez e recupera quando há folga."
+              note="Reduz primeiro o custo da suavização de bordas. Ajusta a resolução se o jogo continuar lento."
             />
             <Slider
-              label="Exposição"
+              label="Exposição do cenário"
               min={0.65}
               max={1.5}
               step={0.05}

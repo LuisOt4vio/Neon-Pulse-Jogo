@@ -5,22 +5,28 @@ import { occluded, corridorHardware, nearby } from "./hardware";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { at, cells, cell, N, open } from "./maze";
-// Mesma projeção para o metal do labirinto e a blindagem dos Firewalls.
+// Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
-  angle: 0.365,
-  penumbra: 0.65,
+  angle: 0.174,
+  penumbra: 0.58,
   range: 24,
-  intensity: 264,
+  intensity: 300,
 };
+const rangeSquared = torchOptics.range ** 2;
 export const torchGLSL = `
 uniform vec3 beam;
-float flashlight(vec3 pos,float r2){
- vec2 offset=pos.xy+beam.xy*pos.z;
- float angle2=dot(offset,offset)/max(.001,pos.z*pos.z);
- float cone=1.-smoothstep(${Math.tan(torchOptics.angle * (1 - torchOptics.penumbra)) ** 2},${Math.tan(torchOptics.angle) ** 2},angle2);
- cone+=.082*(1.-smoothstep(.09,.62,angle2));
- float range=max(0.,1.-r2*r2/${torchOptics.range ** 4}.);
- return beam.z*cone*range*range/(r2*sqrt(sqrt(r2)));
+float torchCone(vec3 pos){
+ float angle2=dot(pos.xy,pos.xy)/max(.001,pos.z*pos.z);
+ return step(.01,-pos.z)*(1.-smoothstep(${Math.tan(torchOptics.angle * (1 - torchOptics.penumbra)) ** 2},${Math.tan(torchOptics.angle) ** 2},angle2));
+}
+float flashlight(float r2,float cone){
+ float range=max(0.,1.-r2/${rangeSquared}.);
+ #ifdef NP_LEAN
+   return 1.62*beam.z*cone*range/(r2*(1.+.25*sqrt(r2)));
+ #else
+   range*=2.-range;
+   return beam.z*cone*range*range/(r2*sqrt(sqrt(r2)));
+ #endif
 }
 `;
 export function haloTexture() {
@@ -99,14 +105,10 @@ export function architecture(
   }
   // Luz física nos relevos, emissão e reflexos de borda no mesmo passe.
   const beam = { value: new T.Vector3() };
-  const roofFill = {
-    value: quality === "high" ? 1 : quality === "medium" ? 0.6 : 0,
-  };
   function corridorMetal(vertexColors: boolean) {
     const material = new T.MeshBasicMaterial({ vertexColors });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.beam = beam;
-      shader.uniforms.roofFill = roofFill;
       shader.vertexShader =
         "varying vec4 hardwareEye;\n" +
         shader.vertexShader.replace(
@@ -117,18 +119,12 @@ export function architecture(
         );
       shader.fragmentShader =
         torchGLSL +
-        "\nvarying vec4 hardwareEye; uniform float roofFill;\n" +
+        "\nvarying vec4 hardwareEye;\n" +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `float r2=max(.04,dot(hardwareEye.xyz,hardwareEye.xyz));
-      float hit=min(4.1,flashlight(hardwareEye.xyz,r2)*hardwareEye.w*1.65);
-      float spill=0.;
-      if(roofFill>0.){
-        vec2 spread=hardwareEye.xy+beam.xy*hardwareEye.z;
-        float axis=1.-smoothstep(.022,.23,dot(spread,spread)/max(.01,hardwareEye.z*hardwareEye.z));
-        spill=roofFill*min(1.,beam.z)*axis*(1.-smoothstep(165.,1240.,r2));
-      }
-        outgoingLight*=vec3(.022,.029,.042)+hit*vec3(.38,.52,.64)+spill*vec3(.078,.107,.145);
+      float hit=min(4.1,flashlight(r2,torchCone(hardwareEye.xyz))*hardwareEye.w*1.65);
+      outgoingLight*=vec3(.004,.006,.009)+hit*vec3(.32,.424,.53);
 
       #include <opaque_fragment>`,
         );
@@ -191,13 +187,10 @@ export function architecture(
             "#include <opaque_fragment>",
             `
         float r2=max(.04,dot(eye.xyz,eye.xyz));
-        #ifdef NP_LEAN
-          vec2 slope=eye.xy+beam.xy*eye.z;
-          float spread=dot(slope,slope)/max(.01,eye.z*eye.z);
-          float core=1.-smoothstep(.018,.145,spread);
-          float light=1.62*beam.z*(core+.06)*max(0.,1.-r2/576.)*eye.w/(r2*(1.+.25*sqrt(r2)));
-        #else
-        float light=flashlight(eye.xyz,r2)*eye.w*${floor ? "1.28" : "2.35"};
+        float cone=torchCone(eye.xyz);
+        float light=flashlight(r2,cone)*eye.w;
+        #ifndef NP_LEAN
+          light*=${floor ? "1.28" : "2.35"};
         #endif
         #ifdef USE_SHADOWMAP
           light*=mix(.16,1.,getShadowMask());
@@ -219,14 +212,14 @@ export function architecture(
         // Sem relevo e sem sombras, basta o facho analítico. O compilador
         // elimina o cálculo físico da luz que não participa da cor final.
         #if defined(USE_BUMPMAP) || defined(USE_SHADOWMAP)
-          vec3 direct=outgoingLight;
+          vec3 direct=outgoingLight*cone;
         #else
           vec3 direct=albedo*min(light,2.)*.18;
         #endif
         #ifdef USE_INSTANCING
           if(wire>.5) direct*=smoothstep(81.,256.,r2);
         #endif
-        outgoingLight=albedo*(vec3(.006,.011,.016)+vec3(.45,.68,.85)*light*.55)+direct/(1.+direct*.95)*.45;
+        outgoingLight=albedo*(vec3(.004,.006,.009)+vec3(.41,.56,.72)*light*.51)+direct/(1.+direct*.95)*.45;
         ${
           floor
             ? `
@@ -234,25 +227,24 @@ export function architecture(
         vec4 reflection=max(1.-2.1*d,0.);
         reflection*=reflection;
         float wet=diffuseColor.a;
-        outgoingLight+=neon*dot(mask,reflection*reflection)*(.003+albedo.r*.18+.112*wet);
+        outgoingLight+=neon*dot(mask,reflection*reflection)*(.001+albedo.r*.027+.014*wet);
         #ifndef NP_LEAN
         outgoingLight+=wet*vec3(.011,.024,.032)*min(light,1.65);
         #endif
         `
             : `
-        outgoingLight+=albedo*vec3(.023,.043,.059)*min(1.,beam.z)*min(1.,r2*.045);
         float led=smoothstep(.035,.4,albedo.g-albedo.r);
         float warmth=smoothstep(.13,.55,albedo.r-albedo.b);
         #ifdef NP_LEAN
-        outgoingLight+=albedo*(.009+alarm.x*led*.16);
+        outgoingLight+=albedo*(alarm.x*led*.05);
         #else
         float tick=fract(clock*.7+floor(vMapUv.y*47.)*.618+floor(vMapUv.x*24.)*.43);
-        outgoingLight+=albedo*(.009+alarm.x*(led*(.067+(.27+.37*alarm.y)*step(.67,mix(tick,fract(tick*3.),alarm.y)))+warmth*.24));
+        outgoingLight+=albedo*(alarm.x*(led*(.019+(.085+.17*alarm.y)*step(.67,mix(tick,fract(tick*3.),alarm.y)))+warmth*.075));
         #endif
-        outgoingLight+=neon*(diffuseColor.a*.86+led*.052*alarm.x);
+        outgoingLight+=neon*(diffuseColor.a*.40+led*.016*alarm.x);
         `
         }
-        outgoingLight+=vec3(.00005,.00008,.00013);
+        outgoingLight+=vec3(.00010,.00014,.00020);
         #include <opaque_fragment>
       `,
           );
@@ -357,7 +349,6 @@ export function architecture(
       }
       quality = q;
       last = -1;
-      roofFill.value = q === "high" ? 1 : q === "medium" ? 0.6 : 0;
       for (const configure of variants) configure(q);
     },
     detail(
@@ -487,7 +478,7 @@ export function peripheral() {
     fragmentShader: `varying vec2 p; uniform float danger;
   void main(){
     float d=dot(p,p);
-    float shade=clamp((d-.1)*.49,0.,.88);
+    float shade=clamp((d-.30)*.30,0.,.59);
     float red=danger*smoothstep(.65,2.,d)*.34;
     gl_FragColor=vec4(red,0.,red*.16,max(shade,red));
   }`,
