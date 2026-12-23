@@ -1,13 +1,19 @@
 import * as T from "three";
 import { Forge, type Point } from "./Forge";
-import { levels } from "./maze";
 
-const steel = 0x8897a6,
-  shell = 0x475267,
-  iron = 0x273040,
-  black = 0x090a11,
-  ivory = 0xe6dcca,
-  gold = 0xda993c;
+// Paleta de ferrugem, graxa e metal queimado: nada de plástico colorido.
+const steel = 0x5a5850,
+  shell = 0x2f3436,
+  iron = 0x1d2022,
+  black = 0x060708,
+  ivory = 0xa99a7d,
+  gold = 0x6f5629,
+  rust = 0x5a2f1b,
+  copper = 0x64442d,
+  leak = 0x0b0505,
+  gore = 0x2a0908;
+// Luz doentia presa em cada casco: brasa, âmbar queimado, bile, mofo...
+const tints = [0x8f3a26, 0x8a5d2b, 0x766b3c, 0x406b5e, 0x514a66, 0x7a2c37, 0x7d5c2e];
 const sides = [-1, 1],
   tau = Math.PI * 2;
 type Spin = {
@@ -34,7 +40,7 @@ export function corruption(k: number) {
   const heavy = k === 0 || k === 6,
     dog = k === 1,
     spider = k === 4 || k === 5;
-  const tint = levels[k].tint,
+  const tint = tints[k],
     trim = k === 6 ? gold : steel;
   const eyeY = [0.58, -0.25, 0.95, 0.57, 0.02, -0.11, 0.73][k],
     eyeZ = [0.78, 0.88, 0.55, 0.62, 0.68, 0.58, 0.75][k];
@@ -122,7 +128,7 @@ export function corruption(k: number) {
         head,
         [x, y, z + 0.04 + r * 0.38],
         [r * 0.26, r * 0.26 * h, r * 0.09],
-        0xfff5ed,
+        0x9f947c,
         true,
         -1,
         slant,
@@ -258,6 +264,13 @@ export function corruption(k: number) {
     }
     if (!k) {
       eye(0, 0.105, 0.283, 0, 0.14);
+      // Pálpebra de chapa torta e fios retorcidos sobre a lente: o olho grande
+      // vira uma cúpula doente e vigiada, não uma esfera de brinquedo.
+      g.box(head, [0.02, 0.31, 0.22], [0.62, 0.13, 0.17], rust, 0.12);
+      g.box(head, [-0.13, 0.325, 0.285], [0.23, 0.1, 0.05], iron, -0.2);
+      g.rod(head, [-0.36, 0.18, 0.285], [0.34, 0.06, 0.3], 0.018, iron);
+      g.rod(head, [-0.08, -0.19, 0.28], [0.16, 0.24, 0.3], 0.014, copper);
+      g.oval(head, [0.1, 0.21, 0.315], [0.045, 0.085, 0.02], leak, false, -1, 0.35);
       wheel.position.set(0, 0.57, -0.28);
       saw(wheel, 1.22, 30, tint);
       for (let i = 0; i < 16; i++) {
@@ -462,7 +475,7 @@ export function corruption(k: number) {
     g.ring(wheel, [0, 0, 0], 0.34, 0.035, tint, true);
     g.ring(wheel, [0, 0, 0], 0.274, 0.021, steel);
     g.oval(wheel, [0, 0, 0.015], [0.245, 0.245, 0.067], tint, true, 0);
-    g.oval(wheel, [0, 0, 0.081], [0.121, 0.121, 0.022], 0xe1ffff, true);
+    g.oval(wheel, [0, 0, 0.081], [0.121, 0.121, 0.022], 0x9b9078, true);
     for (let i = 0; i < 32; i++) {
       const a = (tau * i) / 32,
         x = Math.cos(a),
@@ -474,7 +487,7 @@ export function corruption(k: number) {
           wheel,
           [x * 0.337, y * 0.337, 0.025],
           [0.105, 0.032, 0.024],
-          0xffffff,
+          0xb4a988,
           a,
           true,
         );
@@ -1691,6 +1704,120 @@ export function corruption(k: number) {
       1,
     );
   }
+  // Dano de campo: blindagem torta cobrindo metade do rosto, hastes soltas,
+  // fios pendurados, graxa escura e sangue seco. A assimetria quebra a
+  // silhueta de brinquedo e deixa um lado na sombra.
+  {
+    const side = k % 2 ? 1 : -1,
+      r = k === 1 ? 0.34 : k === 3 ? 0.29 : k === 5 ? 0.31 : 0.47;
+    g.box(
+      head,
+      [side * r * 0.8, r * 0.26, 0.11],
+      [r * 0.34, r * 0.46, 0.09],
+      rust,
+      side * 0.36,
+    );
+    g.box(
+      head,
+      [side * r * 0.52, r * 0.5, 0.25],
+      [r * 0.52, r * 0.24, 0.055],
+      iron,
+      side * 0.24,
+    );
+    g.rod(
+      head,
+      [side * r * 1.02, r * 0.4, 0.06],
+      [side * r * 1.34, -r * 0.48, 0.2],
+      0.03,
+      iron,
+    );
+    g.rod(
+      head,
+      [side * r * 0.44, r * 0.18, 0.3],
+      [side * r * 0.58, -r * 0.32, 0.38],
+      0.022,
+      copper,
+    );
+    g.cable(
+      head,
+      [
+        [-side * r * 0.35, -r * 0.08, 0.14],
+        [-side * r * 0.65, -r * 0.35, 0.25],
+        [-side * r * 0.45, -r * 0.66, 0.16],
+      ],
+      0.019,
+      copper,
+      false,
+      -1,
+      8,
+    );
+    g.oval(
+      head,
+      [side * r * 0.27, -r * 0.3, 0.16],
+      [r * 0.115, r * 0.34, 0.07],
+      leak,
+    );
+    g.oval(
+      body,
+      [-side * 0.22, -0.24, heavy ? 0.38 : 0.25],
+      [0.13, 0.065, 0.045],
+      gore,
+    );
+    g.box(
+      body,
+      [side * (heavy ? 0.6 : 0.44), 0.2, 0.08],
+      [0.16, 0.27, 0.12],
+      rust,
+      side * 0.24,
+    );
+    // Fios arrancados balançando sob a mandíbula e no flanco.
+    const rag = sway(
+      head,
+      [side * r * 0.62, -r * 0.52, 0.2],
+      0.085,
+      0.045,
+      0.07,
+      1.05 + k * 0.08,
+      k * 0.73,
+      0.07,
+    );
+    g.cable(
+      rag,
+      [
+        [0, 0, 0],
+        [0.02, -0.14, 0.025],
+        [-0.015, -0.29, 0.01],
+        [0.03, -0.44, 0.03],
+      ],
+      0.013,
+      copper,
+      false,
+      -1,
+      9,
+    );
+    g.cable(
+      rag,
+      [
+        [0.025, 0, 0],
+        [0.045, -0.11, 0.01],
+        [0.02, -0.24, -0.02],
+      ],
+      0.009,
+      leak,
+      false,
+      -1,
+      7,
+    );
+    g.oval(rag, [0.03, -0.455, 0.03], [0.02, 0.032, 0.02], tint, true, 1);
+    // Graxa escorrendo pelo queixo e pela caixa torácica.
+    g.rod(jaw, [0, -0.14, 0.18], [0, -0.34, 0.2], 0.022, leak);
+    g.oval(
+      body,
+      [side * 0.19, heavy ? -0.47 : -0.16, heavy ? 0.45 : 0.32],
+      [0.07, 0.2, 0.055],
+      leak,
+    );
+  }
   const beam = new T.Vector3(0, 0, -1);
   const emitter = new T.Vector3(
     [0, 0, 0, 0.154, 0, 0.108, 0][k],
@@ -1730,6 +1857,23 @@ export function corruption(k: number) {
       t = state.calm ? time * 0.36 : time;
     const a = state.attack,
       attacking = a >= 0;
+    // Espasmo mecânico breve e ocasional em repouso/patrulha.
+    const twitchCycle = Math.floor(t * 0.43 + k * 1.37);
+    const twitchPhase = t * 0.43 + k * 1.37 - twitchCycle;
+    const twitchHash =
+      Math.abs(
+        Math.sin(twitchCycle * 12.9898 + k * 78.233) * 43758.5453,
+      ) % 1;
+    const twitch =
+      !state.calm &&
+      !attacking &&
+      !state.stunned &&
+      (state.corridor ? patrol > 0.35 : act === 0) &&
+      twitchHash > 0.42 &&
+      twitchPhase < 0.075
+        ? Math.sin((twitchPhase / 0.075) * Math.PI) *
+          (twitchHash > 0.72 ? 1 : -1)
+        : 0;
     const phase = (tau * state.travel) / cycle;
     const stride = Math.sin(phase),
       drive = state.corridor ? state.drive : 0;
@@ -1772,15 +1916,20 @@ export function corruption(k: number) {
     body.position.x =
       sway +
       (attacking ? 0.064 * Math.sin(a * 14 + k) * scale : 0) +
-      patrol * (1 - drive) * 0.024 * Math.sin(t * 0.86 + k * 1.7);
-    body.position.z = (dog && state.corridor ? -0.47 : 0) + 0.088 * lunge;
+      patrol * (1 - drive) * 0.024 * Math.sin(t * 0.86 + k * 1.7) +
+      twitch * 0.018;
+    body.position.z =
+      (dog && state.corridor ? -0.47 : 0) + 0.088 * lunge + 0.05 * hunt;
+    body.position.y -= 0.035 * hunt;
     body.rotation.set(
       (dog ? 0.105 * step * drive * gait : (0.105 + 0.026 * step) * drive) +
         0.071 * lunge +
-        0.064 * hunt +
+        0.18 * hunt +
         (spider ? -0.03 : 0.024) * alert * Math.sin(t * 2.05 + k),
-      drive * stride * (heavy ? 0.116 : 0.157) + turn * 0.24,
-      -turn * 0.23 + stride * drive * 0.081,
+      drive * stride * (heavy ? 0.116 : 0.157) +
+        turn * 0.24 +
+        twitch * 0.02,
+      -turn * 0.23 + stride * drive * 0.081 + twitch * 0.022,
     );
     head.rotation.x =
       -body.rotation.x * 0.65 +
@@ -1788,14 +1937,16 @@ export function corruption(k: number) {
       (dog ? 0.23 : 0.16) * lunge -
       0.068 * wind * scale +
       0.05 * alert * Math.sin(t * 2.1 + k * 0.9) -
-      0.075 * hunt;
+      0.045 * hunt +
+      twitch * 0.05;
     head.rotation.y =
       -body.rotation.y * 0.82 -
       turn * 0.25 +
       (attacking ? 0.14 * Math.sin(a * 13 + k) * scale : 0) +
       patrol *
         (state.corridor ? 0.17 : 0.07) *
-        Math.sin(t * (state.corridor ? 1.25 : 1.7) + k * 0.93);
+        Math.sin(t * (state.corridor ? 1.25 : 1.7) + k * 0.93) +
+      twitch * 0.045;
     head.rotation.z =
       (k === 3
         ? -0.137 +
@@ -1809,7 +1960,8 @@ export function corruption(k: number) {
           : 0) +
       0.19 * lunge * (k % 2 ? 1 : -1) -
       0.54 * body.rotation.z +
-      0.05 * hunt * Math.sin(t * 5.2 + k);
+      0.05 * hunt * Math.sin(t * 5.2 + k) +
+      twitch * 0.13;
     // Dobradiça transversal atrás da arcada. O desvio do Mímico fica no pescoço.
     jaw.rotation.x = T.MathUtils.clamp(
       bite * (dog ? 0.79 : heavy ? 1.02 : 0.926),
@@ -1824,8 +1976,9 @@ export function corruption(k: number) {
         0.62 * swing -
         0.753 * snap -
         0.074 * wind -
-        0.15 * hunt -
-        0.055 * alert * Math.sin(t * 4.6 + i * 1.9 + k);
+        0.29 * hunt -
+        0.055 * alert * Math.sin(t * 4.6 + i * 1.9 + k) +
+        twitch * (i ? -0.08 : 0.11);
       arm.rotation.z =
         s *
         (0.064 +
@@ -1956,24 +2109,42 @@ export function corruption(k: number) {
       if (state.stunned && !state.calm)
         body.position.x += 0.04 * Math.sin(t * 65);
     }
-    const rate = k === 2 && state.sprint ? 22 : 7.4 + 4.4 * hunt + 1.6 * alert;
+    // Lâmpada queimando: cada canal pisca com falhas e assimetria, deixando
+    // metade do rosto na sombra em vez de um neon constante.
+    const deadEye = 1 + (k % 3);
+    const lamp = (i: number) => {
+      const seed = k * 13.7 + i * 7.3;
+      if (state.calm)
+        return (
+          (i === deadEye ? 0.38 : 0.68) +
+          0.07 * Math.sin(time * 0.8 + i * 0.9 + k)
+        );
+      const speed = 9.5 + 7.5 * alert + 6 * hunt + (k === 3 ? 6 : 0);
+      const tick = Math.floor(t * speed + seed);
+      const h =
+        ((Math.sin(tick * 12.9898 + seed * 78.233) * 43758.5453) % 1 + 1) %
+        1;
+      const surge = 0.5 + 0.5 * Math.sin(t * (2.1 + 1.5 * alert) + i * 1.7 + k * 0.6);
+      let value = 0.62 + 0.5 * surge + 0.07 * Math.sin(t * 57 + seed);
+      if (h < 0.14 + 0.1 * hunt) value *= 0.06 + h * 1.7;
+      if (i === deadEye)
+        value *= 0.16 + 0.12 * surge + 0.05 * Math.abs(Math.sin(t * 53 + seed));
+      else if (i > 0 && h > 0.78 - 0.12 * alert) value *= 0.22;
+      return Math.max(0.015, value);
+    };
     update((i) => {
-      if (state.calm) return 1;
+      const l = lamp(i);
+      if (state.calm) return l;
       if (k === 6 && act === 2) {
         const u = (((t * 8 + 7 - i) % 7) + 7) % 7;
         const wave = u < 2 ? Math.sin((u / 2) * Math.PI) : 0;
-        return 0.39 + 2.61 * wave * wave;
+        return (0.39 + 2.61 * wave * wave) * (0.45 + 0.55 * l);
       }
       if (k === 3 && i) {
         const wave = 0.5 + 0.5 * Math.sin(t * 49 + i * 1.1);
-        return 0.067 + 1.673 * wave * wave * wave;
+        return (0.067 + 1.673 * wave * wave * wave) * (0.35 + 0.65 * l);
       }
-      return (
-        1.19 +
-        0.76 *
-          Math.sin(t * rate + i * 0.63) *
-          (0.85 + 0.28 * alert + 0.2 * hunt)
-      );
+      return l * (0.92 + 0.16 * alert + 0.1 * hunt);
     });
   }
   return {

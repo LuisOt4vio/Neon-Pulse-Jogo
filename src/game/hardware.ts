@@ -4,64 +4,105 @@ import { at, cells, N, cell, open } from "./maze";
 
 // O desenho e o halo são preparados uma vez e compartilhados por todos os cartões.
 export function chipBatch(capacity: number) {
+  // Atlas único para frente, verso e bordas do módulo.
   const art = document.createElement("canvas");
-  art.width = art.height = 256;
+  art.width = 1024;
+  art.height = 512;
   const c = art.getContext("2d")!;
-  const glow = c.createRadialGradient(128, 128, 32, 128, 128, 127);
-  glow.addColorStop(0, "#00dbff8c");
-  glow.addColorStop(0.57, "#00d5ff24");
-  glow.addColorStop(1, "#00d5ff00");
-  c.fillStyle = glow;
-  c.fillRect(0, 0, 256, 256);
-  // Cartucho PULSE com encapsulamento translúcido e terminais de contato.
-  const plate = new Path2D(
-    "M68 52L79 41H154L188 75V182L178 193V210H68V163L74 157V133L68 127Z",
-  );
-  const metal = c.createLinearGradient(64, 42, 190, 210);
-  metal.addColorStop(0, "#107998");
-  metal.addColorStop(0.42, "#051526");
-  metal.addColorStop(1, "#034258");
-  c.fillStyle = metal;
-  c.shadowColor = "#00eaff";
-  c.shadowBlur = 10;
-  c.fill(plate);
-  c.lineWidth = 4;
-  c.strokeStyle = "#84fbff";
-  c.stroke(plate);
-  c.shadowBlur = 0;
-  c.fillStyle = "#00edff";
-  c.fill(new Path2D("M154 52V76H178Z"));
-  c.fillRect(82, 55, 32, 5);
-  c.fillRect(82, 64, 20, 2);
-  c.strokeStyle = "#097e96";
+  c.fillStyle = "#101a24";
+  c.fillRect(0, 0, art.width, art.height);
+  const shell = c.createLinearGradient(0, 0, 512, 512);
+  shell.addColorStop(0, "#80929d");
+  shell.addColorStop(0.035, "#253947");
+  shell.addColorStop(0.5, "#0d1721");
+  shell.addColorStop(0.96, "#253b49");
+  shell.addColorStop(1, "#738d9b");
+  c.fillStyle = shell;
+  c.fillRect(0, 0, 512, 512);
+  c.strokeStyle = "#536b79";
+  c.lineWidth = 3;
+  c.strokeRect(15, 15, 482, 482);
+  c.fillStyle = "#060e17";
+  c.fillRect(40, 66, 432, 355);
+  // Trilhas gravadas ligam o núcleo aos contatos.
   c.lineWidth = 2;
-  for (const r of [25, 31, 39]) {
+  for (let i = 0; i < 12; i++) {
+    const x = 56 + i * 36;
+    c.strokeStyle = i % 3 ? "#254957" : "#437b86";
     c.beginPath();
-    c.arc(130, 120, r, 0, 7);
+    c.moveTo(x, 451);
+    c.lineTo(x, 395 - (i % 3) * 14);
+    c.lineTo(256 + (x - 256) * 0.6, 340);
+    c.lineTo(256 + (x - 256) * 0.6, 300);
+    c.stroke();
+    c.fillStyle = "#b59b64";
+    c.fillRect(x - 7, 461, 14, 39);
+    c.fillStyle = "#e0c890";
+    c.fillRect(x - 7, 461, 4, 39);
+  }
+  c.save();
+  c.translate(256, 237);
+  c.rotate(Math.PI / 4);
+  const glass = c.createLinearGradient(-95, -95, 95, 95);
+  glass.addColorStop(0, "#2b6e7a");
+  glass.addColorStop(0.45, "#0c2637");
+  glass.addColorStop(1, "#06121e");
+  c.fillStyle = glass;
+  c.fillRect(-90, -90, 180, 180);
+  c.strokeStyle = "#5fe0df";
+  c.lineWidth = 3;
+  c.shadowBlur = 12;
+  c.shadowColor = "#19cfda";
+  c.strokeRect(-90, -90, 180, 180);
+  c.shadowBlur = 0;
+  c.strokeStyle = "#365966";
+  c.strokeRect(-102, -102, 204, 204);
+  c.restore();
+  // Fragmentos conectados formam uma memória em reconstrução.
+  const nodes = [[210,218],[246,185],[281,217],[227,253],[269,276],[298,244]];
+  c.strokeStyle = "#45bec9";
+  c.lineWidth = 2;
+  for (const [from, to] of [[0,1],[1,2],[0,3],[2,5],[3,4],[4,5],[1,4]]) {
+    c.beginPath();
+    c.moveTo(nodes[from][0], nodes[from][1]);
+    c.lineTo(nodes[to][0], nodes[to][1]);
     c.stroke();
   }
-  c.fillStyle = "#001022";
-  c.beginPath();
-  c.arc(130, 120, 28, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = "#faffff";
-  c.shadowBlur = 8;
-  const heights = [10, 28, 17, 56, 32, 17, 10];
-  heights.forEach((h, j) => c.fillRect(97 + j * 10, 120 - h / 2, 8, h));
+  c.fillStyle = "#c2ffff";
+  c.shadowBlur = 9;
+  c.shadowColor = "#20e5e7";
+  for (const [x,y] of nodes) c.fillRect(x-4,y-4,8,8);
   c.shadowBlur = 0;
-  c.fillStyle = "#00d6ee";
-  c.fillRect(82, 166, 90, 3);
-  for (let j = 0; j < 7; j++) {
-    c.fillStyle = "#ffda83";
-    c.fillRect(83 + 13 * j, 181, 8, 24);
-    c.fillStyle = "#fff8da";
-    c.fillRect(83 + 13 * j, 181, 8, 5);
+  c.font = "bold 20px monospace";
+  c.fillStyle = "#a4bac4";
+  c.fillText("AETHER / PULSE", 40, 48);
+  c.font = "14px monospace";
+  c.fillStyle = "#7096a5";
+  c.fillText("MEMORY CORE", 40, 441);
+  for (const x of [26,486]) for (const y of [30,482]) {
+    c.fillStyle = "#050b11";
+    c.beginPath(); c.arc(x,y,5,0,Math.PI*2); c.fill();
+    c.fillStyle = "#536675"; c.fillRect(x-3,y-1,6,1);
+  }
+  // Verso e bordas têm metal fosco, sem repetir a arte frontal.
+  c.fillStyle = "#182733";
+  c.fillRect(512,0,512,512);
+  c.strokeStyle = "#354c5a";
+  c.lineWidth = 2;
+  for(let y=30;y<490;y+=28) {
+    c.beginPath(); c.moveTo(550,y); c.lineTo(986,y); c.stroke();
   }
   const map = new T.CanvasTexture(art);
   map.colorSpace = T.SRGBColorSpace;
+  const geometry = new T.BoxGeometry(0.49, 0.66, 0.085);
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    const front = i >= 16 && i < 20;
+    uv.setX(i, uv.getX(i) * 0.49 + (front ? 0.005 : 0.505));
+  }
   const mesh = new T.InstancedMesh(
-    new T.PlaneGeometry(1.12, 1.12),
-    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+    geometry,
+    new T.MeshBasicMaterial({ map }),
     capacity,
   );
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -83,14 +124,14 @@ export function racks(p: CanvasRenderingContext2D, level: number) {
     const x = j * 128;
     r(x + 2, 31, 123, 449, "#27323b");
     r(x + 5, 33, 117, 441, "#080b11");
-    r(x + 1, 32, 2, 442, "#7e8992");
+    r(x + 1, 32, 2, 442, "#46525c");
     r(x + 124, 38, 2, 430, "#333c4d");
     r(x + 11, 42, 104, 51, "#242f3b");
     p.fillStyle = "#a0cbda";
     p.font = "bold 12px monospace";
     p.fillText("Æ / RACK 0" + (j + 1), x + 19, 61);
     p.font = "9px monospace";
-    p.fillStyle = "#4fefec";
+    p.fillStyle = "#4c9d9b";
     p.fillText(
       [
         "K09 : CACHE",
@@ -123,7 +164,7 @@ export function racks(p: CanvasRenderingContext2D, level: number) {
             y + 15,
             3,
             2,
-            rand() < 0.25 ? "#ffa318" : "#16faf4",
+            rand() < 0.25 ? "#c6822a" : "#2fb3ad",
           );
       }
       for (const offset of [4, 17]) {
@@ -142,14 +183,16 @@ export function racks(p: CanvasRenderingContext2D, level: number) {
       p.save();
       p.translate(x + 64, 265);
       r(-54, -159, 108, 320, "#09101a");
+      // Tintas de sinalização encardidas: cada andar mantém seu matiz, mas
+      // sem cores de vitrine que façam a parede parecer um painel de arcade.
       const accent = [
         "",
-        "#f7a140",
-        "#a193ec",
-        "#3ef3bc",
-        "#84ceff",
-        "#f83679",
-        "#ffb442",
+        "#9c6a2e",
+        "#726a86",
+        "#3d8675",
+        "#5c7c96",
+        "#934655",
+        "#9e763a",
       ][level];
       p.strokeStyle = accent;
       p.fillStyle = accent;

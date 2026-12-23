@@ -1,11 +1,16 @@
 import * as T from "three";
-import { at, center, cell } from "./maze";
+import { at, center, cell, lift } from "./maze";
 
 export function access(map: T.Texture) {
   const gate = new T.Group(),
     key = new T.Group();
   const c = at(center);
-  const inset = 0.34;
+  const inset = lift.wallInset;
+  const doorHalf = lift.halfWidth;
+  const doorH = lift.height;
+  const H = lift.wallHeight;
+  const wallZ = -inset;
+  const backZ = wallZ - lift.depth;
   gate.position.set(c.x + cell / 2 - inset, 0, c.z);
   gate.rotation.y = -Math.PI / 2;
   gate.name = "elevator-door";
@@ -15,12 +20,117 @@ export function access(map: T.Texture) {
     color: 0x434857,
     emissive: 0x080b10,
   });
-  const gap = new T.MeshBasicMaterial({ color: 0x010205 });
+  const facade = new T.MeshLambertMaterial({
+    color: 0x3b4352,
+    emissive: 0x0a0e15,
+  });
   const skin = new T.MeshLambertMaterial({
     color: 0x354759,
     emissive: 0x101923,
   });
+  const steel = new T.MeshLambertMaterial({
+    color: 0x4c596a,
+    emissive: 0x0d141d,
+  });
+  const interior = new T.MeshLambertMaterial({
+    color: 0x364252,
+    emissive: 0x111823,
+  });
+  const deck = new T.MeshLambertMaterial({
+    color: 0x1d2734,
+    emissive: 0x080d13,
+  });
+  const ceilingMat = new T.MeshLambertMaterial({
+    color: 0x283240,
+    emissive: 0x0a0f16,
+  });
+  const lamp = new T.MeshBasicMaterial({ color: 0x9ab6bf });
+  const emergency = new T.MeshBasicMaterial({ color: 0xffa646 });
+  const dark = new T.MeshBasicMaterial({ color: 0x010205 });
   const cube = new T.BoxGeometry();
+  // Sujeira progressiva aplicada à fachada, porta e cabine conforme o andar.
+  const wearCache = new Map<number, T.CanvasTexture>();
+  function wearTexture(level: number) {
+    const key = Math.max(0, Math.min(6, level));
+    const cached = wearCache.get(key);
+    if (cached) return cached;
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const p = c.getContext("2d")!;
+    const decay = key / 6,
+      cold = key < 2;
+    const base = p.createLinearGradient(0, 0, 128, 128);
+    base.addColorStop(0, "#f0ece2");
+    base.addColorStop(0.5, "#e4e0d6");
+    base.addColorStop(1, "#d8d4c8");
+    p.fillStyle = base;
+    p.fillRect(0, 0, 128, 128);
+    const wash = p.createLinearGradient(0, 0, 128, 128);
+    if (cold) {
+      wash.addColorStop(0, `rgba(90,126,146,${0.08 + key * 0.05})`);
+      wash.addColorStop(1, `rgba(42,64,82,${0.16 + key * 0.05})`);
+    } else {
+      const s = (key - 2) / 4;
+      wash.addColorStop(0, `rgba(128,126,74,${0.1 + 0.08 * s})`);
+      wash.addColorStop(1, `rgba(80,28,18,${0.12 + 0.12 * s})`);
+    }
+    p.fillStyle = wash;
+    p.fillRect(0, 0, 128, 128);
+    let s = 137 + key * 31;
+    const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 7 + key * 4; i++) {
+      const x = r() * 128,
+        y = r() * 128,
+        rad = 6 + r() * (12 + key * 7),
+        g = p.createRadialGradient(x, y, 0, x, y, rad);
+      const blood = r() < 0.24 + decay * 0.15;
+      g.addColorStop(
+        0,
+        blood
+          ? `rgba(44,7,9,${0.18 + 0.25 * decay})`
+          : `rgba(26,20,14,${0.16 + 0.22 * decay})`,
+      );
+      g.addColorStop(1, "rgba(20,14,10,0)");
+      p.fillStyle = g;
+      p.beginPath();
+      p.ellipse(x, y, rad * (0.55 + r()), rad * (0.4 + r() * 0.8), r() * 3, 0, 7);
+      p.fill();
+    }
+    for (let i = 0; i < 5 + key * 2; i++) {
+      const x = r() * 128,
+        y = r() * 96,
+        len = 10 + r() * (22 + 36 * decay),
+        w = 1 + r() * 2.5;
+      const streak = p.createLinearGradient(x, y, x, y + len);
+      streak.addColorStop(0, `rgba(88,42,16,${0.18 + 0.28 * decay})`);
+      streak.addColorStop(0.5, `rgba(24,20,16,${0.16 + 0.24 * decay})`);
+      streak.addColorStop(1, "rgba(12,10,8,0)");
+      p.fillStyle = streak;
+      p.fillRect(x, y, w, len);
+    }
+    p.strokeStyle = `rgba(176,168,148,${0.16 + 0.15 * decay})`;
+    for (let i = 0; i < 9; i++) {
+      p.lineWidth = 0.5 + r() * 0.8;
+      const x = r() * 128,
+        y = r() * 128;
+      p.beginPath();
+      p.moveTo(x, y);
+      p.lineTo(x + (r() - 0.5) * 26, y + (r() - 0.5) * 14);
+      p.stroke();
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    wearCache.set(key, tex);
+    return tex;
+  }
+  function setFloor(level: number) {
+    const map = wearTexture(level);
+    for (const m of [facade, skin, frame, steel, interior]) {
+      if (m.map === map) continue;
+      m.map = map;
+      m.needsUpdate = true;
+    }
+  }
   function block(
     parent: T.Group,
     m: T.Material,
@@ -37,20 +147,93 @@ export function access(map: T.Texture) {
     parent.add(b);
     return b;
   }
-  block(gate, gap, 0, 1.86, 0, 3.65, 3.72, 0.08);
+
+  // Fachada metálica no plano da parede leste, com o vão real da porta.
+  const facadeZ = wallZ;
+  const columnW = cell / 2 - doorHalf;
+  block(gate, facade, -(doorHalf + columnW / 2), H / 2, facadeZ, columnW, H, 0.12);
+  block(gate, facade, doorHalf + columnW / 2, H / 2, facadeZ, columnW, H, 0.12);
+  block(
+    gate,
+    facade,
+    0,
+    doorH + (H - doorH) / 2,
+    facadeZ,
+    doorHalf * 2 + 0.02,
+    H - doorH,
+    0.12,
+  );
+  // Batentes e friso emissivo ao redor do vão.
+  for (const dir of [-1, 1]) {
+    block(
+      gate,
+      frame,
+      dir * (doorHalf + 0.07),
+      doorH / 2,
+      facadeZ + 0.09,
+      0.14,
+      doorH + 0.06,
+      0.17,
+    );
+    block(
+      gate,
+      rim,
+      dir * (doorHalf + 0.005),
+      doorH / 2 + 0.04,
+      facadeZ + 0.185,
+      0.028,
+      doorH - 0.08,
+      0.028,
+    );
+  }
+  block(
+    gate,
+    frame,
+    0,
+    doorH + 0.07,
+    facadeZ + 0.09,
+    doorHalf * 2 + 0.28,
+    0.14,
+    0.17,
+  );
+  block(
+    gate,
+    rim,
+    0,
+    doorH + 0.005,
+    facadeZ + 0.185,
+    doorHalf * 2 - 0.02,
+    0.028,
+    0.028,
+  );
+  block(gate, steel, 0, 0.02, facadeZ, doorHalf * 2, 0.04, 0.24);
+
+  // Duas folhas físicas correm para trás dos painéis laterais da fachada.
+  const leafW = doorHalf + 0.02;
+  const leafH = doorH - 0.03;
+  const leafZ = facadeZ - 0.14;
   const panels = [-1, 1].map((dir) => {
-    block(gate, frame, dir * 1.64, 1.74, 0.13, 0.28, 3.48, 0.3);
-    block(gate, rim, dir * 1.54, 1.67, 0.3, 0.04, 3.32, 0.04);
     const panel = new T.Group();
-    block(panel, frame, 0, 1.6, 0.08, 1.49, 3.2, 0.1);
-    block(panel, skin, 0, 1.6, 0.14, 1.27, 2.93, 0.03);
-    for (const y of [1.13, 2.09])
-      block(panel, frame, 0, y, 0.17, 1.08, 0.065, 0.04);
-    block(panel, rim, -dir * 0.705, 1.6, 0.16, 0.021, 3.1, 0.03);
+    block(panel, frame, 0, leafH / 2, leafZ, leafW, leafH, 0.08);
+    block(panel, skin, 0, leafH / 2, leafZ + 0.05, leafW - 0.22, leafH - 0.26, 0.02);
+    for (const y of [0.94, 1.88]) {
+      block(panel, frame, 0, y, leafZ + 0.065, leafW - 0.34, 0.06, 0.025);
+    }
+    block(
+      panel,
+      rim,
+      -dir * (leafW / 2 - 0.1),
+      leafH / 2,
+      leafZ + 0.06,
+      0.022,
+      leafH - 0.18,
+      0.026,
+    );
+    panel.position.set(dir * 0.5, 0, 0);
     gate.add(panel);
     return panel;
   });
-  block(gate, rim, 0, 3.28, 0.2, 3.12, 0.044, 0.16);
+
   const sign = document.createElement("canvas");
   sign.width = 512;
   sign.height = 80;
@@ -66,10 +249,10 @@ export function access(map: T.Texture) {
     new T.MeshBasicMaterial({ map: new T.CanvasTexture(sign), fog: false }),
   );
   plate.material.map!.colorSpace = T.SRGBColorSpace;
-  plate.position.set(0, 3.52, 0.24);
+  plate.position.set(0, 3.5, facadeZ + 0.19);
   gate.add(plate);
-  // A porta fica na parede leste. A placa suspensa marca o acesso nos
-  // corredores que chegam de lado e continua sujeita ao teste de profundidade.
+  // Placas suspensas no centro da célula marcam o acesso nos corredores
+  // que chegam de lado e continuam sujeitas ao teste de profundidade.
   const signpost = new T.InstancedMesh(plate.geometry, plate.material, 4);
   signpost.name = "elevator-sign";
   const transform = new T.Matrix4();
@@ -86,6 +269,86 @@ export function access(map: T.Texture) {
   }
   gate.add(signpost);
   block(gate, rim, 0, 3.17, cell / 2 - 0.08, 0.68, 0.052, 0.68);
+
+  // Cabine interna: paredes metálicas, piso, teto com luz fraca e painel.
+  const cabinZ = (wallZ + backZ) / 2;
+  block(gate, deck, 0, 0.015, cabinZ, doorHalf * 2, 0.03, lift.depth);
+  for (const x of [-0.46, 0.46]) {
+    block(gate, steel, x, 0.036, cabinZ, 0.025, 0.01, lift.depth - 0.1);
+  }
+  block(gate, interior, 0, doorH / 2, backZ - 0.05, doorHalf * 2 + 0.2, doorH, 0.1);
+  for (const dir of [-1, 1]) {
+    block(
+      gate,
+      interior,
+      dir * (doorHalf + 0.05),
+      doorH / 2,
+      cabinZ,
+      0.1,
+      doorH,
+      lift.depth,
+    );
+    block(
+      gate,
+      frame,
+      dir * (doorHalf - 0.012),
+      doorH / 2,
+      cabinZ,
+      0.024,
+      0.09,
+      lift.depth - 0.1,
+    );
+    block(
+      gate,
+      frame,
+      dir * (doorHalf - 0.012),
+      0.16,
+      cabinZ,
+      0.024,
+      0.09,
+      lift.depth - 0.1,
+    );
+  }
+  for (const y of [0.96, 1.9]) {
+    block(gate, frame, 0, y, backZ + 0.01, doorHalf * 2 - 0.16, 0.035, 0.02);
+  }
+  block(gate, ceilingMat, 0, doorH + 0.04, cabinZ, doorHalf * 2 + 0.2, 0.08, lift.depth);
+  block(gate, lamp, 0, doorH - 0.005, cabinZ, 0.86, 0.018, 0.34);
+  block(gate, emergency, 0, doorH - 0.24, backZ + 0.02, 1.1, 0.03, 0.025);
+  for (const dir of [-1, 1])
+    block(
+      gate,
+      emergency,
+      dir * (doorHalf - 0.025),
+      doorH - 0.3,
+      cabinZ,
+      0.025,
+      0.022,
+      lift.depth - 0.5,
+    );
+  // Painel interno simples na parede do fundo.
+  const panelX = 0.52,
+    panelY = 1.32;
+  block(gate, frame, panelX, panelY, backZ + 0.03, 0.42, 0.64, 0.05);
+  block(gate, dark, panelX, panelY + 0.05, backZ + 0.06, 0.33, 0.32, 0.012);
+  const buttons: T.Mesh[] = [];
+  for (let r = 0; r < 3; r++)
+    for (let col = 0; col < 2; col++) {
+      buttons.push(
+        block(
+          gate,
+          rim,
+          panelX - 0.085 + col * 0.17,
+          panelY + 0.14 - r * 0.11,
+          backZ + 0.072,
+          0.085,
+          0.07,
+          0.016,
+        ),
+      );
+    }
+  block(gate, emergency, panelX, panelY - 0.23, backZ + 0.068, 0.22, 0.028, 0.016);
+
   const halo = new T.Sprite(
     new T.SpriteMaterial({
       map,
@@ -102,75 +365,106 @@ export function access(map: T.Texture) {
   block(key, gold, 0, -0.22, 0, 0.085, 0.62, 0.095);
   for (const y of [-0.3, -0.48])
     block(key, gold, 0.088, y, 0, 0.2, 0.072, 0.095);
-  // Perspectiva interna do elevador, em uma superfície atrás das duas folhas.
-  const shaft = document.createElement("canvas");
-  shaft.width = 384;
-  shaft.height = 416;
-  const p = shaft.getContext("2d")!;
-  p.fillStyle = "#010406";
-  p.fillRect(0, 0, 384, 416);
-  for (let i = 0; i < 8; i++) {
-    const scale = 0.94 * Math.pow(0.76, i);
-    p.strokeStyle = "rgba(65,210,184," + (0.53 - i * 0.058) + ")";
-    p.lineWidth = i === 0 ? 4 : 2;
-    p.strokeRect(
-      192 * (1 - scale),
-      208 * (1 - scale),
-      384 * scale,
-      416 * scale,
-    );
-  }
-  p.lineWidth = 2;
-  p.strokeStyle = "#255050";
-  for (const x of [0, 384])
-    for (const y of [0, 416]) {
-      p.beginPath();
-      p.moveTo(x, y);
-      p.lineTo(192, 208);
-      p.stroke();
-    }
-  const tunnel = new T.Mesh(
-    new T.PlaneGeometry(2.98, 3.2),
-    new T.MeshBasicMaterial({ map: new T.CanvasTexture(shaft) }),
-  );
-  tunnel.position.set(0, 1.6, 0.049);
-  gate.add(tunnel);
+
   let opening = Infinity,
+    closing = Infinity,
+    closingFrom = 1,
     lastWidth = -1,
     lastReady = false;
+  function widthAt(time: number, ready: boolean) {
+    if (Number.isFinite(closing))
+      return (
+        closingFrom *
+        Math.max(0, 1 - Math.max(0, time - closing) / lift.doorSpeed)
+      );
+    if (!ready || !Number.isFinite(opening)) return 0;
+    return Math.min(1, Math.max(0, (time - opening) / lift.doorSpeed));
+  }
   function reset() {
-    opening = Infinity;
+    opening = closing = Infinity;
+    closingFrom = 1;
+    lastWidth = -1;
     key.visible = false;
+    emergency.color.setHex(0xffa646);
+    lamp.color.setHex(0x9ab6bf);
     animate(0, false);
   }
-  function animate(time: number, ready: boolean) {
+  function animate(
+    time: number,
+    ready: boolean,
+    danger = 0,
+    calm = false,
+  ) {
     if (key.visible) {
       key.rotation.y = time * 2.6;
       key.position.y = 1.28 + Math.sin(time * 3) * 0.1;
     }
-    const width = ready ? Math.min(1, Math.max(0, (time - opening) * 1.9)) : 0;
+    // Luz de emergência da cabine falha mais quando o Firewall se aproxima.
+    const stress = Math.max(0, Math.min(1, danger));
+    if (calm) {
+      emergency.color.setHex(0xd48a3a).multiplyScalar(0.82 + 0.08 * Math.sin(time * 0.7));
+    } else {
+      const tick = Math.floor(time * (7 + 15 * stress));
+      const h =
+        ((Math.sin(tick * 12.9898 + 4.7) * 43758.5453) % 1 + 1) % 1;
+      const fail = stress > 0.04 && h < 0.06 + 0.34 * stress ? 0.07 : 1;
+      const buzz = 0.86 + 0.14 * Math.sin(time * 37);
+      emergency
+        .color.setHex(0xffa646)
+        .multiplyScalar(fail * buzz * (1 - 0.14 * stress));
+    }
+    const width = widthAt(time, ready);
     if (width === lastWidth && ready === lastReady) return;
     lastWidth = width;
     lastReady = ready;
-    tunnel.visible = width > 0.015;
-    rim.color.setHex(ready ? 0x48ffd0 : 0xe2a55f);
+    rim.color.setHex(
+      Number.isFinite(closing) ? 0xffb347 : ready ? 0x48ffd0 : 0xe2a55f,
+    );
+    lamp.color.setHex(
+      Number.isFinite(closing)
+        ? 0xffc98a
+        : calm
+          ? 0x8fa9b2
+          : 0x9ab6bf,
+    );
     panels.forEach((panel, i) => {
-      panel.scale.x = 1 - width * 0.96;
-      panel.position.x = (i ? 1 : -1) * (0.75 + width * 0.72);
+      panel.position.x =
+        (i ? 1 : -1) * (0.5 + width * (doorHalf + leafW / 2 - 0.5));
     });
+    buttons.forEach((button, i) =>
+      button.scale.set(
+        0.085,
+        0.07,
+        i === 4 && ready ? 0.03 : 0.016,
+      ),
+    );
   }
   return {
     gate,
     key,
     reset,
+    setFloor,
     animate,
     unlock(t: number) {
-      if (Number.isFinite(opening)) return false;
+      if (Number.isFinite(opening) || Number.isFinite(closing)) return false;
       opening = t;
       return true;
     },
+    close(t: number) {
+      if (Number.isFinite(closing)) return false;
+      closingFrom = Math.max(0, Math.min(1, widthAt(t, true)));
+      closing = t;
+      return true;
+    },
     isOpen(t: number) {
-      return t - opening > 0.48;
+      return (
+        !Number.isFinite(closing) &&
+        Number.isFinite(opening) &&
+        t - opening >= lift.doorSpeed
+      );
+    },
+    isClosed(t: number) {
+      return Number.isFinite(closing) && t - closing >= lift.doorSpeed;
     },
   };
 }

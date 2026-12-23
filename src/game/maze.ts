@@ -3,11 +3,32 @@ const baseSize = 17,
 export const N = baseSize + 2 * margin,
   mid = (N - 1) / 2,
   cell = 4.4;
+// Vão e cabine do elevador na parede leste da célula central. A cabine ocupa
+// a célula fechada vizinha e compartilha estas medidas com a geometria 3D.
+export const lift = {
+  halfWidth: 1,
+  depth: 3,
+  height: 3.02,
+  wallHeight: 4.15,
+  wallInset: 0.34,
+  doorSpeed: 0.48,
+} as const;
 export const node = (x: number, z: number) => (z + margin) * N + x + margin;
 export const start = node(1, 15),
   center = node(8, 8);
 export const patrol = [node(15, 1), center, node(1, 1), node(15, 12)];
 export const spawnNode = (level: number) => patrol[level === 1 ? 0 : 2];
+export function hunterStart(level: number, previous = -1) {
+  const walk = distances(start);
+  const clue = clueSite(level);
+  const candidates = cells.filter((id) =>
+    walk[id] >= 12 &&
+    id !== center && id !== records[level].id && id !== clue &&
+    !orbs.has(id) && neighbors[id].length >= 2,
+  );
+  const fresh = candidates.filter((id) => id !== previous);
+  return sample(fresh) ?? sample(candidates) ?? spawnNode(level);
+}
 const core = [
   "#################",
   "#...............#",
@@ -357,26 +378,47 @@ export function keyLocation(
     gate = distances(center),
     danger = hunters.map(distances);
   const minimum = 8 + level;
+  const clear = (q: number) => spacing[q] >= clearance.key;
+  // A chave nunca pode cair sobre o console de pista, mesmo quando outra
+  // célula é bloqueada (por exemplo, para forçar o próximo candidato).
+  const site = clueSite(level);
   const sites = cells.filter(
     (q) =>
       gate[q] >= 4 &&
       q !== records[level].id &&
+      q !== site &&
       q !== blocked &&
       neighbors[q].length >= 2 &&
       walk[q] >= minimum &&
-      danger.every((d) => d[q] >= 3),
+      danger.every((d) => d[q] >= 3) &&
+      clear(q),
   );
   const preferred = sites.filter(
     (q) => q !== last && walk[q] <= minimum + 5 && gate[q] <= 16,
   );
   const reserve = cells.filter(
-    (q) => q !== center && q !== blocked && q !== records[level].id,
+    (q) =>
+      q !== center &&
+      q !== site &&
+      q !== blocked &&
+      q !== records[level].id &&
+      clear(q),
+  );
+  const fallback = cells.filter(
+    (q) =>
+      q !== center &&
+      q !== site &&
+      q !== blocked &&
+      q !== records[level].id,
   );
   return (
     sample(preferred) ??
     sample(sites.filter((q) => q !== last)) ??
     sites[0] ??
-    reserve.reduce((a, b) => (walk[b] > walk[a] ? b : a), reserve[0] ?? player)
+    (reserve.length ? reserve : fallback).reduce(
+      (a, b) => (walk[b] > walk[a] ? b : a),
+      (reserve.length ? reserve : fallback)[0] ?? player,
+    )
   );
 }
 // Um passo do caminho mais curto sem montar o caminho inteiro.
@@ -461,6 +503,15 @@ export const records = [
   { id: node(11, 13), code: "UPLINK" },
 ];
 export const orbs = new Set<number>();
+// Distâncias mínimas em passos de corredor. Memórias nunca nascem perto do
+// início, da porta central, do registro, do spawn dos Firewalls ou entre si;
+// a chave também evita a vizinhança das memórias.
+export const clearance = {
+  memory: 5,
+  start: 3,
+  door: 4,
+  key: 4,
+} as const;
 const spacing = new Int16Array(N * N).fill(999);
 function updateSpacing(last: number) {
   const queue = [last];
@@ -474,6 +525,15 @@ function updateSpacing(last: number) {
       }
   }
 }
+function shuffle(list: number[]) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const swap = list[i];
+    list[i] = list[j];
+    list[j] = swap;
+  }
+  return list;
+}
 export function loadFloor(level: number) {
   matrix = expand(level);
   cells = Array.from({ length: N * N }, (_, i) => i).filter(open);
@@ -482,55 +542,118 @@ export function loadFloor(level: number) {
   );
   spacing.fill(999);
   orbs.clear();
-  // Uma primeira coleta segura. Os demais cartões ficam distribuídos
-  // por quadrante e por distância real nos corredores.
-  const sector = (i: number) => Number(i % N >= mid) + 2 * Number(i >= mid * N);
-  const occupied = [0, 0, 0, 0];
-  const first = level === 0 ? start - 2 * N : start - (level % 2 ? 3 : 4) * N;
-  orbs.add(first);
-  occupied[sector(first)]++;
-  const forbidden = [start, center, records[level].id, spawnNode(level)];
-  for (const i of [...forbidden, first]) updateSpacing(i);
-  const candidates = cells.filter((i) => spacing[i] >= 2);
-  const score = (i: number) => {
-    const exits = neighbors[i];
-    const corner = exits.length === 2 && exits[0] + exits[1] !== 2 * i;
-    return (
-      Math.min(spacing[i], level === 0 ? 8 : 11) * 3 -
-      occupied[sector(i)] * 5 +
-      (corner ? 1.45 : exits.length >= 3 ? -1 : 0) +
-      Math.sin(i * 12.17 + level * 27.26)
-    );
+  const quota = levels[level].quota,
+    forbidden = new Set([
+      start,
+      center,
+      records[level].id,
+      spawnNode(level),
+    ]),
+    fromStart = distances(start),
+    fromDoor = distances(center);
+  const pool = cells.filter(
+    (i) =>
+      !forbidden.has(i) &&
+      fromStart[i] >= clearance.start &&
+      fromDoor[i] >= clearance.door,
+  );
+  // Amostragem aleatória gulosa com distância de corredor real. A folga é
+  // relaxada apenas se uma ordem específica não conseguir completar a cota;
+  // as tentativas normais preservam o espaçamento declarado em `clearance`.
+  const pack = (gap: number, attempts: number) => {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const chosen: number[] = [];
+      spacing.fill(999);
+      for (const i of shuffle(pool.slice())) {
+        if (spacing[i] < gap) continue;
+        chosen.push(i);
+        updateSpacing(i);
+        if (chosen.length === quota) return chosen;
+      }
+    }
+    return [];
   };
-  while (orbs.size < levels[level].quota) {
-    const options = candidates.filter((i) => spacing[i] >= 3);
-    const next = (
-      options.length ? options : candidates.filter((i) => !orbs.has(i))
-    ).reduce((a, b) => (score(b) > score(a) ? b : a));
-    occupied[sector(next)]++;
-    orbs.add(next);
-    updateSpacing(next);
+  let chosen = pack(clearance.memory, 48);
+  if (chosen.length < quota)
+    chosen = pack(clearance.memory - 1, 48);
+  if (chosen.length < quota) chosen = pack(clearance.key, 48);
+  if (chosen.length < quota) {
+    // Último recurso determinístico: completa a cota sem ficar preso a uma
+    // sequência degenerada de Math.random.
+    spacing.fill(999);
+    chosen = [];
+    for (const i of pool) {
+      if (spacing[i] < 1) continue;
+      chosen.push(i);
+      updateSpacing(i);
+      if (chosen.length === quota) break;
+    }
+  }
+  spacing.fill(999);
+  for (const i of chosen) {
+    orbs.add(i);
+    updateSpacing(i);
   }
 }
 loadFloor(0);
 const adjacent = [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1];
-export function slide(pos: { x: number; z: number }, dx: number, dz: number) {
+function pushBox(
+  pos: { x: number; z: number },
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  r: number,
+) {
+  const a = pos.x - Math.max(x0, Math.min(pos.x, x1)),
+    b = pos.z - Math.max(z0, Math.min(pos.z, z1));
+  const squared = a * a + b * b;
+  if (squared > 0 && squared < r * r) {
+    const dist = Math.sqrt(squared);
+    pos.x += a * (r / dist - 1);
+    pos.z += b * (r / dist - 1);
+  }
+}
+export function slide(
+  pos: { x: number; z: number },
+  dx: number,
+  dz: number,
+  liftOpen = false,
+) {
   const r = 0.39;
   pos.x += dx;
   pos.z += dz;
   const base = index(pos.x, pos.z);
+  const liftCell = center + 1;
   for (const d of adjacent) {
-    if (open(base + d)) continue;
-    const { x, z } = at(base + d),
+    const neighbor = base + d;
+    if (open(neighbor)) continue;
+    if (liftOpen && neighbor === liftCell) continue;
+    const { x, z } = at(neighbor),
       h = cell / 2;
-    const a = pos.x - Math.max(x - h, Math.min(pos.x, x + h)),
-      b = pos.z - Math.max(z - h, Math.min(pos.z, z + h));
-    const squared = a * a + b * b;
-    if (squared > 0 && squared < r * r) {
-      const dist = Math.sqrt(squared);
-      pos.x += a * (r / dist - 1);
-      pos.z += b * (r / dist - 1);
-    }
+    pushBox(pos, x - h, x + h, z - h, z + h, r);
+  }
+  // Vão e cabine do elevador: a parede só é atravessável pelo vão central
+  // quando a porta está aberta; batentes, laterais e fundo sempre colidem.
+  if (liftOpen || base === liftCell) {
+    const c = at(center),
+      wallX = c.x + cell / 2,
+      hw = lift.halfWidth,
+      half = cell / 2;
+    pushBox(pos, wallX - 0.09, wallX + 0.09, c.z - half, c.z - hw, r);
+    pushBox(pos, wallX - 0.09, wallX + 0.09, c.z + hw, c.z + half, r);
+    pushBox(pos, wallX, wallX + lift.depth, c.z - hw - 0.1, c.z - hw, r);
+    pushBox(pos, wallX, wallX + lift.depth, c.z + hw, c.z + hw + 0.1, r);
+    pushBox(
+      pos,
+      wallX + lift.depth,
+      wallX + lift.depth + 0.1,
+      c.z - hw - 0.1,
+      c.z + hw + 0.1,
+      r,
+    );
+    if (!liftOpen)
+      pushBox(pos, wallX - 0.09, wallX + 0.09, c.z - hw, c.z + hw, r);
   }
 }
 export function predict(i: number, vx: number, vz: number) {

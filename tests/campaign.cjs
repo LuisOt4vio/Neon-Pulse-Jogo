@@ -101,8 +101,14 @@ async function campaign(expected) {
     walk(g.target);
     check(g.ui.objective === "gate", "coleta da chave");
     walk(m.center);
-    for (let j = 0; j < 25 && !g.ui.scene; j++) tick(0.05);
-    if (!g.ui.scene) key("KeyE");
+    for (let j = 0; j < 25 && !g.access.isOpen(g.time); j++) tick(0.05);
+    check(g.access.isOpen(g.time), "porta do elevador aberta");
+    g.yaw = -Math.PI / 2;
+    g.keys.add("KeyW");
+    for (let j = 0; j < 30 && !g.boardingAt; j++) tick(0.05);
+    g.keys.clear();
+    check(g.boardingAt > 0, "entrada na cabine");
+    for (let j = 0; j < 30 && !g.ui.scene; j++) tick(0.05);
     check(g.ui.scene, "elevador");
     for (let j = 0; g.ui.scene && j < 32; j++) g.nextLine();
     check(!g.renderer.getContext().getError(), "WebGL");

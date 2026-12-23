@@ -7,16 +7,20 @@ const up = new T.Vector3(0, 1, 0);
 // Metalness e rugosidade por material. O contraste entre aço polido, ferro
 // fundido, pintura e osso é aplicado por vértice no shader PBR.
 const finishes: Record<number, Finish> = {
-  0x8897a6: [0.88, 0.28], // aço escovado
-  0x475267: [0.5, 0.46], // blindagem pintada
-  0x273040: [0.78, 0.58], // ferro fundido
-  0x090a11: [0.1, 0.85], // cavidade fosca
-  0xe6dcca: [0.0, 0.5], // osso / compósito
-  0xda993c: [1.0, 0.2], // ouro polido
+  0x5a5850: [0.62, 0.56], // aço oxidado
+  0x2f3436: [0.28, 0.74], // blindagem encardida
+  0x1d2022: [0.5, 0.76], // ferro fundido
+  0x060708: [0.04, 0.9], // cavidade fosca
+  0xa99a7d: [0.0, 0.68], // osso manchado
+  0x6f5629: [0.68, 0.5], // latão sujo
   0x040208: [0.0, 0.95], // interior da boca
+  0x5a2f1b: [0.16, 0.9], // ferrugem
+  0x64442d: [0.55, 0.66], // cobre sujo
+  0x0b0505: [0.02, 0.92], // vazamento escuro
+  0x2a0908: [0.05, 0.76], // sangue seco
 };
-const tinted: Finish = [0.62, 0.32],
-  litFinish: Finish = [0.0, 0.22];
+const tinted: Finish = [0.24, 0.8],
+  litFinish: Finish = [0.0, 0.72];
 const finishOf = (hex: number, lit: boolean): Finish =>
   lit ? litFinish : (finishes[hex] ?? tinted);
 
@@ -81,12 +85,14 @@ function alloy(
  npFinish = finish;
  #endif
  npChannel = npCh;
- npGlow = npCh < 0. ? 0. : (npCh < 0.5 ? 1. : powerLevel[int(npCh) - 1]);
+ npGlow = npCh < 0. ? 0. : (npCh < 0.5 ? 0.1 : powerLevel[int(npCh) - 1]);
  npUV = uv;`,
       );
     const fragmentHead =
       "uniform vec3 signal;\n" +
-      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow;\n";
+      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow;\n" +
+      "float npHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n" +
+      "float npNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(npHash(i),npHash(i+vec2(1.,0.)),f.x),mix(npHash(i+vec2(0.,1.)),npHash(i+vec2(1.,1.)),f.x),f.y);}\n";
     shader.fragmentShader =
       fragmentHead +
       shader.fragmentShader
@@ -95,39 +101,51 @@ function alloy(
           `#include <color_fragment>
  float npGrain = 0.5;
  float npSeam = 0.;
+ float npRust = 0.;
  if (npChannel < -0.5) {
   vec2 npGrid = floor(npUV * vec2(180., 420.));
   vec3 npH = fract(npGrid.xyx * .1031);
   npH += dot(npH, npH.yzx + 33.33);
   npGrain = mix(fract((npH.x + npH.y) * npH.z), .5, smoothstep(.3, 1.4, length(fwidth(npUV * vec2(180.,420.)))));
   npSeam = smoothstep(.44, .5, abs(fract(npUV.y * 5.) - .5));
-  diffuseColor.rgb *= (.76 + .48 * npGrain) * (1. - .24 * npSeam);
+  // Metal gasto: ferrugem orgânica (ruído suave em duas escalas), escorridos
+  // verticais e fuligem acumulada nas juntas.
+  vec2 npP = npUV * vec2(9., 25.);
+  float npN = npNoise(npP) * .64 + npNoise(npP * 3.1 + 7.3) * .36;
+  float npEligible = smoothstep(.05, .34, npFinish.x);
+  float npStreak = npNoise(npUV * vec2(34., 3.2)) * npNoise(npUV * vec2(6., 1.8) + 3.7);
+  npRust = max(smoothstep(.52, .82, npN), smoothstep(.49, .72, npStreak) * .72) * npEligible;
+  float npSoot = npNoise(npUV * vec2(4.5, 13.) + 11.2);
+  diffuseColor.rgb *= (.64 + .58 * npGrain) * (1. - .24 * npSeam);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.63, .32, .17) + vec3(.04, .014, .004), npRust * .78);
+  diffuseColor.rgb *= mix(1., .66, npRust) * mix(.9, 1., npSoot);
  }`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          `float roughnessFactor = clamp(npFinish.y + (npGrain - .5) * .2 - .11 * npSeam, .06, 1.);`,
+          `float roughnessFactor = clamp(npFinish.y + (npGrain - .5) * .24 - .08 * npSeam + npRust * .2, .08, 1.);`,
         )
         .replace(
           "#include <metalnessmap_fragment>",
-          `float metalnessFactor = npChannel < -0.5 ? clamp(npFinish.x + (npGrain - .5) * .09, 0., 1.) : 0.;`,
+          `float metalnessFactor = npChannel < -0.5 ? clamp((npFinish.x + (npGrain - .5) * .09) * (1. - .42 * npRust), 0., 1.) : 0.;`,
         )
         .replace(
           "#include <emissivemap_fragment>",
           `if (npChannel > -0.5) {
   float npCore = pow(clamp(normal.z, 0., 1.), 5.);
   float npLume = smoothstep(.04, .45, dot(vColor, vec3(.333)));
-  vec3 npEmit = vColor * (.34 + .52 * npCore) + vec3(.31 * npCore * npLume);
-  totalEmissiveRadiance = npEmit * npGlow * 1.28;
-  diffuseColor.rgb *= .16;
-  roughnessFactor = max(roughnessFactor, .22);
+  vec3 npEmit = vColor * (.26 + .42 * npCore) + vec3(.18 * npCore * npLume);
+  float npFlicker = .74 + .26 * npNoise(vec2(npUV.y * 19., 1.7));
+  totalEmissiveRadiance = npEmit * npGlow * npFlicker;
+  diffuseColor.rgb *= .22;
+  roughnessFactor = max(roughnessFactor, .42);
  }`,
         )
         .replace(
           "#include <opaque_fragment>",
           `float npRim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.6);
- outgoingLight += signal * npRim * (npChannel < -0.5 ? .064 : .11);
- if(npChannel < -.5) outgoingLight += diffuseColor.rgb * vec3(.026,.031,.043);
+ outgoingLight += signal * npRim * (npChannel < -0.5 ? .022 : .05);
+ if(npChannel < -.5) outgoingLight += diffuseColor.rgb * vec3(.022,.025,.033);
  #include <opaque_fragment>`,
         );
   };

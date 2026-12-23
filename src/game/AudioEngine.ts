@@ -51,6 +51,7 @@ export class AudioEngine {
   private heartIndex = 0;
   private nextBreath = 0;
   private pauseTimer = 0;
+  private timers = new Set<number>();
   private disposed = false;
   private speaking?: AudioBufferSourceNode;
   private cue = 0;
@@ -85,8 +86,16 @@ export class AudioEngine {
       return clip.duration;
     };
     const duration = play();
-    if (!duration && name === shots[0].clip) window.setTimeout(play, 120);
+    if (!duration && name === shots[0].clip) this.later(play, 120);
     return duration;
+  }
+  private later(callback: () => void, delay: number) {
+    const id = window.setTimeout(() => {
+      this.timers.delete(id);
+      callback();
+    }, delay);
+    this.timers.add(id);
+    return id;
   }
   line(speaker: string, message: string) {
     return this.voice(transitions.get(speaker + "|" + message));
@@ -369,6 +378,8 @@ export class AudioEngine {
   dispose() {
     this.disposed = true;
     window.clearTimeout(this.pauseTimer);
+    for (const id of this.timers) window.clearTimeout(id);
+    this.timers.clear();
     this.voice();
     void this.c.close().catch(() => {});
   }
@@ -761,7 +772,7 @@ export class AudioEngine {
         tail - 0.095,
         [0.008, 0.27],
       );
-      window.setTimeout(
+      this.later(
         () => {
           grit.disconnect();
           send.disconnect();

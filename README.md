@@ -1,6 +1,6 @@
 # NEON//PULSE
 
-Terror em primeira pessoa no núcleo da AETHER. Use um navegador desktop com WebGL 2, mouse e teclado. A captura tem um susto com grito sintetizado. Use M para silenciar o jogo. A fase final contém luzes pulsantes e mudanças rápidas de cor.
+Terror em primeira pessoa no núcleo da AETHER. Use um navegador desktop com WebGL 2, mouse e teclado. A captura tem um susto com grito e impacto sonoro; se o áudio não carregar, o jogo sintetiza o grito. Use M para silenciar o jogo. A fase final contém luzes pulsantes e mudanças rápidas de cor.
 
 ## Abrir no Windows
 
@@ -23,7 +23,7 @@ Criado por Luís Otávio.
 
 ## Partida
 
-Nova campanha abre com um prólogo de 16,8 segundos. Segure Espaço para pular, P para pausar ou M para silenciar. Ao terminar, a lanterna acende e Kai já pode se mover. Continuar e repetir o andar não reiniciam a abertura. Nos sete andares, recolha 8, 10, 12, 14, 16, 18 e 20 memórias, respectivamente. Ao completar cada meta, siga a linha até a chave e atravesse a porta no centro. A última chave inicia uma contagem de 30 segundos.
+Nova campanha abre com um prólogo de 16,8 segundos. Segure Espaço para pular, P para pausar ou M para silenciar. Ao terminar, a lanterna acende e Kai já pode se mover. Continuar e repetir o andar não reiniciam a abertura. Nos sete andares, recolha 8, 10, 12, 14, 16, 18 e 20 memórias, respectivamente. Ao completar cada meta, siga a linha até a chave e atravesse a porta no centro. A última chave inicia uma contagem de 30 segundos. Ao ser capturado, o Firewall leva entre 0,55 e 1,43 segundo para aparecer; o grito, o impacto, o zoom e o corte seco ficam sincronizados com esse atraso. Com movimento reduzido, a captura mantém o corte seco e o áudio, mas desliga zoom, tremor, glitch e flash.
 
 O segundo Firewall do mesmo tipo entra no 8º, 9º, 10º, 11º, 12º, 12º e 13º cartão, respectivamente. O aviso ×2 indica que os dois estão no setor. O reforço alterna entre interceptação e patrulha. A chave muda de lugar e a distância mínima do último cartão cresce de 8 para 14 trechos pelos corredores.
 
@@ -77,13 +77,13 @@ Para verificar as rotas, os quebra-cabeças, a galeria e a migração de saves, 
 
 ## Arte e áudio
 
-O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de três falas da abertura e quatro dos elevadores. Kai usa pulsos curtos sincronizados com as legendas. Se o áudio não carregar, o rádio acompanha a legenda. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
+O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de três falas da abertura e quatro dos elevadores. Kai usa pulsos curtos sincronizados com as legendas. Se o áudio não carregar, o rádio acompanha a legenda. Os efeitos de passo, respiração, ambientes, batimento, metal e susto vêm dos MP3 em `public/audio`, recortados em `src/game/audioAssets.ts`; sem esses arquivos, o motor sintetiza os efeitos. O ambiente do setor é disparado pela posição e pela parede que bloqueia o som, e a respiração acompanha o esforço da corrida. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
 
 ## Calibração
 
 As velocidades de perseguição ficam em `src/game/maze.ts`. Patrulha, audição, visão e duração da busca ficam em `src/game/perception.ts`. As senhas em `src/game/pin.ts` alimentam o teclado e o LOG. As sete ilustrações ficam em `public/memories` e os textos em `src/game/memories.ts`.
 
-Os materiais em `src/game/textures.ts` guardam altura no canal vermelho e rugosidade no verde. As texturas procedurais são geradas uma vez por andar e reaproveitadas em retry, pausa e retorno ao menu (o cache mantém os dois últimos andares), com anisotropia ajustada pelo limite da GPU. Ajuste o relevo em `bumpScale` e o contraste das luzes em `src/game/visuals.ts`. F2 abre Vídeo. A resolução interna máxima, a definição das texturas e as sombras da lanterna têm níveis independentes. Sombras baixas desligam o mapa de sombras, médias usam 512 px e altas usam 1024 px. Texturas baixas desligam o relevo e a rugosidade variável. Resolução dinâmica ajusta a escala sob carga, sem mudar os outros níveis. F3 mostra a resolução interna e a taxa de quadros. A IA só monta o Firewall do andar atual e recria o reforço na troca de andar. O cálculo de rota dos caçadores usa distância direta em passos, sem alocar o caminho inteiro a cada quadro.
+Os materiais em `src/game/textures.ts` guardam altura no canal vermelho e rugosidade no verde. As texturas procedurais são geradas uma vez por andar e reaproveitadas em retry, pausa e retorno ao menu (o cache mantém os dois últimos andares), com anisotropia ajustada pelo limite da GPU. Ajuste o relevo em `bumpScale` e o contraste das luzes em `src/game/visuals.ts`. F2 abre Vídeo. A resolução interna máxima, a definição das texturas e as sombras da lanterna têm níveis independentes. Sombras baixas desligam o mapa de sombras, médias usam 512 px e altas usam 1024 px. Texturas baixas desligam o relevo e a rugosidade variável. Resolução dinâmica desliga primeiro a suavização de bordas e só depois reduz a escala, sem mudar os outros níveis. O filtro em `src/game/frameClarity.ts` desenha a cena em um render target HalfFloat e aplica nitidez, tone mapping e espaço de cor no passe final. F3 mostra a resolução interna e a taxa de quadros. A IA só monta o Firewall do andar atual e recria o reforço na troca de andar. O cálculo de rota dos caçadores usa distância direta em passos, sem alocar o caminho inteiro a cada quadro.
 
 ## Regressão no navegador
 
@@ -96,7 +96,7 @@ $env:NODE_PATH = Join-Path $qa 'node_modules'
 node tests/campaign.cjs
 ```
 
-O teste verifica Esc e F2 e usa um perfil isolado com movimento reduzido. Percorre os sete andares para cada final, verifica o LOG, o PIN, a sobrecarga, a chave e o elevador. Os perseguidores aguardam durante essas rotas e as falas do elevador são avançadas automaticamente. Uma segunda etapa testa a patrulha, a entrada do reforço, a captura e a repetição nos sete andares. Para avaliar dificuldade e ritmo, jogue também em tempo real.
+O teste verifica Esc, F2, atalhos com Ctrl e o remapeamento de Ctrl, e usa um perfil isolado com movimento reduzido. Percorre os sete andares para cada final, verifica o LOG, o PIN, a sobrecarga, a chave e o elevador. Os perseguidores aguardam durante essas rotas e as falas do elevador são avançadas automaticamente. Uma segunda etapa testa a patrulha, a entrada do reforço, a captura e a repetição nos sete andares, inclusive a captura pelos quatro ângulos e o bloqueio pela quina. Também confere o filtro de nitidez e a liberação do framebuffer, o ambiente sonoro por posição, a respiração e o grito sincronizado com a espera da captura. Para avaliar dificuldade e ritmo, jogue também em tempo real.
 
 ## Projeto
 

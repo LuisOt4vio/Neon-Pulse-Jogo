@@ -1,7 +1,7 @@
 import { videoLimits, type Quality } from "./settings";
 import * as T from "three";
 import { racks } from "./hardware";
-import { deck, cabinet } from "./finishes";
+import { deck, cabinet, grime } from "./finishes";
 import { N } from "./maze";
 type MaterialName = "deck" | "server" | "roof";
 const plates = new Map<MaterialName, HTMLImageElement>();
@@ -102,7 +102,7 @@ function buildSurface(
     p.stroke();
   } else {
     racks(p, level);
-    cabinet(p);
+    cabinet(p, level);
     for (const y of [29, 472]) {
       p.fillStyle = "#414955";
       p.fillRect(0, y, 512, 7);
@@ -125,6 +125,8 @@ function buildSurface(
       }
     }
   }
+  // Degradação progressiva por andar sobre paredes, piso e teto.
+  grime(p, kind, level);
   const pixels = p.getImageData(0, 0, size, size);
   // O canal alfa guarda a emissão das faixas. O custo do brilho não depende
   // da resolução da janela e os mipmaps estabilizam as linhas distantes.

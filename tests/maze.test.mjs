@@ -19,6 +19,11 @@ import {
   records,
   spawnNode,
   predict,
+  clearance,
+  lift,
+  slide,
+  at,
+  cell,
 } from "../src/game/maze.ts";
 
 const steps = (a, b) => path(a, b).length - 1;
@@ -197,6 +202,118 @@ test("Distância e próximo passo equivalem ao caminho sem alocar rota", () => {
     // Distância continua correta depois de uma busca sem rota.
     assert.equal(distance(start, goal), route.length - 1);
   }
+});
+
+test("Memórias são aleatórias, acessíveis e respeitam folgas mínimas", () => {
+  const withSeed = (seed, fn) => {
+    const original = Math.random;
+    let state = seed >>> 0;
+    Math.random = () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    try {
+      return fn();
+    } finally {
+      Math.random = original;
+    }
+  };
+  for (let level = 0; level < 7; level++) {
+    const layouts = new Set();
+    for (const seed of [7, 19, 43]) {
+      const layout = withSeed(seed * 131 + level, () => {
+        loadFloor(level);
+        return new Set(orbs);
+      });
+      const list = [...layout];
+      assert.equal(list.length, levels[level].quota, `andar ${level}: cota`);
+      for (const orb of list) {
+        assert.ok(open(orb), `andar ${level}: memória em célula aberta`);
+        assert.ok(
+          path(start, orb).length > 0,
+          `andar ${level}: memória acessível`,
+        );
+        assert.notEqual(orb, start);
+        assert.notEqual(orb, center, `andar ${level}: memória na porta`);
+        assert.notEqual(orb, records[level].id);
+        assert.notEqual(orb, spawnNode(level));
+        assert.ok(
+          steps(start, orb) >= clearance.start,
+          `andar ${level}: memória perto do início`,
+        );
+        assert.ok(
+          steps(center, orb) >= clearance.door,
+          `andar ${level}: memória perto do elevador`,
+        );
+      }
+      for (let a = 0; a < list.length; a++)
+        for (let b = a + 1; b < list.length; b++)
+          assert.ok(
+            steps(list[a], list[b]) >= clearance.memory,
+            `andar ${level}: memórias sem espaçamento mínimo`,
+          );
+      const lead = spawnNode(level),
+        clue = clueSite(level);
+      assert.ok(!layout.has(clue), `andar ${level}: pista sobre memória`);
+      for (const player of list) {
+        const key = withRandom([0.5], () =>
+          keyLocation(level, player, [lead], -1, clue),
+        );
+        assert.notEqual(key, clue, `andar ${level}: chave na pista`);
+        assert.notEqual(key, records[level].id);
+        assert.ok(
+          steps(player, key) >= 8 + level,
+          `andar ${level}: chave perto do jogador`,
+        );
+        assert.ok(
+          steps(center, key) >= clearance.door,
+          `andar ${level}: chave perto do elevador`,
+        );
+        for (const orb of list)
+          assert.ok(
+            steps(orb, key) >= clearance.key,
+            `andar ${level}: memória colide com a chave`,
+          );
+      }
+      layouts.add(list.sort((a, b) => a - b).join(","));
+    }
+    assert.ok(layouts.size > 1, `andar ${level}: posições devem variar`);
+  }
+});
+
+test("Colisão do elevador fecha o vão e libera apenas a cabine", () => {
+  loadFloor(0);
+  const c = at(center),
+    wallX = c.x + cell / 2;
+  const move = (pos, dx, dz, open, times = 1) => {
+    for (let i = 0; i < times; i++) slide(pos, dx, dz, open);
+  };
+  // Porta fechada: ninguém atravessa a parede leste.
+  const closed = { x: c.x, z: c.z };
+  move(closed, 0.05, 0, false, 120);
+  assert.ok(closed.x <= wallX - 0.38, "porta fechada precisa bloquear o vão");
+  // Porta aberta: o vão central leva à cabine, mas as laterais e o fundo colidem.
+  const inside = { x: c.x, z: c.z };
+  move(inside, 0.05, 0, true, 120);
+  assert.ok(inside.x > wallX + 0.5, "o vão aberto deve permitir entrar na cabine");
+  assert.ok(
+    inside.x <= wallX + lift.depth - 0.38,
+    "o fundo da cabine precisa conter o jogador",
+  );
+  inside.x = wallX + lift.depth / 2;
+  move(inside, 0, 0.05, true, 60);
+  assert.ok(
+    Math.abs(inside.z - c.z) <= lift.halfWidth - 0.38,
+    "as paredes laterais da cabine precisam conter o jogador",
+  );
+  // Mesmo aberta, a fachada fora do vão continua sólida.
+  const side = { x: c.x, z: c.z + 1.5 };
+  move(side, 0.05, 0, true, 120);
+  assert.ok(
+    side.x <= wallX - 0.09 - 0.38 + 0.001 &&
+      Math.abs(side.z - c.z) > lift.halfWidth,
+    "a fachada fora do vão precisa bloquear a passagem",
+  );
 });
 
 test("Caminho e previsão andam só por células abertas e vizinhas", () => {

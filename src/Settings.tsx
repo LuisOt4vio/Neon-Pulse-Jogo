@@ -128,6 +128,8 @@ export default function Settings({
   }
   function assign(code: string) {
     if (!binding) return;
+    if (code === "ControlRight") code = "ControlLeft";
+    if (code === "ShiftRight") code = "ShiftLeft";
     if (code === "Escape") {
       setBinding(null);
       setError("");
@@ -241,6 +243,14 @@ export default function Settings({
               ))}
             </div>
             <div className="settings-card">
+              {Object.values(p.keys).includes("ControlLeft") && (
+                <p role="note">
+                  Com Ctrl configurado, a partida solicita tela cheia e captura
+                  do teclado para impedir atalhos como Ctrl+W. Permita a captura
+                  no navegador. Esc continua pausando. Se não houver suporte,
+                  use C ou o botão direito para evitar os atalhos da guia.
+                </p>
+              )}
               <Slider
                 label="Sensibilidade"
                 min={0.05}

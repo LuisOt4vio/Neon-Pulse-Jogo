@@ -201,6 +201,13 @@ export default function App() {
       }
     >
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
+      {playing && !ui.scene && ui.boarding > 0 && (
+        <div
+          className="lift-fade"
+          style={{ opacity: ui.boarding }}
+          aria-hidden="true"
+        />
+      )}
 
       <aside className="field-map" hidden aria-label="Croqui do setor">
         <div className="field-map-heading">
@@ -222,6 +229,23 @@ export default function App() {
         <section>
           WebGL 2 indisponível. Ative a aceleração gráfica do navegador para
           abrir o labirinto.
+        </section>
+      ) : ui.controlGate ? (
+        <section className="control-gate" aria-labelledby="control-gate-title">
+          <div>
+            <p className="control-gate-label">NEON // PULSE · CONTROLES</p>
+            <h1 id="control-gate-title">{ui.controlGate === "waiting" ? "Preparando o teclado" : "Ctrl precisa de captura"}</h1>
+            <p role="status">
+              {ui.controlGate === "waiting"
+                ? "Autorize a captura do teclado na solicitação do navegador. A partida aguarda aqui."
+                : "O navegador não liberou a captura do teclado. Sem ela, Ctrl+W fecha a guia. Você pode tentar novamente em tela cheia ou usar uma tecla alternativa livre, indicada nos Ajustes."}
+            </p>
+            {ui.controlGate === "blocked" && <div className="stop-actions">
+              <button autoFocus className="ui-button primary" onClick={() => game.current?.retryControls()}>Ativar captura e jogar</button>
+              <button className="ui-button" onClick={() => game.current?.safeControls()}>Usar controle sem Ctrl</button>
+            </div>}
+            <button className="ui-button" onClick={() => game.current?.menu()}>Voltar ao menu</button>
+          </div>
         </section>
       ) : menu ? (
         <MainMenu

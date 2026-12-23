@@ -4,13 +4,14 @@ import { surface } from "./textures";
 import { occluded, corridorHardware, nearby } from "./hardware";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cells, cell, N, open } from "./maze";
+import { at, cells, cell, center, N, open, nextStep } from "./maze";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
+  // Facho centralizado com queda suave nas bordas.
   angle: 0.174,
-  penumbra: 0.58,
+  penumbra: 0.65,
   range: 24,
-  intensity: 300,
+  intensity: 68,
 };
 const rangeSquared = torchOptics.range ** 2;
 export const torchGLSL = `
@@ -46,6 +47,129 @@ export function haloTexture() {
   p.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
 }
+let emergencyPlate: T.CanvasTexture | undefined;
+// Placa de emergência encardida, rachada e gasta. O amarelo sujo e a tinta
+// falhada lembram sinalização industrial antiga, não um letreiro de neon.
+function emergencySignTexture() {
+  if (emergencyPlate) return emergencyPlate;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 72;
+  const p = c.getContext("2d")!;
+  p.fillStyle = "#0d0c0a";
+  p.fillRect(0, 0, 256, 72);
+  // Moldura de metal oxidado.
+  const frame = p.createLinearGradient(0, 0, 0, 72);
+  frame.addColorStop(0, "#403a30");
+  frame.addColorStop(0.5, "#25211b");
+  frame.addColorStop(1, "#15130f");
+  p.fillStyle = frame;
+  p.fillRect(2, 2, 252, 68);
+  // Painel translúcido amarelado, com sujeira e iluminação irregular.
+  const lens = p.createLinearGradient(0, 6, 0, 66);
+  lens.addColorStop(0, "#9a7c3d");
+  lens.addColorStop(0.35, "#8a6c31");
+  lens.addColorStop(0.72, "#6f5327");
+  lens.addColorStop(1, "#433216");
+  p.fillStyle = lens;
+  p.fillRect(7, 8, 242, 56);
+  const shade = p.createLinearGradient(7, 0, 249, 0);
+  shade.addColorStop(0, "rgba(8,7,5,.72)");
+  shade.addColorStop(0.11, "rgba(8,7,5,0)");
+  shade.addColorStop(0.88, "rgba(8,7,5,0)");
+  shade.addColorStop(1, "rgba(8,7,5,.78)");
+  p.fillStyle = shade;
+  p.fillRect(7, 8, 242, 56);
+  // Listras de alerta nas pontas, gastas.
+  p.save();
+  p.beginPath();
+  p.rect(9, 10, 20, 52);
+  p.clip();
+  p.fillStyle = "#2a2317";
+  for (let i = -60; i < 80; i += 14) {
+    p.beginPath();
+    p.moveTo(9 + i, 62);
+    p.lineTo(21 + i, 62);
+    p.lineTo(45 + i, 10);
+    p.lineTo(33 + i, 10);
+    p.fill();
+  }
+  p.restore();
+  p.fillStyle = "#b99b5b";
+  p.beginPath();
+  p.moveTo(38, 36);
+  p.lineTo(54, 22);
+  p.lineTo(54, 31);
+  p.lineTo(68, 31);
+  p.lineTo(68, 41);
+  p.lineTo(54, 41);
+  p.lineTo(54, 50);
+  p.closePath();
+  p.fill();
+  p.font = "bold 26px monospace";
+  p.textAlign = "left";
+  p.fillStyle = "#d3b777";
+  p.font = "bold 22px monospace";
+  p.fillText("ELEVADOR", 74, 43);
+  p.font = "bold 10px monospace";
+  p.fillStyle = "#8e7440";
+  p.fillText("EMERGÊNCIA // K-09", 79, 57);
+  // Tinta falhada, sujeira, óleo e rachaduras por cima do painel.
+  let s = 913;
+  const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 34; i++) {
+    const x = 7 + r() * 242,
+      y = 8 + r() * 56;
+    p.fillStyle = `rgba(10,8,6,${0.12 + r() * 0.36})`;
+    p.beginPath();
+    p.ellipse(x, y, 2 + r() * 16, 1 + r() * 7, r() * 3, 0, Math.PI * 2);
+    p.fill();
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = 8 + r() * 238,
+      y = 12 + r() * 34,
+      len = 8 + r() * 26;
+    const drip = p.createLinearGradient(0, y, 0, y + len);
+    drip.addColorStop(0, `rgba(12,9,6,${0.25 + r() * 0.25})`);
+    drip.addColorStop(1, "rgba(12,9,6,0)");
+    p.fillStyle = drip;
+    p.fillRect(x, y, 0.8 + r() * 2.2, len);
+  }
+  p.strokeStyle = "rgba(10,7,5,.8)";
+  p.lineWidth = 1.5;
+  p.beginPath();
+  p.moveTo(182, 8);
+  p.lineTo(188, 23);
+  p.lineTo(181, 36);
+  p.lineTo(194, 48);
+  p.lineTo(190, 64);
+  p.stroke();
+  p.strokeStyle = "rgba(208,182,124,.26)";
+  for (let i = 0; i < 10; i++) {
+    p.lineWidth = 0.6 + r() * 0.9;
+    const x = 26 + r() * 202,
+      y = 11 + r() * 49;
+    p.beginPath();
+    p.moveTo(x, y);
+    p.lineTo(x + (r() - 0.5) * 46, y + (r() - 0.5) * 15);
+    p.stroke();
+  }
+  // Cantos corroídos.
+  p.fillStyle = "rgba(72,38,18,.4)";
+  p.beginPath();
+  p.ellipse(10, 11, 12, 8, 0.4, 0, Math.PI * 2);
+  p.fill();
+  p.beginPath();
+  p.ellipse(247, 62, 13, 9, 0.3, 0, Math.PI * 2);
+  p.fill();
+  emergencyPlate = new T.CanvasTexture(c);
+  emergencyPlate.colorSpace = T.SRGBColorSpace;
+  return emergencyPlate;
+}
+function hash01(n: number) {
+  const s = Math.sin(n * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+}
 export function architecture(
   scene: T.Group,
   neon: T.Color,
@@ -54,8 +178,11 @@ export function architecture(
   quality: Quality,
 ) {
   const faces: number[] = [];
+  const faceAngles: number[] = [];
   const alarm = new T.Vector2(1, 0);
   const clock = { value: 0 };
+  const calmUniform = { value: 0 };
+  const threat = new T.Vector3();
   const H = 4.15;
   const walls: T.BufferGeometry[] = [],
     floors: T.BufferGeometry[] = [],
@@ -65,14 +192,29 @@ export function architecture(
   const line = new T.EdgesGeometry(new T.PlaneGeometry(cell, H - 0.39));
   for (const i of cells) {
     const { x, z } = at(i);
-    const tile = new T.PlaneGeometry(cell, cell)
-      .rotateX(-Math.PI / 2)
-      .translate(x, 0, z);
+    const tile = new T.PlaneGeometry(cell, cell).rotateX(-Math.PI / 2);
     const mask = [-N, 1, N, -1].map((d) => (open(i + d) ? 0 : 1));
+    // O vão do elevador substitui a face leste da célula central.
+    if (i === center) mask[1] = 0;
     tile.setAttribute(
       "sides",
       new T.Float32BufferAttribute([...mask, ...mask, ...mask, ...mask], 4),
     );
+    // O atlas do piso cobre 2 x 2 células e corre em coordenadas de mundo,
+    // sem emenda; tileUv continua local para os reflexos de borda.
+    const tileUv = tile.attributes.uv,
+      localUv: number[] = [];
+    for (let v = 0; v < tileUv.count; v++)
+      localUv.push(tileUv.getX(v), tileUv.getY(v));
+    tile.translate(x, 0, z);
+    const tilePos = tile.attributes.position;
+    for (let v = 0; v < tileUv.count; v++)
+      tileUv.setXY(
+        v,
+        tilePos.getX(v) / (2 * cell),
+        tilePos.getZ(v) / (2 * cell),
+      );
+    tile.setAttribute("tileUv", new T.Float32BufferAttribute(localUv, 2));
     floors.push(tile);
     mask.forEach((solid, k) => {
       if (!solid) return;
@@ -80,6 +222,7 @@ export function architecture(
         dx = Math.sin(angle),
         dz = Math.cos(angle);
       faces.push(i);
+      faceAngles.push(angle);
       mounts.push(
         new T.Matrix4()
           .makeRotationY(angle)
@@ -123,8 +266,9 @@ export function architecture(
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `float r2=max(.04,dot(hardwareEye.xyz,hardwareEye.xyz));
-      float hit=min(4.1,flashlight(r2,torchCone(hardwareEye.xyz))*hardwareEye.w*1.65);
-      outgoingLight*=vec3(.004,.006,.009)+hit*vec3(.32,.424,.53);
+      float hit=flashlight(r2,torchCone(hardwareEye.xyz))*hardwareEye.w*1.65;
+      hit/=1.+hit*.8;
+      outgoingLight*=vec3(.003,.004,.006)+hit*vec3(.4,.47,.52);
 
       #include <opaque_fragment>`,
         );
@@ -134,7 +278,10 @@ export function architecture(
   const updateHardware = corridorHardware(scene, corridorMetal(true), H);
   const hardwareVisible = new Uint8Array(N * N);
   const variants: ((q: Quality) => void)[] = [];
-  function metal(floor: boolean) {
+  // `backing` é a chapa atrás dos racks: fica quase apagada para que as
+  // frestas entre módulos e as quinas leiam como sombra sólida, nunca como um
+  // vão iluminado atrás da parede.
+  function metal(floor: boolean, backing = false) {
     const material = new T.MeshStandardMaterial();
     const configure = (q: Quality) => {
       const maps = surface(floor ? "deck" : "server", level, anisotropy, q);
@@ -148,15 +295,20 @@ export function architecture(
     variants.push(configure);
     configure(quality);
     material.customProgramCacheKey = () =>
-      (floor ? "deck" : "server") + (quality === "low" ? "-low" : "");
+      (floor ? "deck" : "server") +
+      (backing ? "-back" : "") +
+      (quality === "low" ? "-low" : "");
     material.onBeforeCompile = (s) => {
       s.uniforms.neon = { value: neon };
       s.uniforms.beam = beam;
       s.uniforms.clock = clock;
       s.uniforms.alarm = { value: alarm };
       s.vertexShader =
-        "varying vec4 eye;\n#ifdef USE_INSTANCING\nattribute float alloy; varying float wire;\n#endif\n" +
-        (floor ? "attribute vec4 sides; varying vec4 mask;" : "") +
+        "varying vec4 eye;\n#ifdef USE_INSTANCING\nattribute float alloy;\n#endif\n" +
+        (!floor ? "varying float wire;\n" : "") +
+        (floor
+          ? "attribute vec4 sides; attribute vec2 tileUv; varying vec4 mask; varying vec2 tileLocal;"
+          : "") +
         "\n" +
         s.vertexShader.replace(
           "#include <project_vertex>",
@@ -166,17 +318,23 @@ export function architecture(
           mat3 axes=mat3(instanceMatrix);
           vec3 axisLength=vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
           vec3 n=normalize(mat3(modelViewMatrix)*axes*(normal/max(axisLength,vec3(.003))));
-          eye=vec4(mvPosition.xyz,abs(dot(mvPosition.xyz,n)));
+          // Faces laterais das trilhas (normal.z ~ 0) ficam na sombra: antes
+          // recebiam a mesma luz da frente e viravam frestas claras nas quinas.
+          float rimFace=mix(.08,1.,smoothstep(.12,.68,abs(normal.z)));
+          eye=vec4(mvPosition.xyz,abs(dot(mvPosition.xyz,n))*rimFace);
         #else
+          ${floor ? "" : "wire=0.;"}
           eye=vec4(mvPosition.xyz,abs(dot(position-cameraPosition,normal)));
         #endif
-        ${floor ? "mask=sides;" : ""}`,
+        ${floor ? "mask=sides; tileLocal=tileUv;" : ""}`,
         );
       s.fragmentShader =
         (quality === "low" ? "#define NP_LEAN\n" : "") +
         torchGLSL +
-        "\n#ifdef USE_INSTANCING\nvarying float wire;\n#endif\nvarying vec4 eye;uniform vec3 neon;uniform float clock;uniform vec2 alarm;" +
-        (floor ? "varying vec4 mask;" : "") +
+        "\nvarying vec4 eye;" +
+        (!floor ? "varying float wire;" : "") +
+        "uniform vec3 neon;uniform float clock;uniform vec2 alarm;" +
+        (floor ? "varying vec4 mask; varying vec2 tileLocal;" : "") +
         "\n" +
         s.fragmentShader
           .replace(
@@ -190,8 +348,11 @@ export function architecture(
         float cone=torchCone(eye.xyz);
         float light=flashlight(r2,cone)*eye.w;
         #ifndef NP_LEAN
-          light*=${floor ? "1.28" : "2.35"};
+          light*=${floor ? "1.35" : "1.4"};
         #endif
+        // Compressão suave do miolo do facho: evita estourar o relevo em
+        // branco a curta distância e mantém a queda para as bordas.
+        light=light/(1.+light*.42);
         #ifdef USE_SHADOWMAP
           light*=mix(.16,1.,getShadowMask());
         #endif
@@ -200,13 +361,14 @@ export function architecture(
           floor
             ? ""
             : `
-        light=min(light,9.)*(.25+.75*min(1.,eye.w*inversesqrt(r2)));
-        #ifdef USE_INSTANCING
-          if(wire>.5){
-            albedo=mix(albedo,wire>1.5?vec3(.082,.019,.016):vec3(.022,.034,.052),1.-smoothstep(81.,256.,r2));
-            diffuseColor.a=0.;
-          }
-        #endif
+        light*=(.25+.75*min(1.,eye.w*inversesqrt(r2)));
+        if(wire>.5){
+          // Cabos usam UV neutro (0.5,0.5); sem essa cor fixa o texel claro
+          // do atlas virava uma faixa cinza que parecia um vão na parede.
+          albedo=wire>1.5?vec3(.085,.04,.018):vec3(.024,.033,.045);
+          diffuseColor.rgb=albedo;
+          diffuseColor.a=0.;
+        }
         `
         }
         // Sem relevo e sem sombras, basta o facho analítico. O compilador
@@ -216,20 +378,18 @@ export function architecture(
         #else
           vec3 direct=albedo*min(light,2.)*.18;
         #endif
-        #ifdef USE_INSTANCING
-          if(wire>.5) direct*=smoothstep(81.,256.,r2);
-        #endif
-        outgoingLight=albedo*(vec3(.004,.006,.009)+vec3(.41,.56,.72)*light*.51)+direct/(1.+direct*.95)*.45;
+        ${floor ? "" : "if(wire>.5) direct*=smoothstep(81.,256.,r2);"}
+        outgoingLight=albedo*(${backing ? "vec3(.006,.008,.01)" : floor ? "vec3(.004,.006,.009)" : "vec3(.004,.006,.009)"}+vec3(.57,.57,.53)*light*${backing ? ".1" : floor ? ".74" : ".51"})+direct/(1.+direct*.95)*${backing ? ".03" : floor ? ".26" : ".22"};
         ${
           floor
             ? `
-        vec4 d=vec4(1.-vMapUv.y,1.-vMapUv.x,vMapUv.y,vMapUv.x);
+        vec4 d=vec4(1.-tileLocal.y,1.-tileLocal.x,tileLocal.y,tileLocal.x);
         vec4 reflection=max(1.-2.1*d,0.);
         reflection*=reflection;
         float wet=diffuseColor.a;
-        outgoingLight+=neon*dot(mask,reflection*reflection)*(.001+albedo.r*.027+.014*wet);
+        outgoingLight+=neon*dot(mask,reflection*reflection)*(.001+albedo.r*.03+.018*wet);
         #ifndef NP_LEAN
-        outgoingLight+=wet*vec3(.011,.024,.032)*min(light,1.65);
+        outgoingLight+=wet*vec3(.016,.034,.044)*min(light,1.65);
         #endif
         `
             : `
@@ -289,12 +449,13 @@ export function architecture(
   const visible = new Uint8Array(N * N);
 
   const trim = new T.LineSegments(edge, border);
-  const wallMesh = new T.Mesh(wall, metal(false));
+  const wallMesh = new T.Mesh(wall, metal(false, true));
+  const rackMaterial = metal(false);
   // Os puxadores próximos usam as mesmas gavetas do lote distante.
   function layer(fittings: boolean) {
     const mesh = new T.InstancedMesh(
       rackDepth(level, H, fittings, !fittings && quality === "low"),
-      wallMesh.material,
+      rackMaterial,
       mounts.length,
     );
     mesh.frustumCulled = false;
@@ -336,10 +497,208 @@ export function architecture(
   const ground = new T.Mesh(floor, metal(true));
   ground.receiveShadow = wallMesh.receiveShadow = true;
   relief.castShadow = true;
+  // Estrutura sólida do andar: teto, paredes, piso e frisos. Sem estas
+  // malhas os relevos dos racks ficam soltos e os vãos deixam ver o vazio.
   scene.add(ceiling, wallMesh, ground, trim);
+  // Placas de emergência com falha elétrica. Os racks avançam ~0,2 m da
+  // parede; cada placa fica sobre uma caixa metálica à frente de todo o
+  // relevo, nunca afundada nos armários ou atrás dos cabos.
+  const signData: {
+    x: number;
+    z: number;
+    hx: number;
+    hz: number;
+    y: number;
+    angle: number;
+  }[] = [];
+  const signedCells = new Set<number>();
+  for (let i = 0; i < faces.length; i++) {
+    const id = faces[i];
+    if (signedCells.has(id) || id === center) continue;
+    const next = nextStep(id, center);
+    if (next < 0) continue;
+    const from = at(id), destination = at(next);
+    // A seta aponta para a esquerda local, seguindo uma rota real até a porta.
+    const along = (destination.x - from.x) * Math.cos(faceAngles[i]) -
+      (destination.z - from.z) * Math.sin(faceAngles[i]);
+    if (along > -cell * 0.9) continue;
+    signedCells.add(id);
+    const angle = faceAngles[i],
+      m = mounts[i].elements,
+      shift = 0,
+      nx = Math.sin(angle),
+      nz = Math.cos(angle),
+      tx = Math.cos(angle),
+      tz = -Math.sin(angle);
+    signData.push({
+      x: m[12] + nx * 0.268 + tx * shift,
+      z: m[14] + nz * 0.268 + tz * shift,
+      hx: m[12] + nx * 0.205 + tx * shift,
+      hz: m[14] + nz * 0.205 + tz * shift,
+      y: 2.85,
+      angle,
+    });
+  }
+  const signGeometry = new T.PlaneGeometry(0.98, 0.276);
+  const signSeeds = new Float32Array(Math.max(1, signData.length));
+  signData.forEach((_, i) => (signSeeds[i] = hash01(i * 17.13 + level * 5.7)));
+  signGeometry.setAttribute(
+    "seed",
+    new T.InstancedBufferAttribute(signSeeds, 1),
+  );
+  const signMaterial = new T.MeshBasicMaterial({
+    map: emergencySignTexture(),
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  signMaterial.customProgramCacheKey = () => "emergency-sign";
+  signMaterial.onBeforeCompile = (s) => {
+    s.uniforms.clock = clock;
+    s.uniforms.alarm = { value: alarm };
+    s.uniforms.calmSign = calmUniform;
+    s.uniforms.threat = { value: threat };
+    s.vertexShader =
+      "attribute float seed;\nvarying float npSeed;\nvarying vec3 npSignWorld;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        npSeed=seed;
+        npSignWorld=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;`,
+      );
+    s.fragmentShader =
+      "uniform float clock;\nuniform vec2 alarm;\nuniform float calmSign;\nuniform vec3 threat;\nvarying float npSeed;\nvarying vec3 npSignWorld;\n" +
+      s.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        float npLocal=threat.z*(1.-smoothstep(3.5,15.,distance(npSignWorld.xz,threat.xy)));
+        float npRate=mix(4.2,19.,npLocal)+4.*alarm.y;
+        float npTick=floor(clock*npRate+npSeed*37.);
+        float npH=fract(sin(npTick*12.9898+npSeed*78.233)*43758.5453);
+        float npThresh=mix(.04,.32,npLocal)+.11*alarm.y;
+        float npOn=(npH<npThresh && calmSign<.5)?.055:1.;
+        float npBuzz=mix(.82+.18*sin(clock*47.+npSeed*17.),.94,calmSign);
+        float npGlow=mix(.72,.18+.7*npOn,npLocal);
+        diffuseColor.rgb*=npOn*npBuzz*npGlow;`,
+      );
+  };
+  const signMesh = new T.InstancedMesh(
+    signGeometry,
+    signMaterial,
+    Math.max(1, signData.length),
+  );
+  signMesh.name = "emergency-signs";
+  signMesh.frustumCulled = false;
+  signMesh.renderOrder = 1;
+  signMesh.count = signData.length;
+  const signHousingGeometry = new T.BoxGeometry(1.08, 0.34, 0.105);
+  const signHousingMaterial = new T.MeshStandardMaterial({
+    color: 0x1d1915,
+    roughness: 0.82,
+    metalness: 0.45,
+  });
+  const signHousing = new T.InstancedMesh(
+    signHousingGeometry,
+    signHousingMaterial,
+    Math.max(1, signData.length),
+  );
+  signHousing.name = "emergency-sign-housings";
+  signHousing.frustumCulled = false;
+  signHousing.count = signData.length;
+  const signObject = new T.Object3D();
+  signData.forEach((sign, i) => {
+    signObject.position.set(sign.x, sign.y, sign.z);
+    signObject.rotation.set(0, sign.angle, 0);
+    signObject.updateMatrix();
+    signMesh.setMatrixAt(i, signObject.matrix);
+    signObject.position.set(sign.hx, sign.y, sign.hz);
+    signObject.updateMatrix();
+    signHousing.setMatrixAt(i, signObject.matrix);
+  });
+  signMesh.visible = signData.length > 0;
+  signHousing.visible = signData.length > 0;
+  if (signData.length) {
+    signMesh.instanceMatrix.needsUpdate = true;
+    signHousing.instanceMatrix.needsUpdate = true;
+  }
+  scene.add(signHousing, signMesh);
+  // Cabos pendurados no teto: poucos, próximos e com balanço sutil.
+  const cableShape = new T.CatmullRomCurve3([
+    new T.Vector3(0, 0, 0),
+    new T.Vector3(0.055, -0.26, 0.035),
+    new T.Vector3(-0.03, -0.6, 0.015),
+    new T.Vector3(0.025, -0.96, -0.04),
+  ]);
+  const cableGeometry = new T.TubeGeometry(cableShape, 8, 0.021, 5, false);
+  {
+    const pos = cableGeometry.attributes.position,
+      colors = new Float32Array(pos.count * 3),
+      jacket = new T.Color(0x27323a),
+      dirtyCopper = new T.Color(0x8a5a32),
+      mix = new T.Color();
+    for (let i = 0; i < pos.count; i++) {
+      mix
+        .copy(pos.getY(i) < -0.78 ? dirtyCopper : jacket)
+        .multiplyScalar(0.72 + 0.3 * hash01(i * 3.1));
+      mix.toArray(colors, i * 3);
+    }
+    cableGeometry.setAttribute(
+      "color",
+      new T.BufferAttribute(colors, 3),
+    );
+  }
+  const cableMesh = new T.InstancedMesh(
+    cableGeometry,
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.28,
+    }),
+    32,
+  );
+  cableMesh.name = "hanging-cables";
+  cableMesh.frustumCulled = false;
+  cableMesh.renderOrder = -2;
+  cableMesh.count = 0;
+  cableMesh.visible = false;
+  scene.add(cableMesh);
+  const cableDummy = new T.Object3D();
+  const cableList: {
+    x: number;
+    y: number;
+    z: number;
+    phase: number;
+    speed: number;
+    amp: number;
+    scale: number;
+  }[] = [];
+  function sway(time: number) {
+    const count = cableList.length,
+      calm = calmUniform.value,
+      motion = 1 - 0.78 * calm;
+    cableMesh.count = count;
+    cableMesh.visible = count > 0;
+    for (let i = 0; i < count; i++) {
+      const c = cableList[i],
+        wave = time * c.speed * (1 - 0.65 * calm) + c.phase;
+      cableDummy.position.set(c.x, c.y, c.z);
+      cableDummy.rotation.set(
+        Math.sin(wave) * 0.05 * c.amp * motion,
+        c.phase * 0.3,
+        Math.cos(wave * 0.73 + 1.1) * 0.038 * c.amp * motion,
+      );
+      cableDummy.scale.set(1, c.scale, 1);
+      cableDummy.updateMatrix();
+      cableMesh.setMatrixAt(i, cableDummy.matrix);
+    }
+    if (count) cableMesh.instanceMatrix.needsUpdate = true;
+  }
   return {
     clock,
     alarm,
+    calm: calmUniform,
+    threat,
+    sway,
     beam: beam.value,
     textures(q: Quality) {
       if ((quality === "low") !== (q === "low")) {
@@ -421,6 +780,30 @@ export function architecture(
       }
       upload(relief);
       upload(fittings);
+      // Cabos pendurados visíveis nas células próximas.
+      cableList.length = 0;
+      const cableLimit = quality === "low" ? 22 : 62;
+      for (const id of cells) {
+        if (!visible[id] || cableList.length >= 28) continue;
+        const { x, z } = at(id);
+        const dx = x - pos.x,
+          dz = z - pos.z,
+          d2 = dx * dx + dz * dz;
+        if (d2 > cableLimit) continue;
+        if (hash01(id * 7.31 + level * 3.77) < 0.42) continue;
+        const ox = (hash01(id * 2.17 + 9.3) - 0.5) * cell * 0.78,
+          oz = (hash01(id * 5.63 + 1.7) - 0.5) * cell * 0.78;
+        cableList.push({
+          x: x + ox,
+          y: H - 0.08,
+          z: z + oz,
+          phase: hash01(id * 4.31 + level) * 6.283,
+          speed: 0.85 + hash01(id * 6.17) * 0.55,
+          amp: quality === "low" ? 0.65 : 1,
+          scale: 0.72 + hash01(id * 8.71) * 0.48,
+        });
+      }
+      sway(clock.value);
     },
     cull(here: number, low: boolean) {
       if (last === here && lean === low) return;
@@ -468,23 +851,28 @@ export function architecture(
 // Vinheta e alerta na resolução interna do jogo, sem texturas de tela cheia.
 export function peripheral() {
   const danger = { value: 0 };
+  const pulse = { value: 0 };
   const material = new T.ShaderMaterial({
-    uniforms: { danger },
+    uniforms: { danger, pulse },
     transparent: true,
     depthTest: false,
     depthWrite: false,
     vertexShader: `varying vec2 p;
   void main(){p=position.xy;gl_Position=vec4(p,0.,1.);}`,
-    fragmentShader: `varying vec2 p; uniform float danger;
+    fragmentShader: `varying vec2 p; uniform float danger; uniform float pulse;
   void main(){
     float d=dot(p,p);
-    float shade=clamp((d-.30)*.30,0.,.59);
-    float red=danger*smoothstep(.65,2.,d)*.34;
-    gl_FragColor=vec4(red,0.,red*.16,max(shade,red));
+    float edge=smoothstep(.58,2.05,d);
+    // O centro fica limpo; as bordas escurecem e pulsam com a aproximação.
+    float shade=clamp((d-.30)*.30,0.,.54);
+    float dark=danger*edge*(.16+.2*pulse);
+    float red=danger*edge*(.3+.2*pulse);
+    float alpha=min(.84,max(shade+dark,red*.82));
+    gl_FragColor=vec4(red*.62,0.,red*.13+dark*.06,alpha);
   }`,
   });
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), material);
   mesh.renderOrder = 100;
   mesh.frustumCulled = false;
-  return { mesh, danger };
+  return { mesh, danger, pulse };
 }
