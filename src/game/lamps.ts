@@ -13,15 +13,29 @@ import { mixSeed, seeded } from "./variation.ts";
 
 /** 0 firme, 1 falhando, 2 quase morta, 3 emergência vermelha. */
 export type LampGroup = 0 | 1 | 2 | 3;
-export type Lamp = { cell: number; x: number; z: number; group: LampGroup };
-export const lampTexels = 4;
+export type Lamp = {
+  cell: number;
+  x: number;
+  z: number;
+  group: LampGroup;
+  /** O tubo atravessa o corredor: corre no eixo x (true) ou z (false). */
+  alongX: boolean;
+  /** Relógio próprio: duas lâmpadas nunca piscam juntas. */
+  phase: number;
+};
+export const maxLamps = 16;
+export const lampTexels = 6;
 export const lampSize = N * lampTexels;
-const reach = 10.5;
+export const lampReach = 11;
+export const lampHalf = 0.68;
 
 /** Poucas lâmpadas ainda funcionam, e menos a cada andar. */
 export function lampPlan(level: number, seed = 0): Lamp[] {
   const random = seeded(mixSeed(seed, level, 77));
-  const quota = Math.round(cells.length / (17 + level * 1.5));
+  const quota = Math.min(
+    maxLamps,
+    Math.round(cells.length / (17 + level * 1.5)),
+  );
   const pool = cells.filter((i) => i !== center && i !== start);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -47,57 +61,69 @@ export function lampPlan(level: number, seed = 0): Lamp[] {
     const group: LampGroup =
       k === 0 ? 1 : r < steady ? 0 : r < failing ? 1 : r < dying ? 2 : 3;
     const p = at(id);
-    // Encostada para um lado do corredor, nunca alinhada demais.
     const side = neighbors[id].length > 2 ? 0 : 0.5;
     return {
       cell: id,
       x: p.x + (random() - 0.5) * side,
       z: p.z + (random() - 0.5) * side,
       group,
+      alongX: !(open(id + 1) || open(id - 1)),
+      phase: random() * 100,
     };
   });
 }
 
 /**
- * Mapa de luz do andar: um canal por grupo de lâmpada. Só ilumina o que a
- * lâmpada enxerga, então nada vaza para o corredor vizinho, e o custo no
- * quadro é uma única leitura de textura.
+ * O que cada lâmpada enxerga do andar. Vermelho: quanto do tubo é visível
+ * daquele ponto (as bordas saem macias); verde: qual lâmpada é. A queda e o
+ * ângulo da luz ficam no shader, por pixel; nada vaza pelas paredes.
  */
 export function bakeLamps(lamps: Lamp[]) {
   const size = lampSize,
     data = new Uint8Array(size * size * 4),
+    best = new Float32Array(size * size),
     texel = cell / lampTexels,
     lit = new Uint8Array(size * size);
   const world = (k: number) => (k + 0.5) * texel - cell / 2;
-  const isOpen = (x: number, z: number) =>
-    open(Math.floor(z / lampTexels) * N + Math.floor(x / lampTexels));
+  const cellOf = (x: number, z: number) =>
+    Math.round(x / cell) + N * Math.round(z / cell);
   for (let z = 0; z < size; z++)
-    for (let x = 0; x < size; x++) lit[z * size + x] = Number(isOpen(x, z));
-  for (const lamp of lamps) {
+    for (let x = 0; x < size; x++)
+      lit[z * size + x] = Number(open(cellOf(world(x), world(z))));
+  lamps.forEach((lamp, index) => {
     const cx = Math.round((lamp.x + cell / 2) / texel),
       cz = Math.round((lamp.z + cell / 2) / texel),
-      r = Math.ceil(reach / texel);
+      r = Math.ceil(lampReach / texel);
     for (let z = Math.max(0, cz - r); z < Math.min(size, cz + r); z++)
       for (let x = Math.max(0, cx - r); x < Math.min(size, cx + r); x++) {
-        if (!lit[z * size + x]) continue;
-        const dx = world(x) - lamp.x,
-          dz = world(z) - lamp.z,
-          d = Math.hypot(dx, dz);
-        if (d >= reach) continue;
-        const parts = Math.ceil(d / (texel * 0.6));
-        let clear = true;
-        for (let k = 1; k < parts && clear; k++)
-          clear = open(
-            Math.round((lamp.x + (dx * k) / parts) / cell) +
-              N * Math.round((lamp.z + (dz * k) / parts) / cell),
-          );
-        if (!clear) continue;
-        const edge = 1 - (d / reach) ** 2,
-          value = (edge * edge) / (1 + (d / 2.4) ** 2);
-        const k = (z * size + x) * 4 + lamp.group;
-        data[k] = Math.min(255, data[k] + Math.round(value * 255));
+        const k = z * size + x;
+        if (!lit[k]) continue;
+        const wx = world(x),
+          wz = world(z),
+          d = Math.hypot(wx - lamp.x, wz - lamp.z);
+        if (d >= lampReach) continue;
+        let seen = 0;
+        for (const t of [-1, 0, 1]) {
+          const lx = lamp.x + (lamp.alongX ? t * lampHalf : 0),
+            lz = lamp.z + (lamp.alongX ? 0 : t * lampHalf),
+            parts = Math.max(1, Math.ceil(d / (texel * 0.7)));
+          let clear = true;
+          for (let j = 1; j < parts && clear; j++)
+            clear = open(
+              cellOf(
+                lx + ((wx - lx) * j) / parts,
+                lz + ((wz - lz) * j) / parts,
+              ),
+            );
+          if (clear) seen += 1 / 3;
+        }
+        const value = seen * (1 - d / lampReach);
+        if (value <= best[k]) continue;
+        best[k] = value;
+        data[k * 4] = Math.round(seen * 255);
+        data[k * 4 + 1] = index;
       }
-  }
+  });
   // A face da parede fica na divisa: copia dois texels para dentro dela.
   for (let pass = 0; pass < 2; pass++) {
     const filled = lit.slice();
@@ -116,27 +142,33 @@ export function bakeLamps(lamps: Lamp[]) {
 }
 
 function noise(n: number) {
-  const s = Math.sin(n * 127.1) * 43758.5453;
+  const s = Math.sin(n * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
 }
-/** Força de cada grupo agora. `calm` (movimento reduzido) não pisca. */
-export function lampPower(time: number, calm: boolean, out: number[]) {
-  if (calm) {
-    out[0] = 0.85;
-    out[1] = 0.6;
-    out[2] = 0.2;
-    out[3] = 0.55;
-    return out;
+/**
+ * Força da lâmpada agora. Um tubo velho passa a maior parte do tempo aceso;
+ * de tempos em tempos dá dois ou três trancos e volta esquentando.
+ * `calm` (movimento reduzido) não pisca.
+ */
+export function lampLevel(lamp: Lamp, time: number, calm: boolean) {
+  const { group, phase } = lamp;
+  if (calm) return [0.95, 0.7, 0.25, 0.55][group];
+  if (group === 3)
+    return 0.18 + 0.72 * Math.max(0, Math.sin(time * 1.6 + phase)) ** 2;
+  const t = time + phase * 7;
+  if (group === 0) return 0.97 + 0.03 * Math.sin(t * 2.3);
+  // Cada ciclo tem um tranco em hora própria; o resto do ciclo é estável.
+  const cycle = group === 1 ? 6.5 : 8,
+    turn = Math.floor(t / cycle),
+    into = t - turn * cycle,
+    at0 = 0.6 + noise(turn + phase) * (cycle - 3),
+    age = into - at0;
+  if (group === 2) {
+    if (age < 0 || age > 0.9) return 0.04;
+    return noise(Math.floor(age * 14) + turn + phase) < 0.5 ? 0.75 : 0.08;
   }
-  out[0] = 0.86 + 0.05 * Math.sin(time * 31);
-  // Falhando: segundos acesa, depois uma rajada de gagueira.
-  const window = Math.floor(time / 1.9),
-    bad = noise(window) < 0.42;
-  out[1] = bad ? (noise(Math.floor(time * 15)) < 0.45 ? 0.08 : 0.82) : 0.78;
-  // Quase morta: escuro, com um estalo de reator de vez em quando.
-  const tick = time % 5.3;
-  out[2] =
-    tick < 0.55 ? (noise(Math.floor(time * 19) + 3) < 0.5 ? 0.95 : 0.1) : 0.03;
-  out[3] = 0.22 + 0.62 * Math.max(0, Math.sin(time * 1.7)) ** 2;
-  return out;
+  if (age < 0) return 0.9;
+  if (age < 0.55)
+    return noise(Math.floor(age * 13) + turn + phase) < 0.55 ? 0.12 : 0.8;
+  return 0.9 - 0.45 * Math.exp(-(age - 0.55) * 2.2);
 }

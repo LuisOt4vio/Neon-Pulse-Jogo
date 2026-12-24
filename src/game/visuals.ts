@@ -15,8 +15,16 @@ import {
   signSites,
   start,
 } from "./maze";
-import { bakeLamps, lampPlan, lampPower, lampSize } from "./lamps";
-import { dressing, lampTilt } from "./dressing";
+import {
+  bakeLamps,
+  lampHalf,
+  lampLevel,
+  lampPlan,
+  lampReach,
+  lampSize,
+  maxLamps,
+} from "./lamps";
+import { dressing, lampHeight, lampTilt, muralLayers } from "./dressing";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
   // Facho de lanterna de mão: miolo quente, borda suave e um halo largo e
@@ -68,16 +76,29 @@ float npNeon(vec3 w){
 // Lâmpadas do andar, já calculadas num mapa. Com o Firewall por perto elas
 // se apagam em volta dele: a escuridão que anda pelo corredor é o aviso.
 uniform sampler2D lampMap;
-uniform vec4 lampPower;
-uniform vec3 lampTint;
+uniform vec4 lampAt[${maxLamps}];
+uniform vec3 lampNow[${maxLamps}];
 float npDread(vec3 w){
  float near=neonThreat.z*(1.-smoothstep(3.,14.,distance(w.xz,neonThreat.xy)));
  float tr=npHash(floor(neonClock*17.)+3.);
  return 1.-near*mix(.94-.5*step(.74,tr),.6,neonCalm);
 }
-vec3 npLamp(vec3 w){
- vec4 m=texture2D(lampMap,(w.xz/${glsl(cell)}+.5)/${glsl(N)});
- return (lampTint*dot(m.rgb,lampPower.rgb)*2.5+vec3(2.3,.1,.06)*m.a*lampPower.a)*npDread(w);
+// Luz de um tubo: o mapa diz qual lâmpada este ponto enxerga e quanto dela;
+// a queda sai da distância real até o ponto mais próximo do tubo.
+vec3 npLamp(vec3 w,vec3 n){
+ vec2 uv=(w.xz/${glsl(cell)}+.5)/${glsl(N)};
+ float seen=texture2D(lampMap,uv).r;
+ if(seen<.004)return vec3(0.);
+ int k=int(texelFetch(lampMap,ivec2(uv*${glsl(lampSize)}),0).g*255.+.5);
+ vec4 lamp=lampAt[k];
+ vec2 along=lamp.zw*clamp(dot(w.xz-lamp.xy,lamp.zw),-${glsl(lampHalf)},${glsl(lampHalf)});
+ vec3 d=vec3(lamp.x+along.x,${glsl(lampHeight)},lamp.y+along.y)-w;
+ float r2=dot(d,d);
+ float far=max(0.,1.-r2/${glsl(lampReach * lampReach)});
+ float lit=max(0.,(dot(n,d)*inversesqrt(r2)+.22)/1.22);
+ // A calha tapa o que está acima do tubo; sobra o rebatido das paredes.
+ lit*=smoothstep(-.12,.35,d.y);
+ return lampNow[k]*(seen*far*far*(lit*8.5/(r2+1.6)+.06));
 }
 // Ruído de volume para sujar peças sem gastar textura.
 float npGrain(vec3 p){
@@ -101,6 +122,33 @@ float flashlight(float r2,float cone){
    range*=2.-range;
    return beam.z*cone*range*range/(r2*sqrt(sqrt(r2)));
  #endif
+}
+`;
+const muralGLSL = `
+uniform sampler2D inkAtlas;
+uniform highp sampler2D inkFaces;
+varying vec3 npLocal;
+flat varying ivec2 npFaceId;
+vec4 npMural(){
+ vec4 ink=vec4(0.);
+ vec2 dx=dFdx(npLocal.xy),dy=dFdy(npLocal.xy);
+ for(int k=0;k<${muralLayers};k++){
+  ivec2 id=npFaceId+ivec2(k,0);
+  vec4 box=texelFetch(inkFaces,id+ivec2(0,1),0);
+  if(box.z<=0.)break;
+  vec4 turn=texelFetch(inkFaces,id+ivec2(0,2),0);
+  mat2 spin=mat2(turn.x,-turn.y,turn.y,turn.x);
+  vec2 q=spin*(npLocal.xy-box.xy)/box.zw+.5;
+  if(q.x<=0.||q.y<=0.||q.x>=1.||q.y>=1.)continue;
+  vec4 rect=texelFetch(inkFaces,id,0);
+  vec2 scale=rect.zw/box.zw;
+  vec4 c=textureGrad(inkAtlas,rect.xy+q*rect.zw,spin*dx*scale,spin*dy*scale);
+  // Nas frestas fundas entra menos tinta do que nas faces salientes.
+  c.a=smoothstep(.04,.72,c.a)*mix(.62,1.,smoothstep(.0,.05,npLocal.z));
+  ink.rgb=mix(ink.rgb,c.rgb*turn.z,ink.a>0.?c.a:1.);
+  ink.a=max(ink.a,c.a);
+ }
+ return ink;
 }
 `;
 export function haloTexture() {
@@ -255,8 +303,13 @@ export function architecture(
   const lampMap = new T.DataTexture(bakeLamps(lamps), lampSize, lampSize);
   lampMap.magFilter = lampMap.minFilter = T.LinearFilter;
   lampMap.needsUpdate = true;
-  const power = new T.Vector4(),
-    powerNow = [0, 0, 0, 0];
+  const lampAt = Array.from({ length: maxLamps }, (_, i) => {
+    const lamp = lamps[i];
+    return lamp
+      ? new T.Vector4(lamp.x, lamp.z, +lamp.alongX, +!lamp.alongX)
+      : new T.Vector4();
+  });
+  const lampNow = Array.from({ length: maxLamps }, () => new T.Vector3());
   // Cada setor tem a sua luz doente.
   const lampTint = new T.Color(
     [0xb4dcc4, 0xe2b06a, 0xa8b4d0, 0xb6cc8c, 0x86b2dc, 0xd07a58, 0xe29a48][
@@ -347,8 +400,8 @@ export function architecture(
     neonCalm: calmUniform,
     neonClock: clock,
     lampMap: { value: lampMap },
-    lampPower: { value: power },
-    lampTint: { value: lampTint },
+    lampAt: { value: lampAt },
+    lampNow: { value: lampNow },
   };
   function corridorMetal(vertexColors: boolean, props = false, grimy = props) {
     const material = new T.MeshBasicMaterial({ vertexColors });
@@ -356,7 +409,7 @@ export function architecture(
       shader.uniforms.beam = beam;
       Object.assign(shader.uniforms, neonUniforms);
       shader.vertexShader =
-        "varying vec4 hardwareEye;varying vec3 npWorld;varying float npFace;\n" +
+        "varying vec4 hardwareEye;varying vec3 npWorld;varying vec3 npNormal;\n" +
         (props ? "attribute float glow;varying float npGlow;\n" : "") +
         shader.vertexShader.replace(
           "#include <project_vertex>",
@@ -364,13 +417,12 @@ export function architecture(
       vec3 facing=normalize(normalMatrix*normal);
       hardwareEye=vec4(mvPosition.xyz,max(0.,-dot(mvPosition.xyz,facing)));
       npWorld=(modelMatrix*vec4(transformed,1.)).xyz;
-      vec3 wn=normalize(mat3(modelMatrix)*normal);
-      npFace=.42+.4*max(0.,wn.y)+.2*abs(wn.x);
+      npNormal=mat3(modelMatrix)*normal;
       ${props ? "npGlow=glow;" : ""}`,
         );
       shader.fragmentShader =
         torchGLSL +
-        "\nvarying vec4 hardwareEye;varying vec3 npWorld;varying float npFace;\n" +
+        "\nvarying vec4 hardwareEye;varying vec3 npWorld;varying vec3 npNormal;\n" +
         (props ? "varying float npGlow;\n" : "") +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
@@ -389,8 +441,8 @@ export function architecture(
       float r2=max(.04,dot(tp,tp));
       float hit=flashlight(r2,torchCone(tp))*hardwareEye.w*1.65;
       hit/=1.+hit*.8;
-      outgoingLight*=vec3(.004,.005,.007)+hit*${props ? "vec3(.62,.61,.56)" : "vec3(.4,.47,.52)"}+npLamp(npWorld)*npFace*${props ? ".5" : ".34"}${props ? "+npGlow*npStatic(npWorld)*npDread(npWorld)" : ""};
-      ${grimy ? "outgoingLight+=slick*(hit*vec3(.8,.72,.66)+npLamp(npWorld));" : ""}
+      outgoingLight*=vec3(.004,.005,.007)+hit*${props ? "vec3(.62,.61,.56)" : "vec3(.4,.47,.52)"}+npLamp(npWorld,normalize(npNormal))*${props ? "1.5" : "1.1"}${props ? "+npGlow*npStatic(npWorld)*npDread(npWorld)" : ""};
+      ${grimy ? "outgoingLight+=slick*(hit*vec3(.8,.72,.66)+npLamp(npWorld,normalize(npNormal)));" : ""}
 
       #include <opaque_fragment>`,
         );
@@ -402,6 +454,42 @@ export function architecture(
   const updateHardware = corridorHardware(scene, corridorMetal(true), H);
   const hardwareVisible = new Uint8Array(N * N);
   const variants: ((q: Quality) => void)[] = [];
+  // Pinturas das paredes: uma linha de dados por face, lida no shader dos
+  // racks. A tinta cai sobre gavetas, trilhos e cabos em vez de pairar.
+  const decor = dressing(level, seed, lamps, quality === "low");
+  const inkWidth = N * 4 * muralLayers,
+    inkData = new Float32Array(inkWidth * N * 3 * 4),
+    inkCount = new Map<number, number>();
+  for (const m of decor.murals) {
+    const column = ((m.cell % N) * 4 + m.wall) * muralLayers,
+      row = Math.floor(m.cell / N) * 3,
+      id = row * inkWidth + column,
+      layer = inkCount.get(id) ?? 0;
+    inkCount.set(id, layer + 1);
+    const write = (line: number, values: number[]) =>
+      inkData.set(values, ((row + line) * inkWidth + column + layer) * 4);
+    const [x, y, w, h] = m.rect;
+    write(0, [
+      (x + 2) / 1024,
+      1 - (y + h - 2) / 2048,
+      (w - 4) / 1024,
+      (h - 4) / 2048,
+    ]);
+    write(1, [m.x, m.y, m.w, m.h]);
+    write(2, [Math.cos(m.turn), Math.sin(m.turn), m.tone, 0]);
+  }
+  const inkFaces = new T.DataTexture(
+    inkData,
+    inkWidth,
+    N * 3,
+    T.RGBAFormat,
+    T.FloatType,
+  );
+  inkFaces.needsUpdate = true;
+  const inkUniforms = {
+    inkAtlas: { value: decor.map },
+    inkFaces: { value: inkFaces },
+  };
   // `backing` é a chapa atrás dos racks: fica quase apagada para que as
   // frestas entre módulos e as quinas leiam como sombra sólida, nunca como um
   // vão iluminado atrás da parede.
@@ -427,9 +515,9 @@ export function architecture(
       s.uniforms.beam = beam;
       s.uniforms.clock = clock;
       s.uniforms.alarm = { value: alarm };
-      Object.assign(s.uniforms, neonUniforms);
+      Object.assign(s.uniforms, neonUniforms, inkUniforms);
       s.vertexShader =
-        "varying vec4 eye;\nvarying vec3 npWorld;\n#ifdef USE_INSTANCING\nattribute float alloy;\n#endif\n" +
+        "varying vec4 eye;\nvarying vec3 npWorld;varying vec3 npNormal;\n#ifdef USE_INSTANCING\nattribute float alloy;\nvarying vec3 npLocal;flat varying ivec2 npFaceId;\n#endif\n" +
         (!floor ? "varying float wire;\n" : "") +
         (floor
           ? "attribute vec4 sides; attribute vec2 tileUv; varying vec4 mask; varying vec2 tileLocal;"
@@ -446,14 +534,22 @@ export function architecture(
         #ifdef USE_INSTANCING
           wire=alloy;
           mat3 axes=mat3(instanceMatrix);
+          // Qual parede é esta: a célula de onde ela é vista e o lado.
+          vec3 facing=normalize(axes[2]);
+          ivec2 spot=ivec2(floor((instanceMatrix[3].xz+facing.xz*${glsl(cell / 2)})/${glsl(cell)}+.5));
+          int side=abs(facing.z)>.5?(facing.z>0.?0:2):(facing.x<0.?1:3);
+          npFaceId=ivec2((spot.x*4+side)*${muralLayers},spot.y*3);
+          npLocal=vec3(position.x,position.y+${glsl(H / 2)},position.z);
           vec3 axisLength=vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
           vec3 n=normalize(mat3(modelViewMatrix)*axes*(normal/max(axisLength,vec3(.003))));
           // Faces laterais das trilhas (normal.z ~ 0) ficam na sombra: antes
           // recebiam a mesma luz da frente e viravam frestas claras nas quinas.
+          npNormal=axes*(normal/max(axisLength,vec3(.003)));
           float rimFace=mix(.08,1.,smoothstep(.12,.68,abs(normal.z)));
           eye=vec4(mvPosition.xyz,abs(dot(mvPosition.xyz,n))*rimFace);
         #else
           ${floor ? "" : "wire=0.;"}
+          npNormal=mat3(modelMatrix)*normal;
           eye=vec4(mvPosition.xyz,abs(dot(position-cameraPosition,normal)));
         #endif
         ${floor ? "mask=sides; tileLocal=tileUv;" : ""}`,
@@ -461,12 +557,22 @@ export function architecture(
       s.fragmentShader =
         (quality === "low" ? "#define NP_LEAN\n" : "") +
         torchGLSL +
-        "\nvarying vec4 eye;varying vec3 npWorld;" +
+        "\nvarying vec4 eye;varying vec3 npWorld;varying vec3 npNormal;" +
+        (floor || backing ? "" : muralGLSL) +
         (!floor ? "varying float wire;" : "") +
         "uniform vec3 neon;uniform float clock;uniform vec2 alarm;" +
         (floor ? "varying vec4 mask; varying vec2 tileLocal;" : "") +
         "\n" +
         s.fragmentShader
+          .replace(
+            "#include <map_fragment>",
+            floor || backing
+              ? "#include <map_fragment>"
+              : `#include <map_fragment>
+        vec4 ink=npMural();
+        diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a);
+        diffuseColor.a*=1.-ink.a;`,
+          )
           .replace(
             "#include <shadowmap_pars_fragment>",
             "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>",
@@ -499,6 +605,7 @@ export function architecture(
           // Cabos usam UV neutro (0.5,0.5); sem essa cor fixa o texel claro
           // do atlas virava uma faixa cinza que parecia um vão na parede.
           albedo=wire>1.5?vec3(.085,.04,.018):vec3(.024,.033,.045);
+          ${backing ? "" : "albedo=mix(albedo,ink.rgb,ink.a);"}
           diffuseColor.rgb=albedo;
           diffuseColor.a=0.;
         }
@@ -537,8 +644,9 @@ export function architecture(
         outgoingLight+=neon*(diffuseColor.a*.24*strip+led*.016*alarm.x);
         `
         }
-        outgoingLight+=albedo*npLamp(npWorld)*${floor ? ".42" : "(.16+.4*smoothstep(0.,3.4,npWorld.y))"}${backing ? "*.4" : ""};
-        ${floor ? "outgoingLight+=diffuseColor.a*npLamp(npWorld)*.02;" : ""}
+        vec3 lampLight=npLamp(npWorld,normalize(npNormal));
+        outgoingLight+=albedo*lampLight*${floor ? "1.5" : backing ? ".45" : "1.7"};
+        ${floor ? "outgoingLight+=diffuseColor.a*lampLight*.05;" : ""}
         outgoingLight+=vec3(.00010,.00014,.00020);
         #include <opaque_fragment>
       `,
@@ -583,7 +691,6 @@ export function architecture(
   ];
   const visible = new Uint8Array(N * N);
   // Objetos e pinturas do setor: duas malhas, recortadas por célula.
-  const decor = dressing(level, seed, lamps, quality === "low");
   const props = new T.Mesh(decor.solid, corridorMetal(true, true));
   props.name = "floor-props";
   const paintings = corridorMetal(true, true, false);
@@ -597,61 +704,70 @@ export function architecture(
   decals.renderOrder = 1;
   updates.push(decor.update);
   scene.add(props, decals);
-  // Tubos acesos e o feixe de poeira embaixo de cada um.
-  function lampMesh(geometry: T.BufferGeometry, shaft: boolean) {
-    const masks = new Float32Array(lamps.length * 4);
-    lamps.forEach((lamp, i) => (masks[i * 4 + lamp.group] = 1));
-    geometry.setAttribute("mask", new T.InstancedBufferAttribute(masks, 4));
-    const material = new T.MeshBasicMaterial(
-      shaft
-        ? { transparent: true, depthWrite: false, blending: T.AdditiveBlending }
-        : {},
-    );
-    material.customProgramCacheKey = () => (shaft ? "lamp-shaft" : "lamp-tube");
-    material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, neonUniforms, { beam });
-      s.vertexShader =
-        "attribute vec4 mask;varying vec4 npMask;varying vec3 npWorld;varying vec2 npShaft;\n" +
-        s.vertexShader.replace(
-          "#include <project_vertex>",
-          `#include <project_vertex>
-        npMask=mask;
-        npWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
-        vec3 vn=normalize(normalMatrix*mat3(instanceMatrix)*normal);
-        npShaft=vec2(uv.y,abs(dot(vn,normalize(mvPosition.xyz))));`,
-        );
-      s.fragmentShader =
-        torchGLSL +
-        "varying vec4 npMask;varying vec3 npWorld;varying vec2 npShaft;\n" +
-        s.fragmentShader.replace(
-          "#include <opaque_fragment>",
-          `float on=dot(npMask,lampPower)*npDread(npWorld);
-        outgoingLight=mix(lampTint,vec3(1.,.07,.04),npMask.a)*on;
-        ${shaft ? "outgoingLight*=.085*npShaft.x*npShaft.x*npShaft.y*npShaft.y;" : "outgoingLight=outgoingLight*1.1+.004;"}
-        #include <opaque_fragment>`,
-        );
-    };
-    const mesh = new T.InstancedMesh(geometry, material, lamps.length);
-    const pose = new T.Object3D();
-    lamps.forEach((lamp, i) => {
-      const along = open(lamp.cell + 1) || open(lamp.cell - 1);
-      pose.position.set(lamp.x, shaft ? (H - 0.72) / 2 : H - 0.715, lamp.z);
-      pose.rotation.set(0, along ? 0 : Math.PI / 2, shaft ? 0 : lampTilt(lamp));
-      pose.updateMatrix();
-      mesh.setMatrixAt(i, pose.matrix);
-    });
-    mesh.frustumCulled = false;
-    mesh.name = shaft ? "lamp-shafts" : "lamp-tubes";
-    mesh.renderOrder = shaft ? 3 : 0;
-    scene.add(mesh);
-    return mesh;
-  }
-  lampMesh(new T.BoxGeometry(1.36, 0.045, 0.13), false);
-  const shafts = lampMesh(
-    new T.CylinderGeometry(0.55, 1.75, H - 0.72, 20, 1, true),
-    true,
+  // Tubos acesos. Somem junto com a célula: antes continuavam desenhados
+  // além do alcance das paredes e boiavam no escuro.
+  const tubes = new T.InstancedMesh(
+    new T.BoxGeometry(lampHalf * 2, 0.04, 0.05),
+    new T.MeshBasicMaterial(),
+    lamps.length,
   );
-  shafts.visible = quality !== "low";
+  const tubePose = new T.Object3D();
+  lamps.forEach((lamp, i) => {
+    tubePose.position.set(lamp.x, lampHeight, lamp.z);
+    tubePose.rotation.set(0, lamp.alongX ? 0 : Math.PI / 2, 0);
+    tubePose.rotateZ(lampTilt(lamp));
+    tubePose.updateMatrix();
+    tubes.setMatrixAt(i, tubePose.matrix);
+    tubes.setColorAt(i, new T.Color(0));
+  });
+  tubes.frustumCulled = false;
+  tubes.name = "lamp-tubes";
+  // Ar iluminado: um plano por lâmpada, sempre de frente para a câmera, com
+  // halo no tubo e um cone macio que se apaga antes das bordas e com a
+  // distância. Não usa a névoa da cena, que somaria cor no lugar de apagar.
+  const airShow = new Float32Array(lamps.length);
+  const airGeometry = new T.PlaneGeometry(1, 1);
+  const airSeen = new T.InstancedBufferAttribute(airShow, 1);
+  airGeometry.setAttribute("seen", airSeen);
+  const air = new T.InstancedMesh(
+    airGeometry,
+    new T.ShaderMaterial({
+      uniforms: { lampAt: { value: lampAt }, lampNow: { value: lampNow } },
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader: `attribute float seen;uniform vec4 lampAt[${maxLamps}];uniform vec3 lampNow[${maxLamps}];
+varying vec2 p;varying vec3 tone;varying float span;
+void main(){
+ vec4 lamp=lampAt[gl_InstanceID];
+ vec2 look=lamp.xy-cameraPosition.xz;float d=length(look);
+ vec2 right=vec2(-look.y,look.x)/max(d,.01);
+ p=vec2(position.x*5.2,(position.y+.5)*${glsl(H - 0.12)});
+ span=abs(dot(right,lamp.zw))*${glsl(lampHalf)};
+ tone=lampNow[gl_InstanceID]*seen*exp(-d*d*.0024)*smoothstep(1.1,3.6,d);
+ gl_Position=projectionMatrix*viewMatrix*vec4(lamp.x+right.x*p.x,p.y,lamp.y+right.y*p.x,1.);
+}`,
+      fragmentShader: `varying vec2 p;varying vec3 tone;varying float span;
+float grain(vec2 v){return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453);}
+void main(){
+ float side=max(0.,abs(p.x)-span),drop=${glsl(lampHeight)}-p.y;
+ float halo=exp(-length(vec2(side,drop))*4.2)*.34;
+ float wide=.12+max(0.,drop)*.3;
+ float cone=exp(-side*side/(wide*wide))*smoothstep(0.,.25,drop)*exp(-max(0.,drop)*.8)*.085;
+ float rim=1.-smoothstep(.8,2.55,abs(p.x));
+ float a=(halo+cone)*rim+(grain(gl_FragCoord.xy)-.5)*.004;
+ gl_FragColor=vec4(tone*max(0.,a),1.);
+ #include <colorspace_fragment>
+}`,
+    }),
+    lamps.length,
+  );
+  air.frustumCulled = false;
+  air.name = "lamp-air";
+  air.renderOrder = 3;
+  scene.add(tubes, air);
+  const lampColor = new T.Color(),
+    lampRed = new T.Color(1, 0.055, 0.035);
 
   const trim = new T.LineSegments(edge, border);
   const wallMesh = new T.Mesh(wall, metal(false, true));
@@ -857,8 +973,32 @@ export function architecture(
     scale: number;
   }[] = [];
   function sway(time: number) {
-    lampPower(time, calmUniform.value > 0.5, powerNow);
-    power.fromArray(powerNow).multiplyScalar(Math.min(1, alarm.x));
+    const still = calmUniform.value > 0.5;
+    for (let i = 0; i < lamps.length; i++) {
+      const lamp = lamps[i];
+      // Com o Firewall chegando, cada lâmpada por perto falha e morre.
+      const near =
+        threat.z *
+        (1 -
+          T.MathUtils.smoothstep(
+            Math.hypot(lamp.x - threat.x, lamp.z - threat.y),
+            4,
+            14,
+          ));
+      const gasp = !still && hash01(Math.floor(time * 15) + i * 7.3) > 0.8;
+      const level =
+        lampLevel(lamp, time, still) *
+        Math.min(1, alarm.x) *
+        (1 - near * (gasp ? 0.35 : 0.94));
+      lampColor
+        .copy(lamp.group === 3 ? lampRed : lampTint)
+        .multiplyScalar(level);
+      lampNow[i].set(lampColor.r, lampColor.g, lampColor.b);
+      // O tubo é claro no miolo; apagado, sobra um cinza quase preto.
+      lampColor.multiplyScalar(1.5).addScalar(0.45 * level * level + 0.004);
+      tubes.setColorAt(i, lampColor.multiplyScalar(airShow[i] || 0.0001));
+    }
+    if (tubes.instanceColor) tubes.instanceColor.needsUpdate = true;
     const count = cableList.length,
       calm = calmUniform.value,
       motion = 1 - 0.78 * calm;
@@ -888,6 +1028,7 @@ export function architecture(
     beam: beam.value,
     dispose() {
       lampMap.dispose();
+      inkFaces.dispose();
       decor.map.dispose();
     },
     textures(q: Quality) {
@@ -897,7 +1038,6 @@ export function architecture(
         old.dispose();
       }
       quality = q;
-      shafts.visible = q !== "low";
       last = -1;
       for (const configure of variants) configure(q);
     },
@@ -1035,6 +1175,8 @@ export function architecture(
         if (mount && dx * dx + dz * dz <= (quality === "high" ? 49 : 36))
           local.push(mount);
       }
+      lamps.forEach((lamp, i) => (airShow[i] = visible[lamp.cell]));
+      airSeen.needsUpdate = true;
       updateHardware(hardwareVisible);
       for (const update of updates) update(visible);
     },

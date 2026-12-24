@@ -6,6 +6,7 @@ import {
   cells,
   center,
   clueSite,
+  distance,
   N,
   neighbors,
   open,
@@ -18,6 +19,8 @@ import {
 import { nearby } from "./hardware";
 import { mixSeed, seeded } from "./variation";
 import type { Lamp } from "./lamps";
+import { propDeck } from "./propDeck";
+import { propCards, propKit, type PropName } from "./props";
 
 // Tudo o que faz um andar parecer abandonado às pressas: portas soldadas,
 // paredes arrombadas, macas, sacos, recados. Vira duas malhas por andar
@@ -25,8 +28,8 @@ import type { Lamp } from "./lamps";
 const steps = [-N, 1, N, -1];
 const H = 4.15;
 type Random = () => number;
-const shade = (hex: number) => new T.Color(hex);
-const paint = {
+export const shade = (hex: number) => new T.Color(hex);
+export const paint = {
   steel: shade(0x59646a),
   dark: shade(0x22282c),
   rust: shade(0x3f2a1e),
@@ -41,7 +44,21 @@ const paint = {
   paper: shade(0x6f6853),
   card: shade(0x54452f),
   screen: shade(0x33443f),
-  blood: shade(0x3d0907),
+  skin: shade(0x6b5d50),
+  gown: shade(0x4d5a56),
+  strap: shade(0x33261a),
+  green: shade(0x24382e),
+  glass: shade(0x4a5a5a),
+  plastic: shade(0x4b4a42),
+  locker: shade(0x34423f),
+  dress: shade(0x5a2a2c),
+  doll: shade(0x85776a),
+  hair: shade(0x1b130e),
+  wax: shade(0x7a705a),
+  flame: shade(0xffa244),
+  glow: shade(0xff2a18),
+  hazard: shade(0x6b5320),
+  black: shade(0x050607),
   torn: shade(0x343b3e),
 };
 const messages = [
@@ -59,7 +76,7 @@ const messages = [
   ["EU FUI A PRIMEIRA", "ELA AINDA BATE", "FECHA A PORTA", "NÃO ACABA"],
 ];
 
-// Atlas 1024 x 1536: [x, y, largura, altura] de cada pintura.
+// Atlas 1024 x 2048: [x, y, largura, altura] de cada pintura.
 const tiles = {
   gateA: [0, 0, 512, 512],
   gateB: [512, 0, 512, 512],
@@ -74,13 +91,18 @@ const tiles = {
   say1: [512, 1024, 512, 256],
   say2: [0, 1280, 512, 256],
   say3: [512, 1280, 512, 256],
+  pool2: [0, 1536, 256, 256],
+  pool3: [256, 1536, 256, 256],
+  tally: [512, 1536, 256, 256],
+  crayon: [768, 1536, 256, 256],
+  eyes: [0, 1792, 256, 256],
 } as const;
-type Tile = keyof typeof tiles;
+export type Tile = keyof typeof tiles;
 
 function atlas(level: number, scale: number) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024 * scale;
-  canvas.height = 1536 * scale;
+  canvas.height = 2048 * scale;
   const p = canvas.getContext("2d")!;
   p.scale(scale, scale);
   const random = seeded(mixSeed(0xb100d, level));
@@ -262,6 +284,111 @@ function atlas(level: number, scale: number) {
       blob(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, r(1, 5), 0.8);
     }
   });
+  tile("pool2", () => {
+    // Poça comprida, com a borda já seca.
+    for (let i = 0; i < 20; i++)
+      blob(50 + i * 8, 128 + Math.sin(i * 0.4) * 26, r(12, 36), 0.45);
+    for (let i = 0; i < 9; i++) blob(r(30, 226), r(70, 186), r(2, 8), 0.7);
+  });
+  tile("pool3", () => {
+    // Gotas de alguém que ficou parado.
+    for (let i = 0; i < 46; i++) {
+      const a = r(0, 7),
+        d = 108 * random() ** 1.7;
+      blob(
+        128 + Math.cos(a) * d,
+        128 + Math.sin(a) * d,
+        r(2, 15) * (1.2 - d / 128),
+        0.75,
+      );
+    }
+  });
+  tile("tally", () => {
+    // Dias contados na unha.
+    p.lineCap = "round";
+    for (let row = 0; row < 4; row++)
+      for (let k = 0; k < 4; k++) {
+        const x = 24 + k * 56,
+          y = 22 + row * 58;
+        if (row === 3 && k === 2) break;
+        p.strokeStyle = "rgba(168,164,148,.72)";
+        for (let i = 0; i < 4; i++) {
+          p.lineWidth = r(2, 3.6);
+          p.beginPath();
+          p.moveTo(x + i * 9 + r(-2, 2), y + r(-3, 3));
+          p.lineTo(x + i * 9 + r(-2, 2), y + 38 + r(-4, 4));
+          p.stroke();
+        }
+        p.strokeStyle = blood(0.8);
+        p.beginPath();
+        p.moveTo(x - 7, y + 32);
+        p.lineTo(x + 36, y + 7);
+        p.stroke();
+      }
+  });
+  tile("crayon", () => {
+    // Desenho de criança: ela, a casa e o que fica atrás.
+    p.lineCap = "round";
+    const line = (color: string, width: number, points: number[]) => {
+      p.strokeStyle = color;
+      p.lineWidth = width;
+      for (let k = 0; k < 2; k++) {
+        p.beginPath();
+        for (let i = 0; i < points.length; i += 2)
+          p[i ? "lineTo" : "moveTo"](
+            points[i] + r(-2, 2),
+            points[i + 1] + r(-2, 2),
+          );
+        p.stroke();
+      }
+    };
+    const chalk = "rgba(176,166,138,.8)",
+      red = "rgba(138,30,22,.85)",
+      black = "rgba(5,5,6,.96)";
+    line(chalk, 3, [24, 206, 24, 146, 58, 112, 92, 146, 92, 206, 24, 206]);
+    p.strokeStyle = chalk;
+    p.beginPath();
+    p.arc(126, 152, 11, 0, 7);
+    p.stroke();
+    line(chalk, 3, [126, 163, 126, 190, 116, 208]);
+    line(chalk, 3, [126, 190, 137, 208]);
+    line(chalk, 3, [112, 174, 141, 174]);
+    for (let i = 0; i < 40; i++)
+      line(black, 4, [r(176, 206), r(60, 90), r(172, 214), r(120, 208)]);
+    for (let i = 0; i < 14; i++)
+      line(black, 5, [
+        190 + r(-17, 17),
+        48 + r(-15, 15),
+        190 + r(-17, 17),
+        48 + r(-15, 15),
+      ]);
+    line(black, 5, [182, 104, 146, 150, 138, 172]);
+    line(black, 5, [204, 104, 230, 154, 236, 186]);
+    for (const x of [183, 198]) {
+      p.fillStyle = red;
+      p.beginPath();
+      p.arc(x, 46, 4.4, 0, 7);
+      p.fill();
+    }
+    line(red, 3, [176, 60, 184, 66, 192, 61, 200, 67, 207, 60]);
+  });
+  tile("eyes", () => {
+    for (let i = 0; i < 11; i++) {
+      const x = 34 + (i % 4) * 62 + r(-9, 9),
+        y = 40 + Math.floor(i / 4) * 78 + r(-13, 13),
+        q = r(17, 29);
+      p.strokeStyle = blood(0.9);
+      p.lineWidth = r(3, 5);
+      p.beginPath();
+      p.moveTo(x - q, y);
+      p.quadraticCurveTo(x, y - q * 0.95, x + q, y);
+      p.quadraticCurveTo(x, y + q * 0.85, x - q, y);
+      p.stroke();
+      blob(x + r(-3, 3), y, q * 0.33, 0.95);
+      if (random() < 0.6)
+        run(x + r(-6, 6), y + q * 0.4, r(20, 60), r(2, 4), 0.7);
+    }
+  });
   tile("splat", () => {
     for (let i = 0; i < 12; i++)
       blob(120 + r(-26, 26), 92 + r(-24, 24), r(9, 34), 0.7);
@@ -425,10 +552,24 @@ function atlas(level: number, scale: number) {
 }
 
 type Batch = { parts: T.BufferGeometry[]; ids: number[] };
+/** Tinta de uma parede, projetada no relevo pelo material dos racks. */
+export type Mural = {
+  cell: number;
+  wall: number;
+  rect: readonly number[];
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  turn: number;
+  tone: number;
+};
+export const muralLayers = 3;
 export type Dressing = {
   solid: T.BufferGeometry;
   decals: T.BufferGeometry;
   map: T.CanvasTexture;
+  murals: Mural[];
   update: (visible: Uint8Array) => void;
 };
 
@@ -442,8 +583,10 @@ export function dressing(
   const r = (a: number, b: number) => a + random() * (b - a);
   const solids: Batch = { parts: [], ids: [] },
     decals: Batch = { parts: [], ids: [] };
+  const murals: Mural[] = [];
   let place = new T.Matrix4(),
-    here = 0;
+    here = 0,
+    facing = 0;
   const color = new T.Color();
   function put(
     geometry: T.BufferGeometry,
@@ -510,7 +653,7 @@ export function dressing(
       uv.setXY(
         i,
         (tx + 2 + uv.getX(i) * (tw - 4)) / 1024,
-        1 - (ty + 2 + (1 - uv.getY(i)) * (th - 4)) / 1536,
+        1 - (ty + 2 + (1 - uv.getY(i)) * (th - 4)) / 2048,
       );
     set(g);
     g.applyMatrix4(place);
@@ -527,6 +670,7 @@ export function dressing(
     const angle = (-steps.indexOf(step) * Math.PI) / 2,
       { x, z } = at(id);
     here = id;
+    facing = steps.indexOf(step);
     place = new T.Matrix4()
       .makeRotationY(angle)
       .setPosition(
@@ -541,6 +685,32 @@ export function dressing(
       { x, z } = at(id);
     here = id;
     place = new T.Matrix4().makeRotationY(angle).setPosition(x, 0, z);
+  }
+  function mural(
+    name: Tile,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    turn = 0,
+    tone = 1,
+  ) {
+    const mine = murals.filter((m) => m.cell === here && m.wall === facing);
+    if (mine.length >= muralLayers) return;
+    // A tinta não passa da quina: a parede vizinha não continuaria o desenho.
+    const room = cell / 2 - 0.05 - w / 2;
+    x = room > 0 ? Math.max(-room, Math.min(room, x)) : 0;
+    murals.push({
+      cell: here,
+      wall: facing,
+      rect: tiles[name],
+      x,
+      y,
+      w,
+      h,
+      turn,
+      tone,
+    });
   }
   const flat =
     (x: number, z: number, y: number, turn = 0) =>
@@ -643,16 +813,6 @@ export function dressing(
         i ? paint.cable : paint.copper,
       );
     }
-    decal(
-      "claws",
-      1.1,
-      1.3,
-      (g) =>
-        void g
-          .rotateY(-Math.PI / 2)
-          .translate(edge - 0.16, 1.7, 0)
-          .translate(0, 0, -edge + 0.12),
-    );
   }
 
   // ---- Paredes livres recebem os objetos do setor.
@@ -675,390 +835,47 @@ export function dressing(
     [walls[i], walls[j]] = [walls[j], walls[i]];
   }
 
-  // ---- Peças. Nada passa de 0,6 m da parede no chão: o corredor segue livre.
-  const bodyBag = (x: number, stained = true) => {
-    const g = new T.CapsuleGeometry(0.24, 1.3, 4, 11, 16);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      // Perfil de um corpo: cabeça, pescoço, ombros, quadril e pés.
-      const y = pos.getY(i),
-        bump = (at: number, w: number, h: number) =>
-          h * Math.exp(-(((y - at) / w) ** 2));
-      const a = Math.atan2(pos.getZ(i), pos.getX(i));
-      const k =
-        0.62 +
-        bump(0.7, 0.13, 0.12) -
-        bump(0.5, 0.07, 0.14) +
-        bump(0.27, 0.17, 0.44) +
-        bump(-0.12, 0.16, 0.24) -
-        bump(-0.85, 0.12, 0.12) +
-        0.06 * Math.sin(y * 37 + a * 3) * Math.sin(a * 5 + y * 9);
-      pos.setXYZ(i, pos.getX(i) * k * 1.2, y, pos.getZ(i) * k);
-    }
-    g.computeVertexNormals();
-    put(
-      g
-        .rotateZ(Math.PI / 2)
-        .rotateY(r(-0.07, 0.07))
-        .translate(x, 0.18, 0.41),
-      paint.bag,
-    );
-    tube(
-      [
-        [x - 0.72, 0.33, 0.43],
-        [x - 0.5, 0.3, 0.43],
-        [x - 0.27, 0.42, 0.44],
-        [x + 0.12, 0.38, 0.44],
-        [x + 0.75, 0.31, 0.43],
-      ],
-      0.012,
-      paint.bagEdge,
-      4,
-    );
-    box(0.11, 0.004, 0.07, x + 0.86, 0.09, 0.6, paint.paper, [0.3, 0.4, 0]);
-    if (stained)
-      decal("pool", 1.5, 0.95, flat(x + r(-0.3, 0.3), 0.62, 0.014, r(0, 3)));
-  };
-  const drip = () => {
-    const x = r(-1.3, 1.3);
-    // Suporte de soro com a bolsa escura e a mangueira solta.
-    box(0.035, 1.95, 0.035, x, 0.98, 0.37, paint.steel, [0, 0, r(-0.05, 0.05)]);
-    box(0.44, 0.03, 0.03, x, 1.93, 0.37, paint.steel);
-    box(0.4, 0.04, 0.06, x, 0.05, 0.37, paint.dark);
-    box(0.06, 0.04, 0.34, x, 0.05, 0.38, paint.dark);
-    box(0.17, 0.28, 0.05, x + 0.17, 1.74, 0.37, paint.flesh);
-    tube(
-      [
-        [x + 0.17, 1.6, 0.37],
-        [x + 0.26, 1.0, 0.43],
-        [x + 0.1, 0.3, 0.46],
-        [x + 0.5, 0.03, 0.55],
-      ],
-      0.011,
-      paint.vein,
-      4,
-    );
-  };
-  const gurney = () => {
-    // Maca tombada contra a parede, com as correias arrebentadas.
-    const lean = -0.24;
-    box(1.95, 0.72, 0.09, 0, 0.44, 0.36, paint.cloth, [lean, 0, 0]);
-    box(2.05, 0.05, 0.05, 0, 0.06, 0.5, paint.steel);
-    box(2.05, 0.05, 0.05, 0, 0.82, 0.3, paint.steel);
-    for (const x of [-0.9, 0.9]) {
-      box(0.045, 0.045, 0.32, x, 0.68, 0.46, paint.steel);
-      put(
-        new T.CylinderGeometry(0.075, 0.075, 0.04, 9)
-          .rotateX(Math.PI / 2)
-          .translate(x, 0.68, 0.6),
-        paint.cable,
-      );
-    }
-    for (const x of [-0.45, 0.35])
-      box(0.07, 0.6, 0.012, x, 0.32, 0.47, paint.rust, [-0.6, 0, r(-0.4, 0.4)]);
-    decal(
-      "splat",
-      0.9,
-      0.8,
-      (g) => void g.rotateX(lean).translate(-0.35, 0.46, 0.425),
-    );
-    decal("pool", 1.3, 0.8, flat(-0.3, 0.6, 0.014, 0.4));
-  };
-  const modules = () => {
-    // Gavetas de servidor arrancadas e fios à mostra.
-    for (let i = 0; i < 4; i++)
-      box(
-        r(0.5, 0.85),
-        0.12,
-        r(0.26, 0.38),
-        r(-1, 1),
-        0.07 + i * 0.09,
-        0.4,
-        i % 2 ? paint.steel : paint.dark,
-        [r(-0.1, 0.1), r(-0.35, 0.35), r(-0.12, 0.12)],
-      );
-    for (let i = 0; i < 6; i++) {
-      const x = r(-1.3, 1.3);
-      tube(
-        [
-          [x, r(1.2, 2.5), 0.2],
-          [x + r(-0.2, 0.2), 0.8, 0.34],
-          [x + r(-0.4, 0.4), 0.12, 0.44],
-          [x + r(-0.6, 0.6), 0.03, 0.56],
-        ],
-        r(0.014, 0.028),
-        i % 3 ? paint.cable : paint.copper,
-        4,
-      );
-    }
-  };
-  const boxes = () => {
-    let y = 0;
-    for (let i = 0; i < 3; i++) {
-      const h = r(0.26, 0.36);
-      box(
-        r(0.44, 0.54),
-        h,
-        0.34,
-        -0.7 + r(-0.07, 0.07),
-        y + h / 2,
-        0.4,
-        paint.card,
-        [0, r(-0.2, 0.2), 0],
-      );
-      y += h;
-    }
-    box(0.5, 0.32, 0.34, 0.45, 0.17, 0.41, paint.card, [0, 0.25, 0.09]);
-    for (let i = 0; i < 9; i++)
-      box(
-        0.2,
-        0.004,
-        0.28,
-        r(-1.4, 1.5),
-        0.012 + i * 0.002,
-        r(0.35, 0.6),
-        paint.paper,
-        [0, r(0, 3), 0],
-      );
-    for (let i = 0; i < 3; i++)
-      decal(
-        "sheet",
-        0.42,
-        0.42,
-        upright(
-          -0.6 + i * 0.55 + r(-0.1, 0.1),
-          r(1.35, 2),
-          0.235,
-          r(-0.2, 0.2),
-        ),
-      );
-  };
-  const monitors = () => {
-    // Banca de vigilância: a maioria morta, uma ainda ligada em chiado.
-    const live = Math.floor(r(0, 5));
-    for (let i = 0; i < 5; i++) {
-      const x = -1.05 + (i % 3) * 1 + (i > 2 ? 0.45 : 0),
-        y = i > 2 ? 2.45 : 1.72,
-        tilt = r(-0.12, 0.12);
-      box(0.78, 0.56, 0.12, x, y, 0.27, paint.dark, [0.12, 0, tilt]);
-      box(
-        0.66,
-        0.44,
-        0.012,
-        x,
-        y,
-        0.338,
-        i === live ? paint.screen : paint.cable,
-        [0.12, 0, tilt],
-        i === live ? 1.5 : 0,
-      );
-      if (i === live) {
-        // Alguém parado, perto demais da câmera.
-        const black = shade(0x020303);
-        put(
-          new T.CircleGeometry(0.085, 14)
-            .scale(0.8, 1.15, 1)
-            .translate(x + 0.05, y + 0.02, 0.364),
-          black,
-        );
-        put(
-          new T.CircleGeometry(0.17, 14, 0, Math.PI).translate(
-            x + 0.05,
-            y - 0.21,
-            0.363,
-          ),
-          black,
-        );
-        box(0.07, 0.12, 0.002, x + 0.05, y - 0.07, 0.362, black);
-      }
-    }
-    for (let i = 0; i < 4; i++) {
-      const x = r(-1.2, 1.2);
-      tube(
-        [
-          [x, 1.5, 0.27],
-          [x + r(-0.2, 0.2), 0.7, 0.31],
-          [x + r(-0.4, 0.4), 0.05, 0.4],
-        ],
-        0.018,
-        paint.cable,
-        4,
-      );
-    }
-  };
-  const sinew = (points: number[][], radius: number) => {
-    const curve = new T.CatmullRomCurve3(
-      points.map(([x, y, z]) => new T.Vector3(x, y, z)),
-    );
-    const rings = 22,
-      sides = 7,
-      g = new T.TubeGeometry(curve, rings, radius, sides),
-      pos = g.attributes.position,
-      normal = g.attributes.normal,
-      phase = r(0, 9);
-    for (let i = 0; i <= rings; i++) {
-      const u = i / rings,
-        knot =
-          0.55 * Math.sin(u * 17 + phase) * Math.sin(u * 41 + phase * 2) +
-          (1 - u) ** 6 * 1.4 -
-          u ** 5 * 0.8;
-      for (let j = 0; j <= sides; j++) {
-        const k = i * (sides + 1) + j,
-          lump = knot + 0.3 * Math.sin((j % sides) * 2.6 + u * 29 + phase);
-        pos.setXYZ(
-          k,
-          pos.getX(k) + normal.getX(k) * radius * lump,
-          pos.getY(k) + normal.getY(k) * radius * lump,
-          Math.max(0.17, pos.getZ(k) + normal.getZ(k) * radius * lump),
-        );
-      }
-    }
-    g.computeVertexNormals();
-    put(g, random() < 0.65 ? paint.flesh : paint.vein, 0, 0.75);
-  };
-  const growth = () => {
-    // Carne que cresceu pelos cabos: troncos, nódulos e raízes no piso.
-    const trunks = 6 + level;
-    for (let i = 0; i < trunks; i++) {
-      const x = r(-1.8, 1.8),
-        top = r(2.2, 3.9);
-      const bend = () => r(-0.35, 0.35);
-      sinew(
-        [
-          [x + bend(), 0.02, r(0.42, 0.58)],
-          [x, 0.3, 0.3],
-          [x + bend(), top * 0.45, 0.24],
-          [x + bend(), top * 0.8, 0.23],
-          [x + bend() * 1.8, top, 0.18],
-        ],
-        r(0.02, 0.085),
-      );
-    }
-    for (let i = 0; i < 9; i++) {
-      const s = r(0.06, 0.2);
-      put(
-        new T.IcosahedronGeometry(s, 1)
-          .scale(1, r(0.8, 1.7), 0.42)
-          .translate(r(-1.6, 1.6), r(0.3, 2.9), 0.22),
-        i % 4 ? paint.flesh : paint.bone,
-        0,
-        0.7,
-      );
-    }
-    decal("drip", 1.8, 1.7, upright(r(-0.8, 0.8), 1.5, 0.215));
-  };
-  const say = () => {
-    const k = Math.floor(random() * 4);
-    decal(
-      ("say" + k) as Tile,
-      2.9,
-      1.45,
-      upright(r(-0.4, 0.4), r(1.75, 2.05), 0.225, r(-0.05, 0.05)),
-      1.1,
-    );
-    if (random() < 0.6)
-      decal(
-        "hands",
-        0.95,
-        0.95,
-        upright(r(-1.4, 1.4), r(0.9, 1.2), 0.228, r(-0.2, 0.2)),
-        0.9,
-      );
-  };
-  const wound = () => {
-    decal(
-      random() < 0.5 ? "splat" : "claws",
-      1.7,
-      1.7,
-      upright(r(-0.9, 0.9), r(1.3, 1.9), 0.222, r(-0.3, 0.3)),
-    );
-    decal("pool", 1.5, 1, flat(r(-0.8, 0.8), 0.72, 0.013, r(0, 3)));
-  };
-  const bags = () => {
-    bodyBag(-0.95);
-    bodyBag(1.02, false);
-  };
-  // Cada setor tem a sua história. O número é o peso do sorteio.
-  const theme: [() => void, number][] = (
-    [
-      [
-        [gurney, 4],
-        [drip, 5],
-        [say, 3],
-        [wound, 2],
-        [() => bodyBag(0), 1],
-      ],
-      [
-        [modules, 7],
-        [say, 3],
-        [wound, 3],
-        [monitors, 1],
-        [() => bodyBag(0), 1],
-      ],
-      [
-        [bags, 6],
-        [() => bodyBag(0), 3],
-        [gurney, 3],
-        [drip, 2],
-        [say, 3],
-        [wound, 2],
-      ],
-      [
-        [boxes, 7],
-        [say, 4],
-        [wound, 2],
-        [modules, 1],
-        [() => bodyBag(0), 1],
-      ],
-      [
-        [monitors, 7],
-        [say, 4],
-        [wound, 3],
-        [boxes, 1],
-        [modules, 1],
-      ],
-      [
-        [growth, 7],
-        [modules, 2],
-        [say, 3],
-        [wound, 4],
-        [() => bodyBag(0), 2],
-      ],
-      [
-        [growth, 9],
-        [monitors, 1],
-        [say, 4],
-        [wound, 4],
-        [bags, 2],
-      ],
-    ] as [() => void, number][][]
-  )[level];
-  const total = theme.reduce((sum, [, w]) => sum + w, 0);
-  const density = (lean ? 0.18 : 0.29) + level * 0.012;
-  const used: number[] = [];
-  const quota = Math.round(walls.length * density);
+  // Os recados saem embaralhados e cada um aparece uma vez só.
+  const words = (["say0", "say1", "say2", "say3"] as Tile[])
+    .map((w) => ({ w, k: random() }))
+    .sort((a, b) => a.k - b.k)
+    .map(({ w }) => w);
+  const kit = propKit({
+    level,
+    random,
+    r,
+    put,
+    box,
+    tube,
+    decal,
+    mural,
+    flat,
+    message: () => words.pop() ?? "say0",
+  });
+  const deal = propDeck(propCards(level), random, distance);
+  const used = new Set<number>();
+  const quota = Math.round(walls.length * (lean ? 0.14 : 0.19));
   for (const { id, step } of walls) {
-    if (used.length >= quota) break;
+    if (used.size >= quota) break;
     // Um conjunto por célula, para o corredor respirar entre um e outro.
-    if (used.includes(id)) continue;
-    used.push(id);
+    if (used.has(id)) continue;
+    const name = deal(id);
+    if (!name) continue;
+    used.add(id);
     onWall(id, step);
-    let roll = random() * total;
-    for (const [make, weight] of theme) {
-      roll -= weight;
-      if (roll <= 0) {
-        make();
-        break;
-      }
-    }
+    kit[name as PropName]();
   }
   // ---- Casulos de cabo pendurados: um corpo por célula, em salas e curvas.
-  const hang = cells.filter(
-    (i) =>
-      !skip.has(i) &&
-      neighbors[i].length >= 3 &&
-      random() < 0.05 + level * 0.022,
-  );
+  const hang: number[] = [];
+  for (const id of cells)
+    if (
+      hang.length < 1 + Math.floor(level / 2) &&
+      !skip.has(id) &&
+      neighbors[id].length >= 3 &&
+      random() < 0.12 &&
+      hang.every((q) => distance(id, q) >= 9)
+    )
+      hang.push(id);
   for (const id of hang) {
     const p = at(id);
     here = id;
@@ -1096,20 +913,42 @@ export function dressing(
   }
   // ---- Rastros soltos pelo corredor.
   for (const id of cells) {
-    if (skip.has(id) || random() > 0.07 + level * 0.018) continue;
+    if (skip.has(id) || random() > 0.05 + level * 0.012) continue;
     const step = steps.find((d) => open(id + d) && open(id - d));
     if (step === undefined) continue;
     onFloor(id, random() < 0.5 ? step : -step);
-    decal("drag", 4.1, 1.9, flat(0, r(-0.6, 0.6), 0.011));
+    if (random() < 0.45)
+      decal("drag", r(3, 4.1), r(1.2, 1.9), flat(0, r(-0.6, 0.6), 0.011));
+    else {
+      const size = r(0.7, 2);
+      decal(
+        (["pool", "pool2", "pool3"] as const)[Math.floor(random() * 3)],
+        size,
+        size * r(0.6, 1),
+        flat(r(-1, 1), r(-1.1, 1.1), 0.011, r(0, 6.2)),
+      );
+    }
   }
   // ---- Luminárias: a carcaça torta pendurada embaixo de cada lâmpada.
   for (const lamp of lamps) {
     here = lamp.cell;
-    const turn = open(lamp.cell + 1) || open(lamp.cell - 1) ? 0 : Math.PI / 2;
-    place = new T.Matrix4().makeRotationY(turn).setPosition(lamp.x, 0, lamp.z);
-    box(1.5, 0.09, 0.3, 0, H - 0.66, 0, paint.dark, [0, 0, lampTilt(lamp)]);
-    for (const x of [-0.55, 0.55])
-      box(0.018, 0.62, 0.018, x, H - 0.32, 0, paint.steel);
+    place = new T.Matrix4()
+      .makeRotationY(lamp.alongX ? 0 : Math.PI / 2)
+      .setPosition(lamp.x, 0, lamp.z);
+    const tilt = lampTilt(lamp),
+      y = lampHeight + 0.075;
+    box(1.62, 0.06, 0.2, 0, y, 0, paint.dark, [0, 0, tilt]);
+    // As abas fecham o tubo por cima e jogam a luz para baixo.
+    for (const side of [-1, 1])
+      box(1.62, 0.015, 0.17, 0, y - 0.035, side * 0.16, paint.steel, [
+        side * 0.55,
+        0,
+        tilt,
+      ]);
+    for (const x of [-0.79, 0.79])
+      box(0.05, 0.1, 0.16, x, lampHeight + x * tilt + 0.02, 0, paint.dark);
+    for (const x of [-0.6, 0.6])
+      box(0.014, H - y, 0.014, x, (H + y + x * tilt) / 2, 0, paint.cable);
   }
 
   const finish = (batch: Batch) => {
@@ -1136,6 +975,7 @@ export function dressing(
   return {
     solid: a.geometry,
     decals: b.geometry,
+    murals,
     map: atlas(level, lean ? 0.5 : 1),
     update(visible) {
       a.update(visible);
@@ -1143,10 +983,7 @@ export function dressing(
     },
   };
 }
+export const lampHeight = 3.42;
 /** Inclinação da luminária: as que falham estão soltas de um lado. */
 export const lampTilt = (lamp: Lamp) =>
-  lamp.group === 0
-    ? 0.02
-    : lamp.group === 3
-      ? 0
-      : 0.17 * (lamp.cell % 2 ? 1 : -1);
+  lamp.group === 1 || lamp.group === 2 ? 0.09 * (lamp.cell % 2 ? 1 : -1) : 0;

@@ -183,7 +183,7 @@ Cada fase é testada no jogo, com print, antes da próxima, e nada é commitado 
 - A redação final de cada texto, seguindo a bíblia acima.
 - O desenho da cabine, desde que caiba na regra de colisão atual e não pese no FPS.
 
-## Decisões tomadas pelo Claude (para o usuário conferir)
+## Decisões tomadas na implementação (para conferir)
 
 - Código do elevador com 4 dígitos, sorteado a cada partida; o código do terminal continua com 3 dígitos e fixo (os testes exigem).
 - A task nasce onde a chave nascia, com a mesma regra de posição.
