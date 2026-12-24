@@ -1,467 +1,178 @@
 import { menuArrows } from "./menuKeyboard";
 import { count, type History } from "./game/story";
 import { useEffect, useRef } from "react";
+import { Key } from "./Marks";
 const endings = {
   rebirth: [
-    "RENASCIMENTO",
-    "SINAL 041 SINCRONIZADO.",
+    "Renascimento",
     "As memórias voltam ao corpo da câmara 07, uma sessão de cada vez. Pela primeira vez desde a Sessão 01, Kai puxa o ar de verdade. Lá em cima, o elevador da Aether para entre dois andares e não sobe mais.",
+    "Kai acorda antes que a Sessão 08 comece.",
   ],
   solitary: [
-    "TRAVESSIA SOLITÁRIA",
-    "A FUGA VAZIA.",
-    "Kai atravessa a saída de emergência e vê o céu. O ar é frio e limpo. Ela não lembra o próprio nome, nem o rosto de quem a esperava. O que passou pela porta ainda é ela — ou só a cópia que correu mais rápido?",
+    "Travessia solitária",
+    "Kai atravessa a saída de emergência e vê o céu. O ar é frio e limpo. Ela não lembra o próprio nome, nem o rosto de quem a esperava. O que passou pela porta ainda é ela, ou só a cópia que correu mais rápido?",
+    "Só uma consciência cruzou a saída. As outras ficaram.",
   ],
   echo_ghost: [
-    "ECO FANTASMA",
-    "O NOVO ARCONTE.",
-    "As luzes param de piscar. Os Firewalls abaixam a cabeça. Kai nunca mais precisa correr — e nunca mais vai sair. Num monitor, um elevador abre no primeiro andar. Sessão 08. Ela assiste.",
+    "Eco fantasma",
+    "As luzes param de piscar. Os Firewalls abaixam a cabeça. Kai nunca mais precisa correr, e nunca mais vai sair. Num monitor, um elevador abre no primeiro andar. Sessão 08. Ela assiste.",
+    "Kai assumiu o console. As portas continuam trancadas.",
   ],
   silent_reset: [
-    "REINÍCIO SILENCIOSO",
-    "LINHA RETA.",
+    "Reinício silencioso",
     "O PULSE, as sessões, os Firewalls e Kai se apagam no mesmo segundo. Na câmara 07, um monitor cardíaco bipa uma última vez e vira linha reta. Ninguém mais acorda. Nada mais dói.",
+    "Nenhuma sessão sobrou.",
   ],
 };
+/** "1 gravação salva", "3 gravações salvas". */
+const many = (n: number, one: string, more: string) =>
+  n + " " + (n === 1 ? one : more);
 type Ending = keyof typeof endings;
 
-// Arte procedural do final, com peso visual à direita e área escura à esquerda.
-function EndingArt({ id }: { id: Ending }) {
-  if (id === "solitary")
-    return (
-      <svg
-        viewBox="0 0 1600 900"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-      >
-        <defs>
-          <radialGradient id="ef-free-glow" cx="72%" cy="42%" r="58%">
-            <stop offset="0" stopColor="currentColor" stopOpacity=".5" />
-            <stop offset=".45" stopColor="currentColor" stopOpacity=".12" />
-            <stop offset="1" stopColor="#03070d" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="ef-free-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#04121c" />
-            <stop offset="1" stopColor="#03070d" />
-          </linearGradient>
-        </defs>
-        <rect width="1600" height="900" fill="url(#ef-free-sky)" />
-        <rect width="1600" height="900" fill="url(#ef-free-glow)" />
-        <g fill="none" stroke="currentColor" strokeLinecap="round">
-          <circle
-            cx="1150"
-            cy="372"
-            r="128"
-            strokeWidth="5"
-            strokeOpacity=".82"
-          />
-          <circle
-            cx="1150"
-            cy="372"
-            r="226"
-            strokeWidth="4"
-            strokeOpacity=".58"
-          />
-          <circle
-            cx="1150"
-            cy="372"
-            r="338"
-            strokeWidth="3"
-            strokeOpacity=".4"
-          />
-          <circle
-            cx="1150"
-            cy="372"
-            r="468"
-            strokeWidth="2.5"
-            strokeOpacity=".25"
-          />
-          <circle
-            cx="1150"
-            cy="372"
-            r="612"
-            strokeWidth="2"
-            strokeOpacity=".15"
-            strokeDasharray="4 18"
-          />
-        </g>
-        <circle cx="1150" cy="372" r="46" fill="currentColor" opacity=".92" />
-        <circle cx="1150" cy="372" r="18" fill="#f4fffd" />
-        <g fill="currentColor">
-          <rect
-            x="1281"
-            y="208"
-            width="16"
-            height="16"
-            transform="rotate(45 1289 216)"
-            opacity=".85"
-          />
-          <rect
-            x="842"
-            y="482"
-            width="13"
-            height="13"
-            transform="rotate(45 848 488)"
-            opacity=".7"
-          />
-          <rect
-            x="744"
-            y="187"
-            width="11"
-            height="11"
-            transform="rotate(45 749 192)"
-            opacity=".55"
-          />
-          <rect
-            x="669"
-            y="304"
-            width="10"
-            height="10"
-            transform="rotate(45 674 309)"
-            opacity=".5"
-          />
-          <rect
-            x="1502"
-            y="520"
-            width="12"
-            height="12"
-            transform="rotate(45 1508 526)"
-            opacity=".6"
-          />
-        </g>
-        <g
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeDasharray="3 15"
-        >
-          <line
-            className="ef-rise"
-            x1="1384"
-            y1="720"
-            x2="1384"
-            y2="430"
-            strokeOpacity=".6"
-          />
-          <line
-            className="ef-rise"
-            x1="1468"
-            y1="690"
-            x2="1468"
-            y2="470"
-            strokeOpacity=".45"
-          />
-          <line
-            className="ef-rise"
-            x1="980"
-            y1="740"
-            x2="980"
-            y2="560"
-            strokeOpacity=".4"
-          />
-          <line
-            className="ef-rise"
-            x1="1216"
-            y1="780"
-            x2="1216"
-            y2="590"
-            strokeOpacity=".5"
-          />
-        </g>
-        <path
-          d="M0 900V812H92V748H166V790H252V724H330V772H424V700H512V760H604V732H692V794H782V740H872V780H968V716H1052V768H1142V738H1236V798H1332V744H1424V784H1512V732H1600V900Z"
-          fill="#040a12"
-        />
-        <g fill="currentColor" opacity=".45">
-          <rect x="20" y="828" width="8" height="12" />
-          <rect x="52" y="842" width="8" height="12" />
-          <rect x="112" y="768" width="8" height="12" />
-          <rect x="136" y="792" width="8" height="12" />
-          <rect x="188" y="812" width="8" height="12" />
-          <rect x="214" y="826" width="8" height="12" />
-          <rect x="272" y="748" width="8" height="12" />
-          <rect x="298" y="776" width="8" height="12" />
-          <rect x="350" y="796" width="8" height="12" />
-          <rect x="444" y="724" width="8" height="12" />
-          <rect x="472" y="752" width="8" height="12" />
-          <rect x="534" y="782" width="8" height="12" />
-          <rect x="560" y="804" width="8" height="12" />
-          <rect x="622" y="754" width="8" height="12" />
-          <rect x="650" y="780" width="8" height="12" />
-          <rect x="708" y="818" width="8" height="12" />
-          <rect x="736" y="834" width="8" height="12" />
-          <rect x="800" y="766" width="8" height="12" />
-          <rect x="826" y="790" width="8" height="12" />
-          <rect x="900" y="804" width="8" height="12" />
-          <rect x="986" y="742" width="8" height="12" />
-          <rect x="1010" y="766" width="8" height="12" />
-          <rect x="1070" y="792" width="8" height="12" />
-          <rect x="1162" y="764" width="8" height="12" />
-          <rect x="1188" y="788" width="8" height="12" />
-          <rect x="1256" y="818" width="8" height="12" />
-          <rect x="1350" y="770" width="8" height="12" />
-          <rect x="1380" y="798" width="8" height="12" />
-          <rect x="1442" y="810" width="8" height="12" />
-          <rect x="1530" y="758" width="8" height="12" />
-          <rect x="1556" y="786" width="8" height="12" />
-        </g>
-      </svg>
-    );
-  if (id === "echo_ghost")
-    return (
-      <svg
-        viewBox="0 0 1600 900"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-      >
-        <defs>
-          <radialGradient id="ef-control-glow" cx="50%" cy="47%" r="52%">
-            <stop offset="0" stopColor="currentColor" stopOpacity=".42" />
-            <stop offset=".5" stopColor="currentColor" stopOpacity=".1" />
-            <stop offset="1" stopColor="#07070b" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <rect width="1600" height="900" fill="#07070b" />
-        <rect width="1600" height="900" fill="url(#ef-control-glow)" />
-        <g fill="none" stroke="currentColor">
-          <path
-            d="M0 0L700 330M1600 0L900 330M0 900L700 570M1600 900L900 570"
-            strokeOpacity=".16"
-            strokeWidth="2"
-          />
-          <rect
-            x="700"
-            y="330"
-            width="200"
-            height="180"
-            strokeOpacity=".45"
-            strokeWidth="3"
-          />
-          <rect
-            x="610"
-            y="280"
-            width="380"
-            height="280"
-            strokeOpacity=".28"
-            strokeWidth="2.5"
-          />
-          <rect
-            x="500"
-            y="214"
-            width="600"
-            height="412"
-            strokeOpacity=".18"
-            strokeWidth="2"
-          />
-          <rect
-            x="380"
-            y="140"
-            width="840"
-            height="560"
-            strokeOpacity=".1"
-            strokeWidth="2"
-          />
-          <rect
-            x="240"
-            y="60"
-            width="1120"
-            height="720"
-            strokeOpacity=".06"
-            strokeWidth="2"
-          />
-          <circle
-            className="ef-spin"
-            cx="800"
-            cy="420"
-            r="176"
-            strokeWidth="3"
-            strokeOpacity=".55"
-            strokeDasharray="130 46 26 46"
-          />
-          <circle
-            cx="800"
-            cy="420"
-            r="140"
-            strokeWidth="5"
-            strokeOpacity=".8"
-          />
-        </g>
-        <circle
-          cx="800"
-          cy="420"
-          r="82"
-          fill="#0b0a0e"
-          stroke="currentColor"
-          strokeWidth="3"
-        />
-        <ellipse
-          cx="800"
-          cy="420"
-          rx="52"
-          ry="28"
-          fill="currentColor"
-          opacity=".9"
-        />
-        <circle cx="800" cy="420" r="14" fill="#07070b" />
-        <circle cx="800" cy="420" r="5" fill="#fff6df" />
-        <g fill="currentColor">
-          <rect x="398" y="690" width="18" height="120" opacity=".32" />
-          <rect x="1184" y="690" width="18" height="120" opacity=".32" />
-          <rect x="430" y="736" width="10" height="74" opacity=".2" />
-          <rect x="1160" y="736" width="10" height="74" opacity=".2" />
-        </g>
-      </svg>
-    );
-  if (id === "silent_reset")
-    return (
-      <svg
-        viewBox="0 0 1600 900"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-      >
-        <defs>
-          <radialGradient id="ef-zero-glow" cx="68%" cy="44%" r="52%">
-            <stop offset="0" stopColor="currentColor" stopOpacity=".34" />
-            <stop offset=".5" stopColor="currentColor" stopOpacity=".07" />
-            <stop offset="1" stopColor="#050508" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient
-            id="ef-zero-line"
-            x1="0"
-            y1="0"
-            x2="1600"
-            y2="0"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0" stopColor="currentColor" stopOpacity=".05" />
-            <stop offset=".42" stopColor="currentColor" stopOpacity=".65" />
-            <stop offset=".7" stopColor="currentColor" stopOpacity=".35" />
-            <stop offset="1" stopColor="currentColor" stopOpacity=".06" />
-          </linearGradient>
-        </defs>
-        <rect width="1600" height="900" fill="#050508" />
-        <rect width="1600" height="900" fill="url(#ef-zero-glow)" />
-        <g fill="none" stroke="currentColor" strokeLinecap="round">
-          <circle
-            cx="1090"
-            cy="392"
-            r="168"
-            strokeWidth="3"
-            strokeOpacity=".45"
-            strokeDasharray="104 58 34 86"
-          />
-          <circle
-            className="ef-spin"
-            cx="1090"
-            cy="392"
-            r="248"
-            strokeWidth="2"
-            strokeOpacity=".22"
-            strokeDasharray="30 110 62 128"
-          />
-        </g>
-        <g stroke="currentColor" strokeLinecap="round" strokeWidth="3">
-          <line x1="1090" y1="160" x2="1090" y2="92" strokeOpacity=".5" />
-          <line x1="1090" y1="624" x2="1090" y2="692" strokeOpacity=".35" />
-          <line x1="858" y1="392" x2="790" y2="392" strokeOpacity=".45" />
-          <line x1="1322" y1="392" x2="1390" y2="392" strokeOpacity=".28" />
-          <line x1="926" y1="228" x2="878" y2="180" strokeOpacity=".4" />
-          <line x1="1254" y1="556" x2="1302" y2="604" strokeOpacity=".3" />
-        </g>
-        <circle
-          cx="1090"
-          cy="392"
-          r="88"
-          fill="#010102"
-          stroke="currentColor"
-          strokeWidth="3.5"
-        />
-        <circle
-          cx="1090"
-          cy="392"
-          r="56"
-          fill="#000"
-          stroke="currentColor"
-          strokeOpacity=".3"
-          strokeWidth="2"
-        />
-        <circle
-          className="ef-blink"
-          cx="1090"
-          cy="392"
-          r="5"
-          fill="currentColor"
-        />
-        <polyline
-          points="0,744 832,744 862,744 874,706 888,780 902,744 1600,744"
-          fill="none"
-          stroke="url(#ef-zero-line)"
-          strokeWidth="3"
-          strokeLinejoin="round"
-        />
-        <g fill="currentColor" opacity=".1">
-          <rect x="120" y="812" width="70" height="14" />
-          <rect x="206" y="812" width="70" height="14" />
-          <rect x="292" y="812" width="70" height="14" />
-          <rect x="378" y="812" width="70" height="14" />
-          <rect x="464" y="812" width="70" height="14" />
-          <rect x="550" y="812" width="70" height="14" />
-          <rect x="636" y="812" width="70" height="14" />
-          <rect x="722" y="812" width="70" height="14" />
-          <rect x="808" y="812" width="70" height="14" />
-          <rect x="894" y="812" width="70" height="14" />
-          <rect x="980" y="812" width="70" height="14" />
-          <rect x="1066" y="812" width="70" height="14" />
-          <rect x="1152" y="812" width="70" height="14" />
-        </g>
-      </svg>
-    );
+/** Uma das Kais, do jeito que ela mesma se desenha. */
+function Girl({
+  x,
+  y,
+  size = 1,
+  faint = false,
+  eyes = "open",
+  bowed = false,
+}: {
+  x: number;
+  y: number;
+  size?: number;
+  faint?: boolean;
+  eyes?: "open" | "shut";
+  bowed?: boolean;
+}) {
   return (
-    <svg
-      viewBox="0 0 1600 900"
-      preserveAspectRatio="xMidYMid slice"
-      aria-hidden="true"
+    <g
+      transform={`translate(${x} ${y}) scale(${size})`}
+      opacity={faint ? 0.42 : 1}
     >
-      <defs>
-        <radialGradient id="ef-rebirth-glow" cx="70%" cy="44%" r="56%">
-          <stop offset="0" stopColor="currentColor" stopOpacity=".4" />
-          <stop offset=".5" stopColor="currentColor" stopOpacity=".1" />
-          <stop offset="1" stopColor="#04080d" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width="1600" height="900" fill="#04080d" />
-      <rect width="1600" height="900" fill="url(#ef-rebirth-glow)" />
-      <g fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="2">
-        <circle cx="1120" cy="404" r="300" strokeDasharray="2 14" />
-        <circle cx="1120" cy="404" r="470" strokeDasharray="2 22" />
+      <g transform={bowed ? "rotate(24 0 -58)" : undefined}>
+        <path d="M-17 -84 C-19 -102 -8 -110 1 -109 C13 -108 20 -98 17 -83 C15 -70 6 -65 -1 -66 C-10 -66 -15 -73 -17 -84" />
+        <path d="M-17 -98 C-27 -82 -25 -66 -29 -54 M-13 -104 C-23 -90 -21 -72 -23 -58 M15 -103 C25 -88 23 -70 27 -56 M11 -107 C21 -96 20 -78 22 -60" />
+        {eyes === "open" ? (
+          <path d="M-7 -90 L-7 -84 M7 -91 L7 -85" strokeWidth="5" />
+        ) : (
+          <path d="M-11 -90 L-4 -83 M-4 -90 L-11 -83 M4 -91 L11 -84 M11 -91 L4 -84" />
+        )}
+        <path d="M-6 -75 C-2 -73 3 -73 6 -76" />
       </g>
+      <path d="M-5 -64 C-12 -44 -17 -30 -22 -14 C-8 -10 9 -11 22 -15 C16 -32 11 -46 5 -64" />
+      <path d="M-9 -52 C-20 -44 -28 -36 -35 -30 M9 -52 C19 -45 27 -37 35 -30" />
+      <path d="M-9 -12 C-9 -4 -10 4 -10 12 L-17 13 M9 -12 C9 -4 10 5 10 12 L17 13" />
+    </g>
+  );
+}
+/** Um Firewall desenhado pela Kai: corpo rabiscado e um olho só. */
+function Foe({ x, y, size = 1 }: { x: number; y: number; size?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
+      <path d="M-34 10 C-44 -36 -36 -84 -14 -98 C6 -108 32 -94 38 -58 C42 -34 38 -10 34 10" />
+      <path d="M-34 6 L-18 -78 L-14 8 L2 -34 L8 8 L20 -30 L28 8 M-38 -34 L36 -24 M-36 -18 L38 -40" />
+      <circle cx="4" cy="-66" r="15" fill="#e4dfce" />
+      <circle cx="4" cy="-66" r="4" fill="currentColor" />
+      <path d="M-38 -48 C-56 -30 -58 -8 -56 10 M38 -48 C54 -32 58 -10 56 8" />
+    </g>
+  );
+}
+
+const SIX = [0, 1, 2, 3, 4, 5];
+/** O final como a Kai desenharia, na folha que ela carrega no bolso. */
+function Drawing({ id }: { id: Ending }) {
+  return (
+    <svg viewBox="0 0 600 470" aria-hidden="true">
+      <filter id="pen" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence baseFrequency="0.035" numOctaves="2" seed="4" />
+        <feDisplacementMap in="SourceGraphic" scale="6" />
+      </filter>
       <g
+        filter="url(#pen)"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.5"
-        strokeOpacity=".42"
+        strokeWidth="3.4"
         strokeLinecap="round"
+        strokeLinejoin="round"
       >
-        <path d="M1120 404L1008 322M1120 404L1246 348M1120 404L1190 528" />
-        <path d="M1008 322L902 236M1008 322L868 520" />
-        <path d="M1246 348L1344 230M1246 348L1432 432" />
-        <path d="M1190 528L1302 640M1190 528L1030 690" />
-        <path d="M902 236L812 152M1344 230L1466 142M868 520L772 612M1302 640L1030 690" />
-      </g>
-      <g fill="currentColor">
-        <circle className="ef-breathe" cx="1120" cy="404" r="14" />
-        <circle cx="1008" cy="322" r="8" />
-        <circle className="ef-breathe" cx="1246" cy="348" r="9" />
-        <circle cx="1190" cy="528" r="8" />
-        <circle cx="902" cy="236" r="6" opacity=".8" />
-        <circle cx="1344" cy="230" r="7" />
-        <circle cx="1432" cy="432" r="6" opacity=".85" />
-        <circle className="ef-breathe" cx="1302" cy="640" r="8" />
-        <circle cx="1030" cy="690" r="7" />
-        <circle cx="868" cy="520" r="6" opacity=".85" />
-        <circle cx="812" cy="152" r="5" opacity=".7" />
-        <circle cx="1466" cy="142" r="4" opacity=".6" />
-        <circle cx="772" cy="612" r="4" opacity=".55" />
+        {id === "rebirth" && (
+          <>
+            {SIX.map((i) => (
+              <Girl
+                key={i}
+                x={[70, 150, 226, 374, 450, 530][i]}
+                y={330 + (i % 2) * 8}
+                size={0.95}
+                faint
+              />
+            ))}
+            <Girl x={300} y={350} size={1.75} />
+            <path
+              className="red"
+              d="M30 420 L190 419 L212 420 L228 384 L250 452 L270 396 L284 420 L440 421 L458 421 L472 390 L492 446 L508 420 L574 421"
+            />
+          </>
+        )}
+        {id === "solitary" && (
+          <>
+            <path d="M60 390 L60 120 L250 112 L252 392 M44 392 L560 396" />
+            <path
+              d="M70 380 L240 130 M66 330 L200 122 M66 270 L150 126 M90 388 L246 170 M130 388 L246 220 M170 390 L248 280 M66 210 L110 126 M210 390 L250 330 M68 140 L240 380 M120 122 L248 300 M64 220 L190 390 M180 118 L248 220"
+              strokeWidth="5"
+            />
+            {SIX.map((i) => (
+              <path
+                key={i}
+                d={`M${88 + (i % 3) * 56} ${206 + (i > 2 ? 84 : 0)} l0 6 m13 -7 l0 6`}
+                stroke="#e4dfce"
+                strokeWidth="8"
+              />
+            ))}
+            <Girl x={420} y={378} size={1.45} />
+            <circle className="red" cx="488" cy="96" r="38" />
+            <path
+              className="red"
+              d="M488 40 L489 16 M530 58 L548 40 M545 98 L570 99 M528 136 L546 154 M446 58 L430 42 M431 98 L408 98 M447 136 L431 152 M488 152 L488 174"
+            />
+          </>
+        )}
+        {id === "echo_ghost" && (
+          <>
+            {SIX.map((i) => (
+              <Foe
+                key={i}
+                x={[70, 146, 214, 392, 462, 534][i]}
+                y={404 - (i % 2) * 10}
+                size={0.62}
+              />
+            ))}
+            <path d="M222 380 L222 236 L382 234 L382 380 M222 310 L382 308" />
+            <Girl x={302} y={316} size={1.75} eyes="open" />
+            <path
+              className="red"
+              d="M262 120 L268 78 L286 108 L302 66 L318 108 L337 76 L343 118 Z"
+            />
+          </>
+        )}
+        {id === "silent_reset" && (
+          <>
+            {[...SIX, 6].map((i) => (
+              <Girl
+                key={i}
+                x={[90, 230, 370, 510, 160, 300, 440][i]}
+                y={i < 4 ? 160 : 330}
+                size={1.1}
+                eyes="shut"
+              />
+            ))}
+            <path
+              className="red"
+              d="M54 40 L128 176 M126 44 L56 174 M196 38 L268 178 M266 46 L194 172 M334 42 L408 174 M406 40 L336 178 M474 44 L548 176 M546 40 L476 174 M124 212 L198 346 M196 214 L126 344 M264 210 L338 348 M336 216 L266 342 M404 212 L478 346 M476 210 L406 348"
+            />
+            <path className="red" d="M30 420 L574 422" />
+          </>
+        )}
       </g>
     </svg>
   );
@@ -477,7 +188,7 @@ export default function Final({
   restart: () => void;
   menu: () => void;
 }) {
-  const [name, signal, text] = endings[id];
+  const [name, text, last] = endings[id];
   const primary = useRef<HTMLButtonElement>(null);
   const settled = useRef(false);
   const actions = useRef({ restart, menu });
@@ -511,57 +222,26 @@ export default function Final({
       aria-label="Fim da campanha"
       onKeyDown={menuArrows}
     >
-      <div className="ending-art" aria-hidden="true">
-        <EndingArt id={id} />
-      </div>
-      <header>
-        <span className="tint">AETHER / {signal}</span>
-        <span>SESSÃO ENCERRADA</span>
-      </header>
       <div className="content">
         <h1>{name}</h1>
         <p>{text}</p>
-        <p className="my-4 text-amber-200">
-          {id === "rebirth"
-            ? "Kai acorda antes que a Sessão 08 comece."
-            : id === "silent_reset"
-              ? count(log.burned) +
-                " setores em sobrecarga. Nenhuma sessão sobrou."
-              : id === "echo_ghost"
-                ? "Kai assumiu o console. As portas continuam trancadas."
-                : "Só uma consciência cruzou a saída. As outras ficaram."}
+        <p className="last-word">{last}</p>
+        <p className="run">
+          {many(count(log.saved), "gravação salva", "gravações salvas")},{" "}
+          {many(count(log.burned), "queimada", "queimadas")} e{" "}
+          {many(log.metrics.deaths, "morte", "mortes")} até aqui.
         </p>
-        <dl className="session-stats">
-          <div>
-            <dt>Registros</dt>
-            <dd>{count(log.saved)}</dd>
-          </div>
-          <div>
-            <dt>Sobrecargas</dt>
-            <dd>{count(log.burned)}</dd>
-          </div>
-          <div>
-            <dt>Reinícios</dt>
-            <dd>{log.metrics.deaths}</dd>
-          </div>
-        </dl>
-        <div className="ui-actions">
-          <button
-            className="ui-button primary"
-            ref={primary}
-            aria-keyshortcuts="R"
-            onClick={restart}
-          >
-            Jogar novamente <kbd>R</kbd>
+        <div className="choices">
+          <button ref={primary} aria-keyshortcuts="R" onClick={restart}>
+            Jogar de novo <Key>R</Key>
           </button>
-          <button
-            className="ui-button"
-            aria-keyshortcuts="Escape"
-            onClick={menu}
-          >
-            Menu principal <kbd>Esc</kbd>
+          <button aria-keyshortcuts="Escape" onClick={menu}>
+            Voltar ao menu <Key>Esc</Key>
           </button>
         </div>
+      </div>
+      <div className="paper drawing">
+        <Drawing id={id} />
       </div>
     </section>
   );

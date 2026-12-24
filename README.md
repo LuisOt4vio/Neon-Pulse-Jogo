@@ -79,26 +79,30 @@ A confiança sobe ao recuperar memórias, resgatar o Sinal 041 e compartilhar a 
 | W A S D | Andar |
 | Mouse | Olhar |
 | Shift | Correr, enquanto houver fôlego |
-| C | Passo furtivo, segurando |
+| C | Andar em silêncio, segurando |
 | F | Lanterna |
-| E | Interagir: abrir task, rack, painel e elevador |
+| E | Usar: abrir task, rack, painel e elevador |
 | X | Segurar no rack para apagar a memória |
 | R | Compartilhar a gravação no quarto andar, segurando, ou recomeçar após a morte |
 | T | Pedir direção |
-| Tab | Abrir o croqui do setor, segurando |
+| Tab | Abrir o mapa do andar, segurando |
 | Espaço | Avançar uma fala ou, segurando, pular a abertura |
 | Esc ou P | Pausar; Esc também fecha os painéis |
 | M | Silenciar |
 | F2 | Ajustes de vídeo |
 | F3 | Mostrar FPS e resolução interna |
 
-As teclas de movimento, corrida, passo furtivo, lanterna, interação e pausa podem ser trocadas em **Ajustes**. As tasks funcionam com mouse ou teclado.
+As teclas de andar, correr, andar em silêncio, lanterna, usar e pausa podem ser trocadas em **Ajustes**. As tasks funcionam com mouse ou teclado.
 
 ## Desempenho e acessibilidade
 
-- **Vídeo:** resolução, texturas e sombras têm três níveis independentes: baixa, média e alta.
+- **Tela:** tela cheia, resolução de 540p até a nativa, VSync, limite de FPS de 60 a 240 ou livre e brilho.
+- **Qualidade:** quatro níveis prontos, ou cada item separado: texturas, objetos no corredor, sombras da lanterna, contornos, nitidez e granulado.
 - **Resolução dinâmica:** vem ligada e reduz o custo gráfico quando o jogo fica lento.
-- **Movimento reduzido:** se essa opção estiver ativa no sistema, o jogo suaviza tremores, flashes e luzes piscando.
+- **Câmera:** campo de visão, balanço ao andar e tremor de susto.
+- **Áudio:** volume geral e um volume para cada tipo de som: música, ambiente, monstros, sustos, vozes, corpo de Kai e portas e painéis. Há também modo noturno e som em mono.
+- **Legendas:** três tamanhos.
+- **Movimento reduzido:** pode ser ligado nos Ajustes e já vem ligado se o sistema pedir. Suaviza tremores, flashes e luzes piscando.
 - **Progresso:** o andar, as escolhas e os ajustes ficam salvos no próprio navegador.
 
 ## Desenvolvimento

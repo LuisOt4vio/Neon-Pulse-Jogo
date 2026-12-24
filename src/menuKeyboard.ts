@@ -45,3 +45,23 @@ export function menuArrows(event: KeyboardEvent<HTMLElement>) {
     next.focus();
   }
 }
+
+/** Em listas: ↑ e ↓ andam linha a linha; ← e → escolhem dentro da linha. */
+export function rowArrows(event: KeyboardEvent<HTMLElement>, lines: string) {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  const { target } = event;
+  if (!step || event.altKey || event.ctrlKey || event.metaKey)
+    return menuArrows(event);
+  if (!(target instanceof HTMLElement)) return;
+  // Sem isto, na ponta da lista a seta mexeria no valor do controle.
+  event.preventDefault();
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(lines)],
+    row = rows[rows.findIndex((r) => r.contains(target)) + step];
+  const next =
+    row?.querySelector<HTMLElement>(
+      '[aria-pressed="true"], [aria-selected="true"]',
+    ) ?? row?.querySelector<HTMLElement>("button:enabled, input:enabled");
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
+}

@@ -1,15 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  BookOpen,
-  ChevronRight,
-  Fingerprint,
-  ImageOff,
-  Lock,
-  Play,
-  RotateCcw,
-  Settings2,
-} from "lucide-react";
+import { ImageOff } from "lucide-react";
+import { Key, Tape, speakerName } from "./Marks";
 import Settings from "./Settings";
 import { menuArrows } from "./menuKeyboard";
 import { levels, sectors } from "./game/maze";
@@ -17,17 +8,29 @@ import { archivedCount, memories, unlocked } from "./game/memories";
 import type { HUD } from "./game/hud";
 
 const creator = "Luís Otávio";
+
+/** O nome do jogo: as duas barras são riscos feitos à unha. */
+export function Logo() {
+  return (
+    <span className="logo" role="img" aria-label="NEON//PULSE">
+      <span aria-hidden="true">Neon</span>
+      <svg viewBox="0 0 60 100" aria-hidden="true">
+        <path d="M2 97 C9 71 17 42 29 3 L34 1 C27 36 18 68 8 99Z" />
+        <path d="M25 99 C32 70 42 38 54 2 L58 4 C50 39 41 70 30 98Z" />
+      </svg>
+      <span aria-hidden="true">Pulse</span>
+    </span>
+  );
+}
 type Page = "home" | "credits" | "controls" | "confirm" | "archive";
 
 export default function MainMenu({
   ui,
-  session,
   resume,
   restart,
   archive = 0,
 }: {
   ui: HUD;
-  session: number;
   resume: () => void;
   restart: () => void;
   archive?: number;
@@ -39,11 +42,6 @@ export default function MainMenu({
   const returnTo = useRef("");
   const returnMemory = useRef<number | null>(null);
   const level = levels[ui.floor];
-  const slot =
-    "Andar " +
-    String(ui.floor + 1).padStart(2, "0") +
-    " • " +
-    sectors[ui.floor];
   const recovered = archivedCount(archive);
   const entry = selected === null ? null : memories[selected];
   useLayoutEffect(() => {
@@ -89,134 +87,90 @@ export default function MainMenu({
 
   return (
     <section
-      className={"menu home-screen page-" + page}
-      style={
-        {
-          "--protocol": "#" + level.tint.toString(16).padStart(6, "0"),
-        } as React.CSSProperties
-      }
+      className={"home-screen page-" + page}
       aria-label="Menu principal"
       onKeyDown={menuArrows}
     >
-      <header className="menu-header">
-        <span className="brand">
-          <svg viewBox="0 0 38 32" width="24" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M0 31 17 1h6L6 31zm10 0 14-24 4 6-7 12h7l-3-5 4-6 9 17z"
-            />
-          </svg>
-          AETHER
-        </span>
-        <span>SESSÃO {String(session).padStart(2, "0")}</span>
-      </header>
       <div ref={body} className="menu-body">
         {(page === "home" || page === "controls") && (
-          <div className="menu-layout">
-            <div className="menu-console">
-              <p className="ui-label">Vértice / 2096</p>
-              <h1>
-                NEON<span>//</span>PULSE
-              </h1>
-              <p className="menu-tag">EVERY SIGNAL HAS A PRICE.</p>
-              <nav className="campaign-actions" aria-label="Campanha">
-                {ui.canContinue && (
-                  <button className="ui-button primary" onClick={resume}>
-                    <Play />
-                    <span>
-                      Continuar<small>{slot}</small>
-                    </span>
-                    <ChevronRight className="button-tail" />
-                  </button>
-                )}
-                <button
-                  className={"ui-button" + (ui.canContinue ? "" : " primary")}
-                  data-page="confirm"
-                  onClick={() =>
-                    ui.canContinue ? navigate("confirm") : restart()
-                  }
-                >
-                  {ui.canContinue ? <RotateCcw /> : <Play />} Nova campanha
+          <>
+            <h1>
+              <Logo />
+            </h1>
+            <nav className="choices" aria-label="Menu">
+              {ui.canContinue && (
+                <button onClick={resume}>
+                  Continuar
+                  <small>
+                    andar {ui.floor + 1}, {sectors[ui.floor]}
+                  </small>
                 </button>
-                <button
-                  className="ui-button"
-                  data-page="archive"
-                  onClick={() => navigate("archive")}
-                >
-                  <BookOpen /> Memórias{" "}
-                  <span className="button-tail menu-count">
-                    {recovered} / {memories.length}
-                  </span>
-                </button>
-                <button
-                  className="ui-button"
-                  data-page="controls"
-                  onClick={() => navigate("controls")}
-                >
-                  <Settings2 /> Ajustes
-                </button>
-                <button
-                  className="ui-button"
-                  data-page="credits"
-                  onClick={() => navigate("credits")}
-                >
-                  <Fingerprint /> Créditos
-                </button>
-              </nav>
-            </div>
-            <aside className="identity">
-              <small>FIREWALL / {String(ui.floor + 1).padStart(2, "0")}</small>
-              <strong>{level.name}</strong>
-              <div className="signature" aria-hidden="true">
-                {levels.map((l, i) => (
-                  <i key={l.name} data-active={i === ui.floor} />
-                ))}
-              </div>
-            </aside>
-          </div>
+              )}
+              <button
+                data-page="confirm"
+                onClick={() =>
+                  ui.canContinue ? navigate("confirm") : restart()
+                }
+              >
+                Novo jogo
+              </button>
+              <button data-page="archive" onClick={() => navigate("archive")}>
+                Memórias
+                <small>
+                  {recovered} de {memories.length}
+                </small>
+              </button>
+              <button data-page="controls" onClick={() => navigate("controls")}>
+                Ajustes
+              </button>
+              <button data-page="credits" onClick={() => navigate("credits")}>
+                Créditos
+              </button>
+            </nav>
+            <Tape className="specimen">{level.name}</Tape>
+          </>
         )}
-        {page === "controls" && <Settings close={() => setPage("home")} />}
+        {page === "controls" && (
+          <Settings inMenu close={() => setPage("home")} />
+        )}
         {page === "credits" && (
-          <div className="menu-panel credits-panel">
-            <p className="ui-label">Créditos</p>
+          <div className="menu-page">
             <h1>{creator}</h1>
-            <p>Criação e direção de NEON//PULSE</p>
-            <button className="ui-button" onClick={back}>
-              <ArrowLeft /> Voltar <kbd>Esc</kbd>
-            </button>
+            <p>Criou e dirigiu NEON//PULSE.</p>
+            <div className="choices">
+              <button onClick={back}>
+                Voltar <Key>Esc</Key>
+              </button>
+            </div>
           </div>
         )}
         {page === "confirm" && (
-          <div className="menu-panel confirm-panel">
-            <h1>Nova campanha?</h1>
+          <div className="menu-page">
+            <h1>Começar do zero?</h1>
             <p>
-              Você voltará ao andar 01, na sessão 07. O progresso e as decisões
-              da campanha atual serão apagados. As memórias arquivadas continuam
-              disponíveis.
+              Você volta para o andar 1 e perde o progresso e as escolhas deste
+              jogo. As memórias que já achou continuam guardadas.
             </p>
-            <div className="ui-actions">
-              <button className="ui-button primary" onClick={back}>
-                Voltar ao menu
-              </button>
-              <button className="ui-button danger" onClick={restart}>
+            <div className="choices">
+              <button onClick={back}>Manter meu jogo</button>
+              <button className="danger" onClick={restart}>
                 Apagar e começar
               </button>
             </div>
           </div>
         )}
         {page === "archive" && (
-          <div className="menu-panel archive-panel">
-            <div className="archive-header">
-              <div>
-                <p className="ui-label">
-                  {recovered} / {memories.length} recuperadas
-                </p>
-                <h1>{entry ? entry.title : "Memórias"}</h1>
-              </div>
-              <button className="ui-button" onClick={back}>
-                <ArrowLeft /> {entry ? "Memórias" : "Voltar"} <kbd>Esc</kbd>
-              </button>
-            </div>
+          <div className="menu-page archive">
+            <h1>{entry ? entry.title : "Memórias"}</h1>
+            {!entry && (
+              <p>
+                {recovered === memories.length
+                  ? "Você achou todas."
+                  : recovered
+                    ? `Você achou ${recovered} de ${memories.length}. Cada andar esconde uma gravação.`
+                    : "Cada andar esconde uma gravação. As que você salvar ficam aqui."}
+              </p>
+            )}
             {entry ? (
               <article className="memory-detail">
                 <div className="memory-art">
@@ -233,8 +187,8 @@ export default function MainMenu({
                   )}
                 </div>
                 <div>
-                  <p className="ui-label">
-                    {entry.speaker} • Andar {entry.id}
+                  <p className="who">
+                    {speakerName(entry.speaker)}, andar {Number(entry.id)}
                   </p>
                   <p>{entry.text}</p>
                 </div>
@@ -247,7 +201,7 @@ export default function MainMenu({
                     <button
                       key={m.id}
                       data-memory={i}
-                      className="ui-button memory-slot"
+                      className="memory-slot"
                       aria-disabled={!open}
                       onClick={() => {
                         if (open) {
@@ -263,33 +217,34 @@ export default function MainMenu({
                             alt=""
                             onError={() => markBroken(m.id)}
                           />
-                        ) : open ? (
-                          <ImageOff />
                         ) : (
-                          <Lock />
+                          open && <ImageOff />
                         )}
                       </span>
                       <span className="memory-caption">
-                        <small>Andar {m.id}</small>
-                        <strong>{open ? m.title : "Sinal não coletado"}</strong>
+                        {open ? m.title : `Andar ${Number(m.id)}, não achada`}
                       </span>
                     </button>
                   );
                 })}
               </div>
             )}
+            <div className="choices">
+              <button onClick={back}>
+                {entry ? "Ver todas" : "Voltar"} <Key>Esc</Key>
+              </button>
+            </div>
           </div>
         )}
       </div>
-      <footer className="menu-footer">
-        <span>
-          UM JOGO DE <b>{creator}</b>
-        </span>
-        <span className="keyboard-hints">
-          <kbd>{page === "archive" ? "↑ ↓ ← →" : "↑ ↓"}</kbd> Navegar{" "}
-          <kbd>Enter</kbd> Selecionar
-        </span>
-      </footer>
+      {page === "home" && (
+        <footer>
+          <span>Um jogo de {creator}</span>
+          <span>
+            <Key>↑</Key> <Key>↓</Key> Escolher <Key>Enter</Key> Abrir
+          </span>
+        </footer>
+      )}
     </section>
   );
 }

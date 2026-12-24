@@ -1,4 +1,6 @@
+import { calmed } from "./calm";
 import { useLayoutEffect, useRef } from "react";
+import { Key, Tape, speakerName } from "./Marks";
 import type { Dialogue } from "./game/dialogue";
 import { memories } from "./game/memories";
 import { reels, type RecallClock } from "./game/recall";
@@ -22,9 +24,9 @@ export default function Recall({
     entry = memories[clock.floor];
   useLayoutEffect(() => {
     const host = root.current!,
-      line = host.querySelector("strong")!,
+      said = host.querySelector(".said")!,
+      rest = host.querySelector(".pending")!,
       bar = host.querySelector<HTMLElement>(".skip-intro i")!;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)");
     let raf = 0,
       last = -2,
       typed = -1;
@@ -36,13 +38,10 @@ export default function Recall({
         typed = -1;
       }
       const chars =
-        clock.shot < 0
-          ? 0
-          : calm.matches
-            ? shot.line.length
-            : dialogue.snapshot();
+        clock.shot < 0 ? 0 : calmed() ? shot.line.length : dialogue.snapshot();
       if (chars !== typed) {
-        line.textContent = shot.line.slice(0, chars);
+        said.textContent = shot.line.slice(0, chars);
+        rest.textContent = shot.line.slice(chars);
         typed = chars;
       }
       bar.style.transform = "scaleX(" + clamp(clock.hold) + ")";
@@ -54,16 +53,17 @@ export default function Recall({
   }, [clock, dialogue, reel]);
   return (
     <div className="intro recall" data-memory={clock.floor + 1} ref={root}>
-      <div className="intro-tape">
-        MEMÓRIA RECUPERADA <span>{entry.title}</span>
-        <small>AE-0{clock.floor + 1}</small>
-      </div>
+      <i className="recall-flash" aria-hidden="true" />
+      <Tape className="intro-tape">{entry.title}</Tape>
       <div className="intro-line">
-        <b>{reel.eyes}</b>
-        <strong />
+        <b>{speakerName(reel.eyes)}</b>
+        <strong>
+          <span className="said" />
+          <span className="pending" />
+        </strong>
       </div>
       <div className="skip-intro">
-        CLIQUE PARA AVANÇAR　·　SEGURE ESPAÇO PARA PULAR
+        Clique para avançar. Segure <Key>Espaço</Key> para pular.
         <i />
       </div>
     </div>

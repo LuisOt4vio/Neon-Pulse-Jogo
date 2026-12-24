@@ -158,7 +158,7 @@ async function campaign(expected) {
           farthest,
           Math.hypot(array[i + 12] - g.pos.x, array[i + 14] - g.pos.z),
         );
-      const limit = { low: 16, medium: 22, high: 28 }[g.video.textures];
+      const limit = { low: 16, medium: 22, high: 28 }[g.video.reach];
       check(farthest > 6 && farthest <= limit + 0.001, "alcance dos racks");
       g.render();
       check(racks.instanceMatrix.version === version, "cache da câmera parada");
@@ -553,6 +553,10 @@ async function pauseAndVideo(page) {
     .getByRole("button", { name: "Baixa" })
     .click();
   await page
+    .getByRole("group", { name: "Objetos no corredor" })
+    .getByRole("button", { name: "Baixa" })
+    .click();
+  await page
     .getByRole("group", { name: "Sombras da lanterna" })
     .getByRole("button", { name: "Média" })
     .click();
@@ -567,11 +571,12 @@ async function pauseAndVideo(page) {
       const g = window.testGame;
       return [
         g.video.textures,
+        g.video.reach,
         g.light.shadow.mapSize.width,
         g.audio.line("KAI", "Íris. Eu morri?"),
       ];
     }),
-    ["low", 512, 0],
+    ["low", "low", 512, 0],
   );
 }
 async function renderProfiles() {
@@ -607,7 +612,7 @@ async function renderProfiles() {
   g.pitch = 0.12;
   const results = [];
   for (const textures of ["low", "medium", "high"]) {
-    save({ textures });
+    save({ textures, reach: textures });
     g.render();
     const mesh = g.walls.getObjectByName("corridor-hardware");
     const { index, attributes, drawRange } = mesh.geometry;
@@ -661,7 +666,7 @@ async function fieldMapAndGate() {
       "O croqui deve começar fechado e registrar só o ponto inicial.",
     );
   for (const textures of ["low", "medium", "high"]) {
-    settings.save({ textures });
+    settings.save({ textures, reach: textures });
     g.render();
     if (!gate.visible || sign.count !== 4 || g.guide.visible)
       throw Error("Elevador distante ou guia automático em " + textures);
@@ -687,7 +692,7 @@ async function rackCorners() {
   const settings = await import(url);
   const previous = settings.prefs();
   for (const q of ["low", "medium", "high"]) {
-    settings.save({ textures: q });
+    settings.save({ textures: q, reach: q });
     for (let level = 0; level < m.levels.length; level++) {
       g.saveFloor(level);
       g.setup();

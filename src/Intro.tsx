@@ -1,6 +1,8 @@
+import { calmed } from "./calm";
 import { keyName, prefs } from "./game/settings";
 import type { Dialogue } from "./game/dialogue";
 import { useLayoutEffect, useRef } from "react";
+import { Key, Tape, speakerName } from "./Marks";
 import { shots, type IntroClock } from "./game/prologue";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -22,10 +24,10 @@ export default function Intro({
   useLayoutEffect(() => {
     const host = root.current!,
       label = host.querySelector("b")!,
-      line = host.querySelector("strong")!,
+      said = host.querySelector(".said")!,
+      rest = host.querySelector(".pending")!,
       bar = host.querySelector<HTMLElement>(".skip-intro i")!,
       rows = host.querySelectorAll<HTMLElement>(".intro-log li");
-    const calm = matchMedia("(prefers-reduced-motion: reduce)");
     let raf = 0,
       last = -1,
       typed = -1;
@@ -36,17 +38,18 @@ export default function Intro({
         t = Math.max(0, clock.elapsed - shot.start);
       if (i !== last) {
         host.dataset.shot = String(i);
-        label.textContent = shot.speaker;
+        label.textContent = speakerName(shot.speaker);
         last = i;
         typed = -1;
       }
-      const chars = calm.matches
+      const chars = calmed()
         ? shot.line.length
         : clock.shot < 0
           ? 0
           : dialogue.snapshot();
       if (chars !== typed) {
-        line.textContent = shot.line.slice(0, chars);
+        said.textContent = shot.line.slice(0, chars);
+        rest.textContent = shot.line.slice(chars);
         typed = chars;
       }
       bar.style.transform = "scaleX(" + clamp(clock.hold) + ")";
@@ -67,32 +70,40 @@ export default function Intro({
   return (
     <div className="intro" ref={root}>
       <div className="intro-lids" aria-hidden="true" />
-      <div className="intro-tape">
-        REGISTRO RECUPERADO <span>SESSÃO 06</span>
-      </div>
+      <Tape className="intro-tape">Sessão 06</Tape>
       <ol className="intro-log" aria-hidden="true">
         {[1, 2, 3, 4, 5, 6].map((n) => (
           <li key={n}>
-            SESSÃO 0{n} <span>ENCERRADA</span>
+            <span>Sessão 0{n}</span>
           </li>
         ))}
         <li className="next">
-          SESSÃO 07 <span>INICIADA</span>
+          <span>Sessão 07</span>
         </li>
       </ol>
       <div className="intro-line">
         <b />
-        <strong />
-      </div>
-      <div className="intro-controls">
         <strong>
-          [{keyName(prefs().keys.KeyF)}] Lanterna　 [
-          {keyName(prefs().keys.ShiftLeft)}] Correr　 [
-          {keyName(prefs().keys.KeyC)}] Passo furtivo　 [Segure Tab] Croqui
+          <span className="said" />
+          <span className="pending" />
         </strong>
       </div>
+      <p className="intro-controls">
+        <span>
+          <Key>{keyName(prefs().keys.KeyF)}</Key> Lanterna
+        </span>
+        <span>
+          <Key>{keyName(prefs().keys.ShiftLeft)}</Key> Correr
+        </span>
+        <span>
+          <Key>{keyName(prefs().keys.KeyC)}</Key> Andar em silêncio
+        </span>
+        <span>
+          <Key>Tab</Key> Ver o mapa
+        </span>
+      </p>
       <div className="skip-intro">
-        CLIQUE PARA AVANÇAR　·　SEGURE ESPAÇO PARA PULAR
+        Clique para avançar. Segure <Key>Espaço</Key> para pular.
         <i />
       </div>
     </div>

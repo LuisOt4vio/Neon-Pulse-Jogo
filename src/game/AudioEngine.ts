@@ -14,6 +14,8 @@ import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
 import { blows, type Blow } from "./maul";
+import { finish, type SoundPrefs } from "./soundOutput";
+import { loudness, type SoundChannel } from "./settings";
 import type { ApparitionKind } from "./horror";
 
 type Ambience = "room" | "hunt" | "escape";
@@ -82,7 +84,7 @@ export class AudioEngine {
       if (offset >= clip.duration || this.c.state === "closed") return 0;
       const gain = this.c.createGain();
       gain.gain.value = this.voiceGain.get(name) ?? 1;
-      src.connect(gain).connect(this.sceneMix);
+      src.connect(gain).connect(this.voiceOut);
       src.start(0, offset);
       this.speaking = src;
       this.atmosphere.gain.setTargetAtTime(0.32, this.c.currentTime, 0.055);
@@ -116,12 +118,30 @@ export class AudioEngine {
     const src = this.c.createBufferSource();
     src.buffer = this.radio.get(id)!;
     src.playbackRate.value = pitch;
-    src.connect(this.sceneMix);
+    src.connect(this.voiceOut);
     src.start();
   }
   private master = this.c.createGain();
   private sceneMix = this.c.createGain();
   private atmosphere = this.c.createGain();
+  private limit = this.c.createDynamicsCompressor();
+  // Um volume por tipo de som. O destino muda: a trilha e a sala abaixam
+  // quando alguém fala, e o susto não passa pela mistura da cena.
+  private buses: [SoundChannel, GainNode][] = [];
+  private bus(channel: SoundChannel, out: AudioNode) {
+    const gain = this.c.createGain();
+    gain.connect(out);
+    this.buses.push([channel, gain]);
+    return gain;
+  }
+  private musicOut = this.bus("music", this.atmosphere);
+  private roomOut = this.bus("ambience", this.atmosphere);
+  private heartOut = this.bus("body", this.atmosphere);
+  private bodyOut = this.bus("body", this.sceneMix);
+  private voiceOut = this.bus("voices", this.sceneMix);
+  private monsterOut = this.bus("monsters", this.sceneMix);
+  private effectOut = this.bus("effects", this.sceneMix);
+  private scareOut = this.bus("scares", this.master);
   private roomPan = this.c.createStereoPanner();
   private roomFilter = this.c.createBiquadFilter();
   private roomGain = this.c.createGain();
@@ -170,12 +190,11 @@ export class AudioEngine {
 
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const limit = this.c.createDynamicsCompressor();
     this.master.gain.value = 0.46;
     this.dread.gain.value = 0;
     this.cutoff.type = "lowpass";
     this.cutoff.frequency.value = 240;
-    this.cutoff.connect(this.dread).connect(this.atmosphere);
+    this.cutoff.connect(this.dread).connect(this.musicOut);
     // Cluster desafinado em torno de ré. O filtro abre ao encurtar a distância.
     for (const hz of [36.71, 73.42, 110.2]) {
       const o = this.c.createOscillator(),
@@ -189,11 +208,6 @@ export class AudioEngine {
       o.connect(amp).connect(pan).connect(this.cutoff);
       o.start();
     }
-    limit.threshold.value = -16;
-    limit.knee.value = 17;
-    limit.ratio.value = 3.5;
-    limit.attack.value = 0.006;
-    limit.release.value = 0.17;
     this.atmosphere.connect(this.sceneMix);
     this.roomFilter.type = "lowpass";
     this.roomFilter.Q.value = 0.5;
@@ -201,11 +215,11 @@ export class AudioEngine {
     this.roomPan
       .connect(this.roomFilter)
       .connect(this.roomGain)
-      .connect(this.atmosphere);
+      .connect(this.roomOut);
     this.foot.type = "highpass";
     this.foot.frequency.value = 65;
     this.foot.Q.value = 0.55;
-    this.foot.connect(this.sceneMix);
+    this.foot.connect(this.bodyOut);
     for (const mode of ["walk", "run", "sneak"] as const) {
       const filter = this.stepFilter[mode];
       filter.type = "lowpass";
@@ -217,7 +231,7 @@ export class AudioEngine {
     this.sceneMix.connect(this.master);
     this.transport.gain.value = 0;
     this.master
-      .connect(limit)
+      .connect(this.limit)
       .connect(this.transport)
       .connect(this.c.destination);
     void this.loadEffects().catch(() => {});
@@ -231,12 +245,12 @@ export class AudioEngine {
       .connect(this.pan)
       .connect(this.muffled)
       .connect(this.space)
-      .connect(this.sceneMix);
+      .connect(this.monsterOut);
     const echo = this.c.createDelay(0.4),
       tail = this.c.createGain();
     echo.delayTime.value = 0.133;
     tail.gain.value = 0.19;
-    this.space.connect(echo).connect(tail).connect(this.sceneMix);
+    this.space.connect(echo).connect(tail).connect(this.monsterOut);
     this.hum.start();
     const air = this.c.createBufferSource(),
       filter = this.c.createBiquadFilter();
@@ -245,7 +259,7 @@ export class AudioEngine {
     filter.type = "lowpass";
     filter.frequency.value = 412;
     this.wind.gain.value = 0;
-    air.connect(filter).connect(this.wind).connect(this.atmosphere);
+    air.connect(filter).connect(this.wind).connect(this.roomOut);
     air.start();
   }
   private async loadEffects() {
@@ -301,7 +315,7 @@ export class AudioEngine {
       source.loop = true;
       source
         .connect(gain)
-        .connect(asset === "breath" ? this.sceneMix : this.atmosphere);
+        .connect(asset === "breath" ? this.bodyOut : this.musicOut);
       source.start();
       loop = { gain, amount: 0 };
       this.loops.set(asset, loop);
@@ -326,7 +340,7 @@ export class AudioEngine {
     amount: number,
     rate = 1,
     delay = 0,
-    output: AudioNode = this.sceneMix,
+    output: AudioNode = this.effectOut,
     detune = 0,
     max = Infinity,
     fade: readonly [number, number] = [0.005, 0.06],
@@ -380,12 +394,17 @@ export class AudioEngine {
       85,
     );
   }
-  mute(off: boolean, volume = 100) {
+  /** Aplica todos os volumes dos Ajustes. */
+  apply(p: SoundPrefs) {
+    const t = this.c.currentTime;
     this.master.gain.setTargetAtTime(
-      off ? 0 : (0.46 * volume) / 100,
-      this.c.currentTime,
+      p.muted ? 0 : 0.46 * loudness(p.volume),
+      t,
       0.02,
     );
+    for (const [channel, gain] of this.buses)
+      gain.gain.setTargetAtTime(loudness(p[channel]), t, 0.02);
+    finish(this.master, this.limit, p);
   }
   dispose() {
     this.disposed = true;
@@ -402,7 +421,7 @@ export class AudioEngine {
     v: number,
     type: OscillatorType = "sine",
     delay = 0,
-    output: AudioNode = this.sceneMix,
+    output: AudioNode = this.effectOut,
   ) {
     const c = this.c,
       t = c.currentTime + delay,
@@ -423,7 +442,7 @@ export class AudioEngine {
     d: number,
     v: number,
     delay = 0,
-    output: AudioNode = this.sceneMix,
+    output: AudioNode = this.effectOut,
   ) {
     const c = this.c,
       t = c.currentTime + delay,
@@ -446,7 +465,7 @@ export class AudioEngine {
     d: number,
     v: number,
     delay = 0,
-    output: AudioNode = this.sceneMix,
+    output: AudioNode = this.effectOut,
   ) {
     const c = this.c,
       t = c.currentTime + delay,
@@ -637,7 +656,7 @@ export class AudioEngine {
       this.mixLoop("breath", Math.max(0, this.effort - 0.24) * 0.42, 0.25);
     } else if (running && this.effort > 0.55) {
       this.nextBreath = t + 1.32;
-      this.hiss(660, 0.3, 0.023 + this.effort * 0.036);
+      this.hiss(660, 0.3, 0.023 + this.effort * 0.036, 0, this.bodyOut);
     }
   }
   interference() {
@@ -682,7 +701,7 @@ export class AudioEngine {
     gain.gain.linearRampToValueAtTime(0.13, t + 0.2);
     gain.gain.setValueAtTime(0.13, t + 0.9);
     gain.gain.linearRampToValueAtTime(0, t + 1.08);
-    roll.connect(band).connect(gain).connect(this.sceneMix);
+    roll.connect(band).connect(gain).connect(this.effectOut);
     roll.onended = () => {
       roll.disconnect();
       band.disconnect();
@@ -770,12 +789,12 @@ export class AudioEngine {
   scareCue(duration = 0.65) {
     if (this.c.state === "closed") return;
     const d = Math.max(0.25, Math.min(1.2, duration));
-    this.tone(44, 72, d, 0.2, "sine", 0, this.master);
-    this.burst(420, 90, d * 0.95, 0.14, 0, this.master);
+    this.tone(44, 72, d, 0.2, "sine", 0, this.scareOut);
+    this.burst(420, 90, d * 0.95, 0.14, 0, this.scareOut);
     const f = 210 + Math.random() * 60;
-    this.tone(f, f * 0.82, d * 0.9, 0.032, "sawtooth", 0, this.master);
-    this.hiss(3300, d * 0.88, 0.055, 0, this.master);
-    this.tone(64, 30, 0.2, 0.19, "sine", Math.max(0, d - 0.14), this.master);
+    this.tone(f, f * 0.82, d * 0.9, 0.032, "sawtooth", 0, this.scareOut);
+    this.hiss(3300, d * 0.88, 0.055, 0, this.scareOut);
+    this.tone(64, 30, 0.2, 0.19, "sine", Math.max(0, d - 0.14), this.scareOut);
   }
   // Susto rápido e não letal: corta o grito em menos de meio segundo, com peso
   // grave e ruído por cima. Vai direto ao master (respeita mudo/volume) e não
@@ -797,7 +816,7 @@ export class AudioEngine {
         (_, i) => Math.tanh((i / 128 - 1) * amount) / Math.tanh(amount),
       );
       send.gain.value = 0.82;
-      grit.connect(send).connect(this.master);
+      grit.connect(send).connect(this.scareOut);
       this.playClip(clip, 0.76, rate, 0, grit, cents, length, [0.006, 0.14]);
       this.later(
         () => {
@@ -817,7 +836,7 @@ export class AudioEngine {
         1,
         rate,
         0,
-        this.master,
+        this.scareOut,
         0,
         length,
         [0.006, 0.16],
@@ -830,10 +849,10 @@ export class AudioEngine {
       0.32,
       "triangle",
       0,
-      this.master,
+      this.scareOut,
     );
-    this.burst(2500, 160, 0.24, 0.22, 0, this.master);
-    this.hiss(3100, 0.1, 0.16, 0, this.master);
+    this.burst(2500, 160, 0.24, 0.22, 0, this.scareOut);
+    this.hiss(3100, 0.1, 0.16, 0, this.scareOut);
   }
   // Passagem de criança ou vulto: o som atravessa o estéreo junto com a figura.
   apparition(kind: ApparitionKind, side: number, duration = 1.1) {
@@ -847,7 +866,7 @@ export class AudioEngine {
     pan.pan.setValueAtTime(start, t);
     pan.pan.linearRampToValueAtTime(end, t + Math.max(0.2, duration));
     bus.gain.value = 0.9;
-    pan.connect(bus).connect(this.sceneMix);
+    pan.connect(bus).connect(this.monsterOut);
     this.later(
       () => {
         pan.disconnect();
@@ -963,7 +982,7 @@ export class AudioEngine {
     filter.frequency.value = cutoff;
     filter.Q.value = 0.4;
     panner.pan.value = pan;
-    filter.connect(panner).connect(this.sceneMix);
+    filter.connect(panner).connect(this.monsterOut);
     panner.connect(this.space);
     this.later(
       () => {
@@ -1016,7 +1035,7 @@ export class AudioEngine {
     filter.frequency.value = mix.cutoff;
     panner.pan.value = mix.pan;
     gain.gain.value = mix.gain;
-    filter.connect(panner).connect(gain).connect(this.sceneMix);
+    filter.connect(panner).connect(gain).connect(this.monsterOut);
     gain.connect(this.space);
     const old = this.voices[slot];
     const bus: VoiceBus = {
@@ -1175,7 +1194,7 @@ export class AudioEngine {
           mode === "hunt" ? 0.61 + near * 0.22 : 0.83,
           1,
           0,
-          this.atmosphere,
+          this.musicOut,
           0,
           Infinity,
           [0.78, 1.75],
@@ -1241,7 +1260,7 @@ export class AudioEngine {
         (_, i) => Math.tanh((i / 128 - 1) * amount) / Math.tanh(amount),
       );
       send.gain.value = 0.82;
-      grit.connect(send).connect(this.master);
+      grit.connect(send).connect(this.scareOut);
       const echo = c.createDelay(0.2),
         wet = c.createGain(),
         low = c.createBiquadFilter();
@@ -1249,7 +1268,7 @@ export class AudioEngine {
       low.type = "lowpass";
       low.frequency.value = 1700;
       wet.gain.value = floor === 3 ? 0.15 : 0.09;
-      grit.connect(echo).connect(low).connect(wet).connect(this.master);
+      grit.connect(echo).connect(low).connect(wet).connect(this.scareOut);
       this.playClip(
         clip,
         0.82,
@@ -1279,7 +1298,7 @@ export class AudioEngine {
         1,
         1,
         onset,
-        this.master,
+        this.scareOut,
         0,
         tail - 0.06,
       );
@@ -1292,16 +1311,16 @@ export class AudioEngine {
       (clip ? 0.48 : 0.74) * weight,
       "sine",
       hit,
-      this.master,
+      this.scareOut,
     );
-    this.tone(184 * pitch, 34, 0.3, 0.3 * weight, "triangle", hit, this.master);
+    this.tone(184 * pitch, 34, 0.3, 0.3 * weight, "triangle", hit, this.scareOut);
     this.burst(
       2800 * pitch,
       190,
       0.36,
       (clip ? 0.25 : 0.62) * weight,
       hit,
-      this.master,
+      this.scareOut,
     );
     for (const [offset, gain] of pulse.echo ?? []) {
       if (hit + offset < lead + CAPTURE.end - 0.1)
@@ -1312,13 +1331,13 @@ export class AudioEngine {
           0.34 * weight * gain,
           "sine",
           hit + offset,
-          this.master,
+          this.scareOut,
         );
     }
   }
   /** Um ruído da morte, direto no volume geral (o resto do jogo está mudo). */
   private blow(kind: Blow, floor: number, at: number) {
-    const out = this.master,
+    const out = this.scareOut,
       { weight, pitch } = capturePulse(floor);
     switch (kind) {
       case "roar":
@@ -1462,7 +1481,7 @@ export class AudioEngine {
       const panner = this.c.createStereoPanner();
       src.connect(band).connect(ring).connect(gain);
       src.connect(lowpass).connect(low).connect(gain);
-      gain.connect(panner).connect(this.sceneMix);
+      gain.connect(panner).connect(this.monsterOut);
       src.start();
       this.dragNodes = { gain, band, pan: panner, low };
     }
@@ -1576,7 +1595,7 @@ export class AudioEngine {
           0.1 + pulse * 0.68,
           0.8 + pulse * 0.42,
           0,
-          this.atmosphere,
+          this.heartOut,
         );
       } else {
         this.tone(
@@ -1586,7 +1605,7 @@ export class AudioEngine {
           0.06 + pulse * 0.22,
           "sine",
           0,
-          this.atmosphere,
+          this.heartOut,
         );
         this.tone(
           72,
@@ -1595,14 +1614,14 @@ export class AudioEngine {
           0.04 + pulse * 0.17,
           "sine",
           0.15,
-          this.atmosphere,
+          this.heartOut,
         );
       }
       if (pulse > 0.32) {
         // Reforço grave para o coração bater no peito quando o Firewall cola.
         const weight = (pulse - 0.32) * 0.62;
-        this.tone(58 + pulse * 12, 30, 0.2, weight, "sine", 0, this.atmosphere);
-        this.tone(48, 27, 0.16, weight * 0.58, "sine", 0.16, this.atmosphere);
+        this.tone(58 + pulse * 12, 30, 0.2, weight, "sine", 0, this.heartOut);
+        this.tone(48, 27, 0.16, weight * 0.58, "sine", 0.16, this.heartOut);
       }
     }
   }

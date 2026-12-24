@@ -1,5 +1,5 @@
 import * as T from "three";
-import { at, cell, N, records } from "./maze";
+import { at, cell, center, N, records } from "./maze";
 
 export function panel() {
   const canvas = document.createElement("canvas");
@@ -122,6 +122,8 @@ export class FieldMap {
   private lastZ = NaN;
   private lastYaw = NaN;
   private dirty = true;
+  /** A Kai só anota o elevador depois de passar perto dele. */
+  private lift = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.frame = canvas.closest<HTMLElement>(".field-map")!;
@@ -133,6 +135,7 @@ export class FieldMap {
 
   reset() {
     this.visited.fill(0);
+    this.lift = false;
     this.ink.clearRect(0, 0, this.trail.width, this.trail.height);
     this.dirty = true;
   }
@@ -140,17 +143,23 @@ export class FieldMap {
   visit(id: number) {
     if (this.visited[id]) return;
     this.visited[id] = 1;
-    const x = 12 + (id % N) * this.size;
-    const y = 12 + Math.floor(id / N) * this.size;
-    this.ink.fillStyle = "#255664";
-    this.ink.fillRect(x, y, this.size, this.size);
-    this.ink.fillStyle = "#83c8ce";
-    this.ink.fillRect(
-      x + this.size * 0.38,
-      y + this.size * 0.38,
-      this.size * 0.24,
-      this.size * 0.24,
-    );
+    if (Math.abs((id % N) - (center % N)) + Math.abs(Math.floor(id / N) - Math.floor(center / N)) < 3)
+      this.lift = true;
+    // Contorno à caneta: a casa entra maior, na cor da tinta, e o miolo dela e
+    // das vizinhas é clareado de novo. O que sobra é só a parede de fora.
+    const s = this.size,
+      pen = 2.2;
+    const x = 12 + (id % N) * s,
+      y = 12 + Math.floor(id / N) * s;
+    this.ink.fillStyle = "#1c2233";
+    this.ink.fillRect(x - pen, y - pen, s + pen * 2, s + pen * 2);
+    this.ink.fillStyle = "#e6e0cb";
+    for (const dz of [-1, 0, 1])
+      for (const dx of [-1, 0, 1]) {
+        const q = id + dx + dz * N;
+        if (this.visited[q])
+          this.ink.fillRect(x + dx * s - 0.3, y + dz * s - 0.3, s + 0.6, s + 0.6);
+      }
     this.dirty = true;
   }
 
@@ -176,21 +185,36 @@ export class FieldMap {
     const c = this.context;
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
     c.drawImage(this.trail, 0, 0);
+    const s = this.size;
+    if (this.lift) {
+      const ex = 12 + (center % N) * s,
+        ey = 12 + Math.floor(center / N) * s;
+      c.strokeStyle = c.fillStyle = "#1c2233";
+      c.lineWidth = 2.4;
+      c.strokeRect(ex + 3, ey + 3, s - 6, s - 6);
+      c.beginPath();
+      c.moveTo(ex + s / 2, ey + 4);
+      c.lineTo(ex + s / 2, ey + s - 4);
+      c.stroke();
+      c.font = '30px "Covered By Your Grace", cursive';
+      c.textAlign = "center";
+      c.lineWidth = 6;
+      c.strokeStyle = "#e6e0cb";
+      c.strokeText("elevador", ex + s / 2, ey - 6);
+      c.fillText("elevador", ex + s / 2, ey - 6);
+    }
     c.save();
-    c.translate(
-      12 + (x / cell + 0.5) * this.size,
-      12 + (z / cell + 0.5) * this.size,
-    );
+    c.translate(12 + (x / cell + 0.5) * s, 12 + (z / cell + 0.5) * s);
     c.rotate(-yaw);
     c.beginPath();
-    c.moveTo(0, -10);
-    c.lineTo(6, 6);
-    c.lineTo(0, 3);
-    c.lineTo(-6, 6);
+    c.moveTo(0, -17);
+    c.lineTo(11, 11);
+    c.lineTo(0, 5);
+    c.lineTo(-11, 11);
     c.closePath();
-    c.fillStyle = "#96fff7";
-    c.strokeStyle = "#050a0f";
-    c.lineWidth = 3;
+    c.fillStyle = "#b3201a";
+    c.strokeStyle = "#e6e0cb";
+    c.lineWidth = 4;
     c.stroke();
     c.fill();
     c.restore();

@@ -1634,6 +1634,8 @@ export function corruption(k: number) {
     scrape: 0,
     // 0–1: envelope da voz tocando agora (rosnado/rugido abre a boca).
     voice: 0,
+    // Para onde a cabeça aponta além da animação (encenação do menu).
+    look: { x: 0, y: 0 },
     // Captura em cena: o roteiro (maul.ts) assume o corpo.
     maul: undefined as { pose: Maul; stage: Stage } | undefined,
   };
@@ -1858,7 +1860,8 @@ export function corruption(k: number) {
     const voiced = state.voice * (state.calm ? 0.4 : 1);
     const howl =
       voiced * (0.86 + 0.09 * Math.sin(t * 31) + 0.06 * Math.sin(t * 13.7));
-    head.rotation.x -= 0.13 * voiced;
+    head.rotation.x += state.look.y - 0.13 * voiced;
+    head.rotation.y += state.look.x;
     // Dobradiça transversal atrás da arcada. O desvio do Mímico fica no pescoço.
     jaw.rotation.x = T.MathUtils.clamp(
       Math.max(
@@ -1869,7 +1872,14 @@ export function corruption(k: number) {
       (dog ? 0.56 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
     );
     if (rotting) slobber(rotting.spit, jaw, t, voiced);
-    if (beast) slobber(beast.spit, jaw, t, voiced);
+    if (beast)
+      slobber(
+        beast.spit,
+        jaw,
+        t,
+        voiced,
+        root.matrixWorld.elements[13] - 1.52,
+      );
     arms.forEach((arm, i) => {
       const s = sides[i],
         load = weapon && i === 1,
@@ -2170,6 +2180,7 @@ export function corruption(k: number) {
     state,
     opticalOrigin: (target: T.Vector3) =>
       emitterPart.localToWorld(target.copy(emitter)),
+    cycle,
     eyeY: eyeY - (dog ? 0.37 : 0),
     eyeZ: eyeZ + (dog ? 0.46 : 0),
   };

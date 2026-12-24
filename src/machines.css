@@ -1,0 +1,599 @@
+/* Equipamentos da AETHER: caixa de esmalte lascado, bandeja preta por dentro. */
+.machine-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.machine {
+  --edge: #0009;
+  position: relative;
+  pointer-events: auto;
+  display: grid;
+  gap: 0.8em;
+  width: 36em;
+  max-width: 94vw;
+  max-height: 96dvh;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: 1.7em 1.9em 1.2em;
+  border-radius: 0.6em;
+  background: url("/ui/enamel.webp") center / 100% 100% #4c5f55;
+  box-shadow:
+    0 1.4em 4.5em #000e,
+    inset 0 0 0 2px var(--edge),
+    inset 0 3px 0 #ffffff26;
+  color: #f4f1e8;
+  text-shadow: 0 1px 2px #000c;
+}
+.machine[data-denied="true"] {
+  --edge: var(--blood-text);
+}
+.machine > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.machine > header .tape {
+  rotate: -1.2deg;
+}
+.machine > h2 {
+  font: 1.9em/1 var(--display);
+  text-align: center;
+}
+.machine > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em 1em;
+}
+.machine-status {
+  margin: 0;
+  padding: 0.5em 0.8em;
+  border-radius: 0.25em;
+  background: #0b0d0cd9;
+  font-size: 1.05em;
+}
+.machine[data-denied="true"] .machine-status {
+  background: var(--blood);
+}
+/* Uma lampadinha por parte da caixa. */
+.pilots {
+  display: flex;
+  gap: 0.6em;
+}
+.pilots i {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  background: #1b1d19;
+  box-shadow:
+    inset 0 2px 3px #000,
+    0 0 0 2px #0d0f0d;
+}
+.pilots [data-on="true"] {
+  background: radial-gradient(circle at 38% 32%, #f2ffe9, var(--ok) 60%);
+}
+.machine-result {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1.4em;
+  min-height: 17em;
+  border-radius: 0.4em;
+  background: #0b0d0cd9;
+  text-align: center;
+}
+.machine-result .tape {
+  font-size: 3em;
+  rotate: -1.6deg;
+}
+.machine[data-kind] .machine-result .tape {
+  letter-spacing: 0.04em;
+}
+.machine-result p {
+  max-width: 27em;
+  margin: 0;
+  font-size: 1.05em;
+  text-wrap: balance;
+}
+
+.wire-board,
+.breaker-board,
+.sequence-board,
+.valve-board,
+.crt {
+  position: relative;
+  border-radius: 0.4em;
+  background: #0b0d0c;
+  box-shadow:
+    inset 0 0.25em 1em #000,
+    inset 0 0 0 2px #000,
+    0 1px 0 #ffffff2e;
+}
+.machine :is(button, input):focus-visible {
+  outline: 3px solid var(--lamp);
+  outline-offset: 3px;
+}
+
+/* ——— Fios ——— */
+.wire-board {
+  height: 17em;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  padding: 0.7em 0;
+}
+.wire-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+}
+.wire-col button {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  height: 2.1em;
+  padding: 0 0 0 0.9em;
+  border-radius: 0.3em;
+  cursor: pointer;
+  font-weight: 600;
+}
+.wire-col:last-child button {
+  flex-direction: row-reverse;
+  padding: 0 0.9em 0 0;
+}
+.wire-col button::before {
+  content: "";
+  order: 1;
+  width: 2.8em;
+  height: 1.05em;
+  border-radius: 0.2em;
+  background:
+    linear-gradient(#ffffff59, transparent 42%, #0000005e), var(--wire);
+}
+.wire-col button:is(:hover, [data-picked="true"])::before {
+  box-shadow: 0 0 0 3px #f4f1e8;
+}
+.wire-col button[data-linked="true"] {
+  cursor: default;
+}
+.wire-board svg {
+  width: 100%;
+  height: 100%;
+}
+.wire-board path {
+  fill: none;
+  stroke-width: 0.5em;
+  vector-effect: non-scaling-stroke;
+}
+.wire-board .dangling {
+  stroke-linecap: round;
+}
+
+/* ——— Disjuntores ——— */
+.breaker-board {
+  height: 17em;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: center;
+  padding: 1em;
+}
+.breaker-bus {
+  display: none;
+}
+.breaker {
+  display: grid;
+  justify-items: center;
+  gap: 0.8em;
+}
+.breaker .glass {
+  width: 1.7em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9a8a, #a81a12 48%, #3a0604);
+  box-shadow: 0 0 0 3px #2b302d;
+}
+.breaker[data-on="true"] .glass {
+  background: radial-gradient(circle at 35% 30%, #f2ffe9, #5fb457 50%, #143a12);
+}
+.breaker[data-hint="true"] .glass {
+  box-shadow: 0 0 0 3px var(--lamp);
+}
+.breaker button {
+  position: relative;
+  width: 3.2em;
+  height: 6.6em;
+  border-radius: 0.35em;
+  background:
+    linear-gradient(90deg, #0000 41%, #000 42% 58%, #0000 59%), #2b302d;
+  box-shadow: inset 0 0 0 2px #000;
+  cursor: pointer;
+}
+.breaker .lever {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 53%;
+  height: 39%;
+  border-radius: 0.25em;
+  background: linear-gradient(#efeadb, #b8b2a0 45%, #6c675a);
+  box-shadow: 0 3px 5px #000;
+  transition: top 0.11s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+.breaker[data-on="true"] .lever {
+  top: 8%;
+}
+.breaker button:hover .lever {
+  filter: brightness(1.12);
+}
+.breaker small {
+  font-size: 1em;
+  font-weight: 600;
+}
+
+/* ——— Luzes ——— */
+.sequence-board {
+  height: 17em;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  padding: 0 1.8em;
+}
+.sequence-board .lamps {
+  display: grid;
+  grid-template-columns: repeat(2, 6em);
+  gap: 1.1em;
+}
+.sequence-board .lamps button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 0.35em;
+  width: 6em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  cursor: pointer;
+  background: radial-gradient(
+    circle at 36% 30%,
+    color-mix(in srgb, var(--lamp) 45%, #000),
+    color-mix(in srgb, var(--lamp) 20%, #000) 62%
+  );
+  box-shadow: 0 0 0 0.3em #2b302d;
+}
+.sequence-board .lamps button:disabled {
+  cursor: default;
+}
+.sequence-board .lamps button:focus-visible {
+  outline: 3px solid #f4f1e8;
+  outline-offset: 0.45em;
+}
+.sequence-board .lamps button[data-lit="true"] {
+  background: radial-gradient(circle at 40% 35%, #fff, var(--lamp) 46%);
+  box-shadow:
+    0 0 2.2em var(--lamp),
+    0 0 0 0.3em #2b302d;
+}
+.sequence-board .lamps i {
+  width: 1.5em;
+  height: 1.5em;
+  background: #000000a6;
+}
+.sequence-board .lamps [data-shape="circle"] i {
+  border-radius: 50%;
+}
+.sequence-board .lamps [data-shape="triangle"] i {
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+.sequence-board .lamps [data-shape="diamond"] i {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.sequence-board .lamps span {
+  font-weight: 600;
+  line-height: 1;
+}
+.sequence-readout {
+  display: grid;
+  justify-items: center;
+  gap: 0.8em;
+}
+.sequence-readout b {
+  color: var(--lamp);
+  font: 3.4em/1 var(--display);
+}
+.sequence-readout .steps {
+  display: flex;
+  gap: 0.5em;
+}
+.sequence-readout .steps i {
+  width: 0.85em;
+  height: 0.85em;
+  border-radius: 50%;
+  background: #34332c;
+}
+.sequence-readout .steps [data-on="true"] {
+  background: var(--ok);
+}
+.sequence-readout small {
+  color: var(--dim);
+  font-size: 1em;
+}
+
+/* ——— Válvula ——— */
+.valve-board {
+  display: grid;
+  gap: 1.1em;
+  height: 17em;
+  align-content: center;
+  justify-items: center;
+}
+.valve-board .gauges {
+  display: flex;
+  justify-content: center;
+  gap: 1em;
+}
+.gauge {
+  width: 9.6em;
+  aspect-ratio: 1;
+}
+.gauge .bezel {
+  fill: #2b302d;
+  stroke: #000;
+  stroke-width: 2;
+}
+.gauge .dial {
+  fill: #d8d3c0;
+}
+.gauge .track {
+  fill: none;
+  stroke: #56523f;
+  stroke-width: 2;
+}
+.gauge :is(.band, .danger) {
+  fill: none;
+  stroke-width: 9;
+}
+.gauge .band {
+  stroke: #3f9146;
+}
+.gauge .danger {
+  stroke: var(--blood);
+}
+.gauge .tick {
+  stroke: #1d1b16;
+  stroke-width: 1.6;
+}
+.gauge .needle {
+  position: static;
+  fill: #191815;
+  filter: none;
+}
+.gauge .hub {
+  fill: #191815;
+}
+.gauge .shine {
+  fill: #fff;
+  opacity: 0.16;
+}
+.gauge[data-state="wait"] {
+  opacity: 0.35;
+}
+.gauge[data-state="locked"] .dial {
+  fill: #b9d6ae;
+}
+.pump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.6em 1.3em 0.7em;
+  border-radius: 0.4em;
+  background: linear-gradient(#d9d4c4, #b0aa97);
+  box-shadow: 0 0.3em 0 #615c4e;
+  color: #191815;
+  font-size: 1.1em;
+  font-weight: 600;
+  text-shadow: none;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+.pump kbd {
+  background: #191815;
+  box-shadow: none;
+  color: var(--bone);
+}
+.pump:active {
+  translate: 0 0.2em;
+  box-shadow: 0 0.1em 0 #615c4e;
+}
+
+/* ——— Sintonia ——— */
+.crt {
+  height: 11em;
+  overflow: hidden;
+}
+.crt canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crt .signal {
+  position: absolute;
+  right: 0.6em;
+  bottom: 0.6em;
+  width: 0.4em;
+  height: calc(100% - 1.2em);
+  background: var(--ok);
+  transform: scaleY(var(--match, 0));
+  transform-origin: bottom;
+}
+.tuner-text {
+  margin: 0;
+  min-height: 3.2em;
+  font: 1.55em/1.12 var(--hand);
+  padding: 0.55em 0.8em 0.4em;
+  background: url("/ui/paper.webp") center / 100% 260%;
+  color: var(--ink);
+  text-shadow: none;
+  word-break: break-word;
+}
+.tuner-controls {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1.4em;
+}
+.knob-group {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  align-items: center;
+  justify-items: center;
+  gap: 0.6em;
+}
+.knob-group small {
+  grid-column: 1 / -1;
+  font-size: 1em;
+}
+.knob-group button {
+  width: 2.1em;
+  height: 2.1em;
+  border-radius: 0.3em;
+  background: #d9d4c4;
+  box-shadow: 0 0.16em 0 #7f7a6b;
+  color: #191815;
+  text-shadow: none;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+.knob-group button:active {
+  translate: 0 0.12em;
+  box-shadow: none;
+}
+.knob {
+  position: relative;
+  width: 3.6em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #4c4a43, #191815 72%);
+  box-shadow:
+    0 3px 7px #000,
+    0 0 0 3px #0d0f0d;
+  transform: rotate(var(--turn, 0deg));
+}
+.knob::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.12em);
+  top: 8%;
+  width: 0.24em;
+  height: 34%;
+  border-radius: 1em;
+  background: var(--bone);
+}
+.lock i {
+  display: block;
+  height: 0.9em;
+  border-radius: 0.2em;
+  background: #0b0d0c;
+  overflow: hidden;
+}
+.lock i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transform: scaleX(var(--lock, 0));
+  transform-origin: left;
+}
+
+/* ——— Teclado do elevador ——— */
+.keypad .machine {
+  width: 20em;
+}
+.keypad .machine-status {
+  text-align: center;
+  min-height: 3.7em;
+  display: grid;
+  place-items: center;
+}
+.pin {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5em;
+}
+.pin b {
+  display: grid;
+  place-items: center;
+  height: 1.35em;
+  border-radius: 0.12em;
+  background: #0b0d0c;
+  box-shadow: inset 0 0 0 2px #000;
+  color: var(--lamp);
+  font: 3em/1 var(--display);
+}
+.pin [data-next="true"] {
+  box-shadow:
+    inset 0 0 0 2px #000,
+    inset 0 -0.14em 0 var(--lamp);
+}
+.keypad-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6em 0.5em;
+}
+.keypad-keys button {
+  height: 2em;
+  border-radius: 0.2em;
+  background: linear-gradient(#e2ddcd, #b9b3a0);
+  box-shadow: 0 0.16em 0 #615c4e;
+  color: #191815;
+  font: 1.55em/1 var(--display);
+  text-align: center;
+  text-shadow: none;
+  cursor: pointer;
+}
+.keypad-keys button:hover {
+  background: #f4f1e8;
+}
+.keypad-keys button:active {
+  translate: 0 0.12em;
+  box-shadow: 0 0.04em 0 #615c4e;
+}
+.keypad-keys .confirm {
+  background: #1d221f;
+  color: var(--bone);
+}
+.keypad-keys .confirm:hover {
+  background: #323a35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .machine {
+    animation: machine-in 0.15s ease-out;
+  }
+  .machine[data-denied="true"] {
+    animation: machine-deny 0.24s ease-in-out;
+  }
+  @keyframes machine-in {
+    from {
+      opacity: 0;
+      translate: 0 0.8em;
+    }
+  }
+  @keyframes machine-deny {
+    20% {
+      translate: -8px 0;
+    }
+    45% {
+      translate: 7px 0;
+    }
+    70% {
+      translate: -4px 0;
+    }
+  }
+}

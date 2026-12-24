@@ -150,7 +150,7 @@ export function SequenceBoard({
       </div>
       <div className="sequence-readout" role="status">
         <b>
-          {showing ? "OBSERVE" : sequence.phase === "done" ? "OK" : "REPITA"}
+          {showing ? "Olhe" : sequence.phase === "done" ? "Certo" : "Repita"}
         </b>
         <span className="steps" aria-label={`${sequence.input} de ${length}`}>
           {Array.from({ length }, (_, k) => (
@@ -158,7 +158,7 @@ export function SequenceBoard({
           ))}
         </span>
         <small>
-          RODADA {sequence.round + 1}/{sequence.rounds.length}
+          {sequence.round + 1}ª de {sequence.rounds.length}
         </small>
       </div>
     </div>
@@ -256,8 +256,7 @@ export function ValveBoard({
         onLostPointerCapture={() => onHold(false)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <span>BOMBA</span>
-        <small>SEGURE [ESPAÇO]</small>
+        Segure para bombear <kbd>Espaço</kbd>
       </button>
     </div>
   );

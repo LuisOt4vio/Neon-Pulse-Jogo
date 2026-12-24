@@ -297,6 +297,8 @@ export function architecture(
   level: number,
   anisotropy: number,
   quality: Quality,
+  /** Quantidade e distância dos objetos, separado da nitidez das paredes. */
+  far: Quality,
   seed = 0,
 ) {
   const lamps = lampPlan(level, seed);
@@ -456,7 +458,7 @@ export function architecture(
   const variants: ((q: Quality) => void)[] = [];
   // Pinturas das paredes: uma linha de dados por face, lida no shader dos
   // racks. A tinta cai sobre gavetas, trilhos e cabos em vez de pairar.
-  const decor = dressing(level, seed, lamps, quality === "low");
+  const decor = dressing(level, seed, lamps, far === "low");
   const inkWidth = N * 4 * muralLayers,
     inkData = new Float32Array(inkWidth * N * 3 * 4),
     inkCount = new Map<number, number>();
@@ -775,7 +777,7 @@ void main(){
   // Os puxadores próximos usam as mesmas gavetas do lote distante.
   function layer(fittings: boolean) {
     const mesh = new T.InstancedMesh(
-      rackDepth(level, H, fittings, !fittings && quality === "low"),
+      rackDepth(level, H, fittings, !fittings && far === "low"),
       rackMaterial,
       mounts.length,
     );
@@ -1031,14 +1033,18 @@ void main(){
       inkFaces.dispose();
       decor.map.dispose();
     },
-    textures(q: Quality) {
-      if ((quality === "low") !== (q === "low")) {
+    reach(q: Quality) {
+      if ((far === "low") !== (q === "low")) {
         const old = relief.geometry;
         relief.geometry = rackDepth(level, H, false, q === "low");
         old.dispose();
       }
-      quality = q;
+      far = q;
       last = -1;
+      prevX = NaN;
+    },
+    textures(q: Quality) {
+      quality = q;
       for (const configure of variants) configure(q);
     },
     detail(
@@ -1066,11 +1072,11 @@ void main(){
       relief.count = fittings.count = 0;
       const sx = Math.sin(yaw),
         sz = Math.cos(yaw);
-      const limit = lean ? 16 : quality === "high" ? 28 : 22;
+      const limit = lean ? 16 : far === "high" ? 28 : 22;
       const near =
         lean || !fittings.geometry.attributes.position.count
           ? 0
-          : (quality === "high" ? 11 : 7) * scale;
+          : (far === "high" ? 11 : 7) * scale;
       // Inclui o raio do painel e a inclinação da câmera nos limites laterais.
       const side = aspect * 0.91;
       const tilt = 3 * Math.abs(Math.sin(pitch));
@@ -1113,7 +1119,7 @@ void main(){
       upload(fittings);
       // Cabos pendurados visíveis nas células próximas.
       cableList.length = 0;
-      const cableLimit = quality === "low" ? 22 : 62;
+      const cableLimit = far === "low" ? 22 : 62;
       for (const id of cells) {
         // O luminoso do elevador ocupa o teto da célula central.
         if (id === center || !visible[id] || cableList.length >= 28) continue;
@@ -1131,7 +1137,7 @@ void main(){
           z: z + oz,
           phase: hash01(id * 4.31 + level) * 6.283,
           speed: 0.85 + hash01(id * 6.17) * 0.55,
-          amp: quality === "low" ? 0.65 : 1,
+          amp: far === "low" ? 0.65 : 1,
           scale: 0.72 + hash01(id * 8.71) * 0.48,
         });
       }
@@ -1143,11 +1149,11 @@ void main(){
       lean = low;
       trim.visible = !low;
       last = here;
-      const roofRadius = quality === "high" ? 9 : quality === "medium" ? 7 : 5;
+      const roofRadius = far === "high" ? 9 : far === "medium" ? 7 : 5;
       const hardwareDetail =
-        quality === "high" ? 25 : quality === "medium" ? 9 : -1;
+        far === "high" ? 25 : far === "medium" ? 9 : -1;
       const grateRadius =
-        quality === "high" ? 49 : quality === "medium" ? 25 : 9;
+        far === "high" ? 49 : far === "medium" ? 25 : 9;
       for (const id of cells) {
         const dx = (id % N) - (here % N),
           dz = Math.floor(id / N) - Math.floor(here / N);
@@ -1173,7 +1179,7 @@ void main(){
         const dx = (id % N) - (here % N),
           dz = Math.floor(id / N) - Math.floor(here / N);
         const mount = mounts[i];
-        if (mount && dx * dx + dz * dz <= (quality === "high" ? 49 : 36))
+        if (mount && dx * dx + dz * dz <= (far === "high" ? 49 : 36))
           local.push(mount);
       }
       lamps.forEach((lamp, i) => (airShow[i] = visible[lamp.cell]));

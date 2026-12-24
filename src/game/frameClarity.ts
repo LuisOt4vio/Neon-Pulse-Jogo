@@ -16,6 +16,7 @@ export class FrameClarity {
       sharpness: { value: 0 },
       grain: { value: 0 },
       seed: { value: 0 },
+      smoothEdges: { value: 1 },
     },
     vertexShader: [
       "varying vec2 pixel;",
@@ -28,6 +29,7 @@ export class FrameClarity {
       "uniform float sharpness;",
       "uniform float grain;",
       "uniform float seed;",
+      "uniform float smoothEdges;",
       "float luma(vec3 c){return sqrt(max(0.,dot(c,vec3(.299,.587,.114))));}",
       "void main(){",
       "  vec3 c=texture2D(frame,pixel).rgb;",
@@ -42,7 +44,7 @@ export class FrameClarity {
       "  vec2 slope=vec2(R-L,T-B);",
       "  float magnitude=length(slope);",
       "  vec3 average=(l+r+t+b)*.25;",
-      "  if(contrast>max(.038,hi*.137)){",
+      "  if(smoothEdges>.5&&contrast>max(.038,hi*.137)){",
       "    vec2 along=vec2(-slope.y,slope.x)*texel*(.85/max(.04,magnitude));",
       "    vec3 line=.5*(texture2D(frame,pixel-along).rgb+texture2D(frame,pixel+along).rgb);",
       "    float isolated=1.-smoothstep(.025,.18,magnitude/max(.001,contrast));",
@@ -69,6 +71,9 @@ export class FrameClarity {
   /** Intensidade do granulado (0 desliga) e semente do quadro atual. */
   grain = 0;
   seed = 0;
+  /** Filtro de contorno e amostras extras por pixel (0 ou 4). */
+  smooth = true;
+  samples = 0;
 
   constructor() {
     const screen = new T.Mesh(this.geometry, this.material);
@@ -84,11 +89,13 @@ export class FrameClarity {
     height: number,
     sharpness: number,
   ) {
+    if (this.target && this.target.samples !== this.samples) this.release();
     if (!this.target) {
       this.target = new T.WebGLRenderTarget(width, height, {
         type: T.HalfFloatType,
         minFilter: T.LinearFilter,
         magFilter: T.LinearFilter,
+        samples: this.samples,
       });
       this.material.uniforms.frame.value = this.target.texture;
     } else if (this.target.width !== width || this.target.height !== height) {
@@ -98,6 +105,7 @@ export class FrameClarity {
     this.material.uniforms.sharpness.value = sharpness;
     this.material.uniforms.grain.value = this.grain;
     this.material.uniforms.seed.value = this.seed;
+    this.material.uniforms.smoothEdges.value = +this.smooth;
     renderer.setRenderTarget(this.target);
     renderer.render(world, camera);
     renderer.setRenderTarget(null);

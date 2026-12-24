@@ -1,0 +1,274 @@
+/* Durante a partida: o que não importa agora não aparece. */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 0.08em 0.3em #000;
+}
+.hud p {
+  margin: 0;
+}
+.notes {
+  position: absolute;
+  top: 4.5%;
+  left: 3%;
+  display: grid;
+  justify-items: start;
+  gap: 0.35em;
+}
+.notes .tape {
+  rotate: -1.1deg;
+  max-width: 88vw;
+  /* No escuro do corredor o pano não pode brilhar. */
+  filter: brightness(0.72);
+}
+.notes .lift-code {
+  rotate: 0.7deg;
+  margin-left: 0.5em;
+}
+.lift-code b {
+  font-weight: 400;
+  font-size: 1.25em;
+  letter-spacing: 0.12em;
+  line-height: 0.8;
+}
+
+.overhead {
+  position: absolute;
+  z-index: 9;
+  top: 4%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.5em;
+  width: max-content;
+  max-width: 40vw;
+  text-align: center;
+}
+.countdown {
+  min-width: 2.4em;
+  color: var(--blood-text);
+  font: 5em/0.85 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.countdown small {
+  font-size: 0.45em;
+}
+.watch {
+  display: grid;
+  justify-items: center;
+  color: var(--dim);
+}
+.watch svg {
+  width: 4.6em;
+  overflow: visible;
+}
+.watch .lid {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.watch .iris {
+  fill: currentColor;
+}
+.watch .pupil {
+  fill: #000;
+}
+.watch[data-trace="search"] {
+  color: var(--bone);
+}
+.watch[data-trace="detected"] {
+  color: var(--blood-text);
+}
+.notice {
+  padding: 0.4em 0.9em;
+  border-radius: 0.25em;
+  background: #0b0a09cc;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+.notice[data-danger="true"] {
+  background: var(--blood);
+  color: #fff;
+  text-shadow: none;
+}
+
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #f4f1e8cc;
+}
+.reticle[data-usable="true"] {
+  width: 1.1em;
+  height: 1.1em;
+  background: none;
+  border: 2px solid #f4f1e8;
+}
+.needle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2.6em;
+  height: 13em;
+  fill: var(--bone);
+  filter: drop-shadow(0 0 3px #000);
+}
+
+.prompt {
+  position: absolute;
+  top: 57%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 0.6em;
+  width: max-content;
+  max-width: 90vw;
+  padding: 0.65em 1em;
+  border-radius: 0.3em;
+  background: #0b0a09c7;
+  overflow: hidden;
+}
+.prompt p {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+.prompt .alternative {
+  color: var(--dim);
+  font-size: 1em;
+  font-weight: 400;
+}
+.prompt small {
+  display: block;
+  font-size: 0.9em;
+}
+.prompt .hold {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.28em;
+  background: var(--bone);
+  transform: scaleX(var(--hold));
+  transform-origin: left;
+}
+.prompt[data-burning="true"] .hold {
+  background: var(--lamp);
+}
+
+.underfoot {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 1.4em;
+  width: min(44em, 90vw);
+}
+.subtitle {
+  padding: 0.4em 0.9em;
+  border-radius: 0.25em;
+  background: #000000a8;
+  font-size: calc(1.2em * var(--captions, 1));
+}
+/* Fôlego: encurta das pontas para o meio e some quando está cheio. */
+.breath {
+  width: 15em;
+  height: 0.24em;
+  border-radius: 1em;
+  background: #00000080;
+  transition: opacity 0.4s;
+}
+.breath i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bone);
+}
+.breath[data-tired="true"] i {
+  background: var(--lamp);
+}
+.breath[data-rested="true"] {
+  opacity: 0;
+}
+.corner {
+  position: absolute;
+  right: 3%;
+  bottom: 4%;
+  display: grid;
+  justify-items: end;
+  gap: 0.55em;
+  color: var(--dim);
+}
+.corner span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.fps {
+  position: absolute;
+  top: 4.5%;
+  right: 3%;
+  color: var(--dim);
+  font-size: 0.85em;
+}
+
+.field-map {
+  position: absolute;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  rotate: -1.3deg;
+  width: min(88vw, 74vh);
+  padding: 4vh 4.5vh 3.5vh;
+  filter: brightness(0.86);
+  pointer-events: none;
+}
+.field-map[hidden] {
+  display: none;
+}
+.field-map h2 {
+  font-size: 2.3em;
+  line-height: 1;
+}
+.field-map canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+@media (max-width: 700px) {
+  .overhead {
+    top: 17%;
+    max-width: 90vw;
+  }
+  .corner {
+    bottom: 15%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hud[data-scramble="true"] {
+    animation: jam 0.68s steps(1) infinite;
+  }
+  @keyframes jam {
+    42%,
+    68% {
+      translate: 3px 0;
+      opacity: 0.7;
+    }
+    48%,
+    74% {
+      translate: 0;
+      opacity: 1;
+    }
+  }
+}

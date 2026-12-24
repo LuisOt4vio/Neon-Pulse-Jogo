@@ -1,0 +1,168 @@
+@import "tailwindcss";
+@import "@fontsource/special-gothic/latin-400.css";
+@import "@fontsource/special-gothic/latin-600.css";
+@import "@fontsource/special-gothic-condensed-one/latin-400.css";
+@import "@fontsource/covered-by-your-grace/latin-400.css";
+
+/* A interface é o que a Kai tem na mão: esparadrapo e caneta. As máquinas da
+   AETHER são de esmalte verde. Vermelho só quando o monstro está envolvido. */
+:root {
+  --bone: #e8e4d8;
+  --dim: #aca797;
+  --ink: #1c2233;
+  --lamp: #efb148;
+  --ok: #8ecb86;
+  --blood: #b3201a;
+  --blood-text: #f0695c;
+  --hand: "Covered By Your Grace", cursive;
+  --display: "Special Gothic Condensed One", sans-serif;
+  /* Tudo cresce junto com a tela. */
+  --u: clamp(13px, min(2.1vh, 1.65vw), 26px);
+}
+body {
+  margin: 0;
+  background: #000;
+  color: var(--bone);
+  font-family: "Special Gothic", sans-serif;
+}
+.screen {
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  font-size: var(--u);
+}
+.lift-fade,
+.flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lift-fade {
+  z-index: 20;
+  background: #000;
+  will-change: opacity;
+}
+.flash {
+  background: var(--blood);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.75em;
+  margin-inline: 0.15em;
+  padding: 0.12em 0.5em;
+  border-radius: 0.25em;
+  background: #d9d4c4;
+  box-shadow: 0 0.16em 0 #7f7a6b;
+  color: #191815;
+  font:
+    600 0.82em/1.35 "Special Gothic",
+    sans-serif;
+  text-align: center;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.tape {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.36em 1.05em 0.26em;
+  border: 0 solid transparent;
+  border-image: url("/ui/tape.webp") 0 46 fill / 0 0.9em;
+  color: var(--ink);
+  font: 1.75em/1 var(--hand);
+  text-shadow: none;
+}
+
+.tally {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25em 0.4em;
+}
+.tally svg {
+  height: 1.05em;
+  overflow: visible;
+}
+.tally path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  opacity: 0.17;
+}
+.tally [data-state] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tally [data-state="last"] {
+    stroke-dasharray: 1;
+    animation: scratch 0.32s ease-out;
+  }
+  @keyframes scratch {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+
+.paper {
+  background: url("/ui/paper.webp") center / 100% 100%;
+  color: var(--ink);
+  font-family: var(--hand);
+  text-shadow: none;
+}
+
+/* Lista de opções: a escolhida é a que está na tira de esparadrapo. */
+.choices {
+  display: grid;
+  justify-items: start;
+  gap: 0.15em;
+  margin-left: -0.95em;
+}
+.choices button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6em;
+  padding: 0.36em 0.95em 0.34em;
+  border: 0 solid transparent;
+  color: var(--bone);
+  font:
+    600 1.5em/1.15 "Special Gothic",
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.choices small {
+  color: var(--dim);
+  font: 1.02em/1 var(--hand);
+}
+.choices button:is(:hover, :focus) {
+  outline: none;
+  border-image: url("/ui/tape.webp") 0 46 fill / 0 0.9em;
+  color: var(--ink);
+}
+.choices button:is(:hover, :focus) small {
+  color: #414759;
+}
+.choices .danger {
+  color: var(--blood-text);
+}
+.choices .danger:is(:hover, :focus) {
+  color: var(--blood);
+}
+/* Só uma tira por vez: com o mouse em outra opção, a focada solta a dela. */
+.choices:has(button:hover) button:focus:not(:hover) {
+  border-image: none;
+  color: var(--bone);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.choices:has(button:hover) button:focus:not(:hover) small {
+  color: var(--dim);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .choices button:is(:hover, :focus) {
+    rotate: -0.6deg;
+  }
+}

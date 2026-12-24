@@ -354,11 +354,34 @@ export function sentinelGore(
 
 type Web = { pivot: T.Group; tip: T.Vector3 };
 type Drip = { pivot: T.Group; rate: number; phase: number };
-export type Spit = { webs: Web[]; drips: Drip[] };
-const tipW = new T.Vector3();
+/** Fio que escorre da boca: mede 1 m na montagem, a escala é o comprimento. */
+export type Leak = {
+  pivot: T.Group;
+  /** A gota da ponta, solta do fio para não esticar junto. */
+  bead: T.Group;
+  length: number;
+  rate: number;
+  clock: number;
+  lag: T.Vector3;
+  seen: number;
+};
+export type Spit = { webs: Web[]; drips: Drip[]; leaks?: Leak[] };
+const tipW = new T.Vector3(),
+  hangW = new T.Vector3(),
+  DOWN = new T.Vector3(0, -1, 0),
+  jawQ = new T.Quaternion(),
+  hangQ = new T.Quaternion();
+/** Parte do ciclo em que o fio se rompe e a gota cai. */
+const SNAP = 0.8;
 // Estica a baba entre as arcadas conforme a mandíbula abre e faz a do queixo
 // alongar e pingar. Só mexe em escala e rotação: nada é alocado por quadro.
-export function slobber(spit: Spit, jaw: T.Group, t: number, voice: number) {
+export function slobber(
+  spit: Spit,
+  jaw: T.Group,
+  t: number,
+  voice: number,
+  floor = -Infinity,
+) {
   const c = Math.cos(jaw.rotation.x),
     s = Math.sin(jaw.rotation.x);
   for (const { pivot, tip } of spit.webs) {
@@ -378,6 +401,39 @@ export function slobber(spit: Spit, jaw: T.Group, t: number, voice: number) {
     const cycle = (t * d.rate * (1 + voice) + d.phase) % 1;
     // Alonga devagar; no fim do ciclo a gota cai e o fio volta curto.
     d.pivot.scale.y = 0.7 + 1.9 * cycle * cycle;
+  }
+  if (!spit.leaks) return;
+  jaw.getWorldQuaternion(jawQ).invert();
+  const size = jaw.matrixWorld.getMaxScaleOnAxis();
+  for (const d of spit.leaks) {
+    const dt = T.MathUtils.clamp(t - d.seen, 0, 0.1);
+    d.seen = t;
+    d.clock = (d.clock + dt * d.rate * (1 + 1.4 * voice)) % 1;
+    // Pêndulo barato: a ponta persegue o lugar de onde a boca acabou de sair.
+    tipW.copy(d.pivot.position).applyMatrix4(jaw.matrixWorld);
+    if (d.lag.distanceToSquared(tipW) > 0.5) d.lag.copy(tipW);
+    d.lag.lerp(tipW, 1 - Math.exp(-dt * 5.5));
+    hangW.copy(d.lag).sub(tipW).multiplyScalar(3.4).clampLength(0, 0.5);
+    hangW.add(DOWN).normalize();
+    const room = Math.max(0.01, (tipW.y - floor - 0.02) / size);
+    const whole = d.clock < SNAP;
+    const grown = Math.min(1, d.clock / SNAP);
+    const full = d.length * (1 + 0.5 * voice);
+    const back = whole ? 1 : Math.max(0, 1 - (d.clock - SNAP) / 0.05);
+    const length = Math.min(
+      room,
+      full * (0.22 + 0.78 * (whole ? grown ** 1.7 : back)),
+    );
+    hangW.applyQuaternion(jawQ);
+    d.pivot.quaternion.copy(hangQ.setFromUnitVectors(DOWN, hangW));
+    d.pivot.scale.y = length;
+    // A gota engorda na ponta e, rompido o fio, despenca até o chão.
+    const fall = whole ? 0 : (d.clock - SNAP) / d.rate;
+    const drop = (whole ? length : full) + 4.9 * fall * fall;
+    d.bead.position.copy(d.pivot.position).addScaledVector(hangW, drop);
+    d.bead.scale.setScalar(
+      drop >= room && !whole ? 0.001 : 0.35 + 0.85 * grown,
+    );
   }
 }
 

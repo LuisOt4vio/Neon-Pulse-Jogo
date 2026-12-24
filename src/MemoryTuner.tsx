@@ -1,4 +1,5 @@
 import { useEffect, useRef, type WheelEvent as RWheel } from "react";
+import { Key, Tape, speakerName } from "./Marks";
 import type { TuneView } from "./game/hud";
 import { garble, LOCK_AT, LOCK_TIME } from "./game/tuner";
 
@@ -14,8 +15,6 @@ type Live = {
 type Props = {
   view: TuneView;
   denied: boolean;
-  floor: number;
-  action: string;
   onHold: (control: Control, on: boolean) => void;
   onNudge: (control: "a" | "b", steps: number) => void;
   live: () => Live | null;
@@ -61,8 +60,6 @@ function Hold({
 export default function MemoryTuner({
   view,
   denied,
-  floor,
-  action,
   onHold,
   onNudge,
   live,
@@ -92,9 +89,9 @@ export default function MemoryTuner({
       }
       const m = done ? 1 : l.match;
       // Fósforo: o quadro anterior apaga devagar (rastro de CRT).
-      ctx.fillStyle = "rgba(2,10,8,0.55)";
+      ctx.fillStyle = "rgba(6,9,6,0.55)";
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "rgba(60,140,110,0.18)";
+      ctx.strokeStyle = "rgba(130,150,110,0.16)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 1; i < 10; i++) {
@@ -110,7 +107,7 @@ export default function MemoryTuner({
         mid = h / 2;
       // Onda do sinal: fantasma tracejado.
       ctx.setLineDash([4 * dpr, 4 * dpr]);
-      ctx.strokeStyle = "rgba(150,255,210,0.35)";
+      ctx.strokeStyle = "rgba(214,222,186,0.5)";
       ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 3 * dpr) {
@@ -124,7 +121,7 @@ export default function MemoryTuner({
       const noise = (1 - m) * amp * 0.75;
       const t = now / 1000;
       ctx.strokeStyle =
-        denied && !done ? "#ff6b5e" : m >= LOCK_AT ? "#b9ffe0" : "#5dffb8";
+        denied && !done ? "#e0483d" : m >= LOCK_AT ? "#eef5d2" : "#a9c77e";
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 8 * dpr;
       ctx.lineWidth = 2 * dpr;
@@ -164,28 +161,26 @@ export default function MemoryTuner({
   const wheel = (control: "a" | "b") => (e: RWheel) =>
     onNudge(control, e.deltaY < 0 ? 1 : -1);
   return (
-    <div className="task-layer">
+    <div className="machine-layer">
       <article
-        className="task-panel tuner-panel"
+        className="machine tuner"
         role="dialog"
         aria-label="Sintonia da memória"
         data-denied={denied && !done}
         data-done={done}
       >
-        <i className="bolt tl" />
-        <i className="bolt tr" />
-        <i className="bolt bl" />
-        <i className="bolt br" />
         <header>
-          <span>
-            <b className="stamp">MEMÓRIA</b> {"//"} SETOR{" "}
-            {String(floor + 1).padStart(2, "0")}
-          </span>
-          <span className="tuner-who">{view.speaker}</span>
+          <Tape>Voz de {speakerName(view.speaker)}</Tape>
         </header>
+        <p className="machine-status" role="status">
+          {done
+            ? "Memória recuperada."
+            : denied
+              ? "Perdeu o sinal. O chiado chamou o monstro."
+              : "Gire os botões até a sua onda cobrir a tracejada. Segure ali."}
+        </p>
         <div className="crt">
           <canvas ref={screen} aria-hidden="true" />
-          <i className="crt-glass" aria-hidden="true" />
           <i className="signal" ref={meter} aria-hidden="true" />
         </div>
         <p className="tuner-text" ref={text} aria-live="off">
@@ -193,31 +188,29 @@ export default function MemoryTuner({
         </p>
         <div className="tuner-controls">
           <div className="knob-group" onWheel={wheel("a")}>
-            <Hold control="a-" label="Frequência para baixo" onHold={onHold} />
+            <Hold control="a-" label="Abrir a onda" onHold={onHold} />
             <span className="knob" ref={knobA} aria-hidden="true" />
-            <Hold control="a+" label="Frequência para cima" onHold={onHold} />
-            <small>FREQ [A/D]</small>
+            <Hold control="a+" label="Apertar a onda" onHold={onHold} />
+            <small>
+              Largura <Key>A</Key> <Key>D</Key>
+            </small>
           </div>
-          <div className="lock" aria-label="Trava do sinal">
+          <div className="lock" aria-label="Quanto do sinal já firmou">
             <i ref={bar} />
-            <small>{done ? "MEMÓRIA RECUPERADA" : "SEGURE NA ONDA"}</small>
           </div>
           <div className="knob-group" onWheel={wheel("b")}>
-            <Hold control="b-" label="Fase para trás" onHold={onHold} />
+            <Hold control="b-" label="Onda para trás" onHold={onHold} />
             <span className="knob" ref={knobB} aria-hidden="true" />
-            <Hold control="b+" label="Fase para frente" onHold={onHold} />
-            <small>FASE [W/S]</small>
+            <Hold control="b+" label="Onda para a frente" onHold={onHold} />
+            <small>
+              Posição <Key>S</Key> <Key>W</Key>
+            </small>
           </div>
         </div>
         <footer>
-          {done ? (
-            <span>CÓPIA LOCAL SALVA</span>
-          ) : denied ? (
-            <span className="warn">CHIADO! O BARULHO ATRAI O FIREWALL</span>
-          ) : (
-            <span>{action.toUpperCase()} · CASE A ONDA TRACEJADA</span>
-          )}
-          <span>[Esc] SAIR</span>
+          <span>
+            <Key>Esc</Key> Sair
+          </span>
         </footer>
       </article>
     </div>

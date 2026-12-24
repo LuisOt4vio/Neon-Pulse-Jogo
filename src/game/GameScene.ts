@@ -1,13 +1,23 @@
 import { FrameClarity } from "./frameClarity";
 import { KeyboardCapture } from "./keyboardCapture";
 import { firewallOptics } from "./firewallOptics";
-import { videoLimits, command, prefs, save, subscribe } from "./settings";
+import {
+  command,
+  prefs,
+  resolutions,
+  save,
+  shadowSizes,
+  subscribe,
+} from "./settings";
+import { FramePacer } from "./framePacer";
 import { memories, unlocked, remember } from "./memories";
 import { narrator, reels, type RecallClock } from "./recall";
 import { Theatre } from "./theatre";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
 import { poseAt, shots, type IntroClock } from "./prologue";
+import { prowl } from "./prowl";
+import { MenuScore } from "./menuScore";
 import {
   chaseTrack,
   cue as story,
@@ -191,7 +201,7 @@ export class GameScene {
   private pressure = 0;
   private motionPref = matchMedia("(prefers-reduced-motion: reduce)");
   private get reduceMotion() {
-    return this.motionPref.matches;
+    return this.motionPref.matches || this.video.calm;
   }
   private recoverAt = 0;
   private reinforcementAt = 0;
@@ -299,8 +309,9 @@ export class GameScene {
       disposeSurfaces();
       this.scenery?.textures(p.textures);
     }
+    if (old.reach !== p.reach) this.scenery?.reach(p.reach);
     const shadow = this.light.shadow;
-    const size = videoLimits[p.shadows].shadow;
+    const size = shadowSizes[p.shadows];
     if (
       old.shadows !== p.shadows ||
       this.renderer.shadowMap.enabled !== !!size
@@ -327,8 +338,13 @@ export class GameScene {
       old.resolution !== p.resolution ||
       old.adaptive !== p.adaptive ||
       old.textures !== p.textures ||
-      old.shadows !== p.shadows
+      old.reach !== p.reach ||
+      old.shadows !== p.shadows ||
+      old.smoothing !== p.smoothing ||
+      old.vsync !== p.vsync ||
+      old.frameLimit !== p.frameLimit
     ) {
+      this.filterPatience = 1;
       this.filterBudget = true;
       this.slowFilter = 0;
       this.measureAfter = performance.now() + 1400;
@@ -338,8 +354,15 @@ export class GameScene {
       this.resize();
     }
     this.ui.muted = p.muted;
-    this.audio?.mute(p.muted, p.volume);
+    this.audio?.apply(p);
+    this.score?.apply(p);
     this.renderer.toneMappingExposure = p.brightness * 1.13;
+    this.pacer.vsync = p.vsync;
+    this.pacer.limit.fps = p.frameLimit;
+    if (!p.showFps) this.ui.performance = "";
+    else this.ui.performance ||= "FPS …";
+    // Pausado, a cena atrás dos Ajustes já mostra a mudança.
+    this.hidden = false;
     this.send();
   };
   private scenery?: ReturnType<typeof architecture>;
@@ -553,7 +576,6 @@ export class GameScene {
   private stillFor = 0;
   private yawRef = 0;
   private horrorTick = 0;
-  private frame = 0;
   private until = 0;
   private stamp = 0;
   readonly intro: IntroClock = {
@@ -592,13 +614,15 @@ export class GameScene {
   private renderTier = 0;
   private clarity = new FrameClarity();
   private filterBudget = true;
+  /** Dobra a cada vez que a suavização pesou, para não ficar indo e voltando. */
+  private filterPatience = 1;
+  private pacer: FramePacer;
   private filterActive = false;
   private filterSupported = false;
   private slowFilter = 0;
   private measureAfter = 0;
   private video = prefs();
   private stalls = 0;
-  private stats = false;
   private stable = 0;
   private sample = 0;
   private frames = 0;
@@ -619,6 +643,11 @@ export class GameScene {
       antialias: false,
       powerPreference: "high-performance",
     });
+    this.pacer = new FramePacer(
+      this.loop,
+      () => this.ui.status === "play",
+      this.renderer.getContext() as WebGL2RenderingContext,
+    );
     this.renderer.toneMapping = T.ReinhardToneMapping;
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.filterSupported = this.renderer.extensions.has(
@@ -699,7 +728,7 @@ export class GameScene {
     canvas.addEventListener("dragstart", this.gameMouse);
     canvas.addEventListener("wheel", this.gameWheel, { passive: false });
     window.addEventListener("mouseup", this.gameMouse);
-    this.frame = requestAnimationFrame(this.loop);
+    this.pacer.start();
   }
   private resize = () => {
     this.hidden = false;
@@ -707,8 +736,8 @@ export class GameScene {
       h = innerHeight,
       base = Math.min(
         devicePixelRatio,
-        videoLimits[this.video.resolution].width / w,
-        videoLimits[this.video.resolution].height / h,
+        resolutions[this.video.resolution].width / w,
+        resolutions[this.video.resolution].height / h,
       );
     const scaleFloor = [0.34, 0.28, 0.23, 0.18][this.renderTier];
     const pixelFloor = [400, 320, 256, 208][this.renderTier];
@@ -782,6 +811,7 @@ export class GameScene {
         this.floor,
         Math.max(1, this.renderer.capabilities.getMaxAnisotropy()),
         this.video.textures,
+        this.video.reach,
         this.mapSeed,
       );
       this.built = this.floor;
@@ -1408,6 +1438,11 @@ export class GameScene {
     this.send();
   };
   private mouse = (e: MouseEvent) => {
+    if (this.ui.status === "menu")
+      this.gazeAt.set(
+        T.MathUtils.clamp((e.clientX / innerWidth - 0.72) * 0.75, -0.5, 0.3),
+        T.MathUtils.clamp((e.clientY / innerHeight - 0.42) * 0.5, -0.2, 0.25),
+      );
     if (
       this.ui.status !== "play" ||
       this.ui.opening ||
@@ -1502,7 +1537,7 @@ export class GameScene {
       navigator.userActivation?.hasBeenActive !== false
     )
       this.audio = new AudioEngine();
-    this.audio?.mute(this.ui.muted, prefs().volume);
+    this.audio?.apply(prefs());
     this.audio?.resume();
     this.ui.status = "play";
     if (paused && this.ui.scene) this.render();
@@ -1998,8 +2033,7 @@ export class GameScene {
     if (key === "KeyM") this.mute();
     if (key === "F3") {
       e.preventDefault();
-      this.stats = !this.stats;
-      this.ui.performance = this.stats ? "FPS …" : "";
+      save({ showFps: !prefs().showFps });
     }
     if (key === "KeyF" && !this.ui.scene) {
       this.ui.torch = !this.ui.torch;
@@ -2157,12 +2191,13 @@ export class GameScene {
     );
     kill.walked = walked;
     f.state.drive = foe.drive;
-    const fov = calm ? CAPTURE.fov : captureFov(this.floor, clock);
-    if (this.view.fov !== fov) {
-      this.view.fov = fov;
-      this.view.updateProjectionMatrix();
-    }
+    this.lens(calm ? CAPTURE.fov : captureFov(this.floor, clock));
     this.render();
+  }
+  private lens(fov: number) {
+    if (this.view.fov === fov) return;
+    this.view.fov = fov;
+    this.view.updateProjectionMatrix();
   }
   private killEye = new T.Vector3();
   private killFace = new T.Vector3();
@@ -2212,7 +2247,7 @@ export class GameScene {
     if (this.reduceMotion) return;
     const t = this.time - kill.since - this.ui.captureLead,
       pulse = capturePulse(this.floor),
-      shake = captureShake(this.floor, t),
+      shake = (captureShake(this.floor, t) * this.video.shake) / 100,
       rate = pulse.rate;
     film.x += 0.045 * shake * Math.sin(97 * rate * t);
     film.y += 0.04 * shake * Math.cos(79 * rate * t);
@@ -2221,8 +2256,7 @@ export class GameScene {
     film.roll += 0.085 * pulse.roll * shake * Math.sin(43 * rate * t);
   }
   private resetCaptureCamera() {
-    this.view.fov = CAPTURE.fov;
-    this.view.updateProjectionMatrix();
+    this.lens(CAPTURE.fov);
   }
   private end(win: boolean, reason: string) {
     this.keyboardCapture.release();
@@ -3250,47 +3284,72 @@ export class GameScene {
   }
   // A câmera do menu é independente da posição e da mira de Kai.
   private portrait = new T.PerspectiveCamera(74, 1, 0.045, 12);
-  private nextPortrait = 0;
+  private score?: MenuScore;
+  private portraitAt = 0;
+  private portraitPlace = new T.Vector3();
+  /** Olhar do monstro no menu: onde o ponteiro está e onde a cabeça já chegou. */
+  private gazeAt = new T.Vector2();
+  private gaze = new T.Vector2();
   private portraitRotation = new T.Euler();
   private renderMenu(now: number) {
-    const period = 1000 / 60;
-    this.nextPortrait = Math.max(
-      this.nextPortrait + period,
-      now + period * 0.55,
-    );
-    const t = this.reduceMotion ? 0 : now * 0.00032;
+    // Movimento reduzido: um retrato parado.
+    const calm = this.reduceMotion;
     const f = this.foes[this.floor]!,
       root = f.root;
     const rotation = this.portraitRotation.copy(root.rotation),
+      place = this.portraitPlace.copy(root.position),
       visible = root.visible;
+    const time = now * 0.001,
+      dt = T.MathUtils.clamp(time - this.portraitAt, 0, 0.1);
+    this.portraitAt = time;
+    const act = prowl(this.floor, calm ? 0 : time, f.cycle);
+    const ease = 1 - Math.exp(-dt * 5);
+    this.gaze.x += (this.gazeAt.x - this.gaze.x) * ease;
+    this.gaze.y += (this.gazeAt.y - this.gaze.y) * ease;
     const camera = this.portrait;
     camera.layers.set(1);
-    camera.rotation.set(0, 0, 0);
+    const jolt = calm ? 0 : (act.shake * this.video.shake) / 100;
+    camera.rotation.set(
+      0.006 * jolt * Math.sin(time * 47),
+      0.006 * jolt * Math.sin(time * 39 + 1),
+      0.01 * jolt * Math.sin(time * 33 + 2),
+    );
     camera.position.copy(root.position);
     const aspect = this.view.aspect;
-    camera.position.z += (aspect < 1 ? 3.85 : 2.84) + 0.045 * Math.sin(t * 2);
-    camera.position.y += 0.05 * Math.cos(t * 1.8) + f.eyeY * 0.51;
+    camera.position.z += aspect < 1 ? 3.85 : 2.84;
+    camera.position.y += f.eyeY * 0.51 + (calm ? 0 : 0.02 * Math.cos(time * 0.6));
     camera.setViewOffset(1000, 1000, aspect < 1 ? -180 : -246, 0, 1000, 1000);
     camera.aspect = this.view.aspect;
     camera.updateProjectionMatrix();
     root.visible = true;
-    root.rotation.set(
-      -0.06,
-      -0.32 + 0.075 * Math.sin(t),
-      -0.034 + 0.045 * Math.cos(2 * t),
-    );
-    f.state.corridor = false;
-    f.state.stunned = false;
+    const yaw = -0.32 + act.yaw,
+      // No corredor o cão corre com o corpo recuado; aqui ele volta ao centro.
+      ahead = act.z + (this.floor === 1 && !calm ? 0.47 : 0);
+    root.rotation.set(-0.06, yaw, -0.034 + act.roll);
+    root.position.x += Math.sin(yaw) * ahead;
+    root.position.z += Math.cos(yaw) * ahead;
+    const s = f.state;
+    s.stunned = s.burst = s.sprint = false;
+    s.calm = calm;
+    s.corridor = !calm;
+    s.attack = calm ? -1 : act.attack;
+    s.voice = calm ? 0 : act.voice;
+    s.drive = act.drive;
+    s.travel = act.travel;
+    // A cabeça segue o ponteiro, com atraso, menos quando ele ataca.
+    const watch = 1 - act.voice;
+    s.look.x = calm ? 0 : act.look.x * 0.7 + this.gaze.x * watch;
+    s.look.y = calm ? 0 : act.look.y + this.gaze.y * watch;
     f.beam.z = -1;
     this.fog.density = 0.07;
-    f.state.attack = -1;
-    f.state.burst = false;
-    f.state.sprint = false;
-    f.state.calm = this.reduceMotion;
-    f.animate(0.8 + t * 0.62, 0, 2, 0);
+    f.animate(calm ? 0.8 : time, calm ? 0 : act.act, 2, 0);
+    s.corridor = false;
+    s.attack = -1;
+    s.voice = s.drive = s.look.x = s.look.y = 0;
     this.drawFrame(camera);
     root.visible = visible;
     root.rotation.copy(rotation);
+    root.position.copy(place);
   }
   private render() {
     if (this.theatre) return this.drawTheatre();
@@ -3337,12 +3396,15 @@ export class GameScene {
     this.fog.color.copy(this.neon).multiplyScalar(0.0026).add(this.haze);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
     this.scenery!.calm.value = calm ? 1 : 0;
-    const lean = this.video.textures === "low";
+    // Abertura e morte têm enquadramento próprio; o resto usa o do jogador.
+    if (!this.kill) this.lens(this.film ? CAPTURE.fov : this.video.fov);
+    const lean = this.video.reach === "low";
     this.scenery!.cull(index(this.pos.x, this.pos.z), lean);
     this.scenery!.detail(
       this.pos,
       this.yaw,
-      this.view.aspect,
+      (this.view.aspect * Math.tan((this.view.fov * Math.PI) / 360)) /
+        Math.tan((CAPTURE.fov * Math.PI) / 360),
       this.pitch,
       this.quality,
     );
@@ -3502,20 +3564,20 @@ export class GameScene {
         0.66 * Math.exp(-(((beat - 0.32) / 0.07) ** 2)),
     );
     const heartBeat = heart * (0.35 + 0.65 * threatNear);
-    const j = this.reduceMotion ? 0 : 0.041 * u.flash * u.flash;
+    const shake = this.reduceMotion ? 0 : this.video.shake / 100;
+    const j = 0.041 * u.flash * u.flash * shake;
     // Tremor curto do clarão: só câmera, nunca posição ou regras.
     const jolt =
-      !this.reduceMotion && this.scareUntil > t
-        ? Math.min(1, (this.scareUntil - t) / 0.3)
+      this.scareUntil > t
+        ? shake * Math.min(1, (this.scareUntil - t) / 0.3)
         : 0;
-    const stress = this.reduceMotion ? 0 : threatNear ** 1.4;
-    const tension = this.reduceMotion ? 0 : threatNear * (0.34 + 0.8 * heart);
+    const stress = shake * threatNear ** 1.4;
+    const tension = shake * threatNear * (0.34 + 0.8 * heart);
     const tremor = stress * (0.42 + 0.3 * Math.sin(t * 11) + 0.56 * heart);
     const pulseShake =
-      !this.reduceMotion && omen > 0 ? 0.0035 * omen * Math.sin(t * 57) : 0;
-    const bob = this.reduceMotion
-      ? 0
-      : 0.026 + (this.sprint ? 0.014 : 0) + 0.012 * stress;
+      omen > 0 ? 0.0035 * shake * omen * Math.sin(t * 57) : 0;
+    const gait = this.reduceMotion ? 0 : this.video.bob / 100;
+    const bob = gait * (0.026 + (this.sprint ? 0.014 : 0) + 0.012 * stress);
     this.view.position.set(
       this.pos.x + jolt * 0.034 * Math.sin(107 * t),
       (u.quiet ? 1.26 : 1.66) +
@@ -3540,7 +3602,7 @@ export class GameScene {
         pulseShake,
       this.reduceMotion
         ? 0
-        : Math.sin(this.stride) * 0.006 +
+        : Math.sin(this.stride) * 0.006 * gait +
             jolt * 0.016 * Math.sin(89 * t + 0.5) +
             stress * 0.029 * Math.sin(t * 8.7) +
             tension * 0.007 * Math.sin(21 * t),
@@ -3563,12 +3625,13 @@ export class GameScene {
     this.scenery!.threat.set(nearX, nearZ, threatNear);
     if (this.boardingAt && !this.reduceMotion) {
       const age = t - this.boardingAt;
-      const shake =
+      const quake =
+        shake *
         Math.min(1, Math.max(0, age / 0.12)) *
         Math.max(0, 1 - Math.max(0, age - 0.48) / 0.46);
-      this.view.position.y += Math.sin(t * 63) * 0.018 * shake;
-      this.view.position.x += Math.sin(t * 47 + 1.3) * 0.015 * shake;
-      this.view.rotation.z += Math.sin(t * 41 + 0.4) * 0.008 * shake;
+      this.view.position.y += Math.sin(t * 63) * 0.018 * quake;
+      this.view.position.x += Math.sin(t * 47 + 1.3) * 0.015 * quake;
+      this.view.rotation.z += Math.sin(t * 41 + 0.4) * 0.008 * quake;
       const k = (age - (boardingDuration - 0.3)) / 0.3;
       if (k > 0 && k < 1) {
         const drop = Math.sin(k * Math.PI);
@@ -3661,13 +3724,17 @@ export class GameScene {
   }
   private drawFrame(camera: T.Camera, scene: T.Scene = this.scene) {
     const { width, height } = this.canvas;
-    const low = this.video.resolution === "low";
+    const low = this.video.resolution === "low",
+      { smoothing, sharpness, grain } = this.video;
     this.filterActive =
       this.filterSupported &&
+      (smoothing !== "off" || sharpness + grain > 0) &&
       this.filterBudget &&
       height >= (low ? 380 : 300) &&
       width >= 540;
-    this.clarity.grain = 0.05;
+    this.clarity.grain = grain / 1000;
+    this.clarity.smooth = smoothing !== "off";
+    this.clarity.samples = smoothing === "high" ? 4 : 0;
     this.clarity.seed = this.reduceMotion
       ? 0
       : (performance.now() * 0.06) % 997;
@@ -3678,7 +3745,7 @@ export class GameScene {
         camera,
         width,
         height,
-        low ? 0.18 : 0.25,
+        (sharpness / 50) * (low ? 0.18 : 0.25),
       );
     else {
       this.clarity.release();
@@ -3805,17 +3872,18 @@ export class GameScene {
     this.spawn(f, this.previousHunterStart);
   }
   private loop = (now: number) => {
-    this.frame = requestAnimationFrame(this.loop);
     const elapsed = (now - this.last) * 0.001;
     this.last = now;
+    if (this.ui.status !== "menu") this.score?.leave();
     if (this.ui.status === "capture")
       return this.renderCapture(Math.max(0, (now - this.capturedAt) * 0.001));
     if (this.ui.status === "menu") {
+      if (!this.score && typeof AudioContext !== "undefined")
+        this.score = new MenuScore(prefs());
+      this.score?.tick(this.floor, now * 0.001, this.reduceMotion);
       if (
         !this.hidden ||
-        (!this.reduceMotion &&
-          !document.hidden &&
-          now >= this.nextPortrait - 0.7)
+        (!this.reduceMotion && !document.hidden)
       ) {
         this.renderMenu(now);
         this.hidden = true;
@@ -3912,7 +3980,10 @@ export class GameScene {
     // Compilação de materiais e decodificação inicial não medem o custo contínuo.
     if (now < this.measureAfter || elapsed > 0.25) return;
     this.frames++;
-    if (elapsed > 0.021) this.stalls++;
+    // Com limite de FPS, um quadro que esperou a vez não é engasgo.
+    const { limit, interval } = this.pacer;
+    const slow = limit.fps ? (1000 / limit.fps + interval * 1.1) / 1000 : 0;
+    if (elapsed > Math.max(0.021, slow)) this.stalls++;
     this.sample += elapsed;
     if (
       this.sample >= 0.65 ||
@@ -3921,22 +3992,24 @@ export class GameScene {
         this.frames < this.sample * 36)
     ) {
       const fps = this.frames / this.sample;
-      if (this.stats)
+      if (this.video.showFps)
         this.ui.performance =
           Math.round(fps) +
           " FPS  /  " +
           this.canvas.width +
           " × " +
           this.canvas.height +
-          (this.filterActive ? "  /  AA" : "");
+          (this.filterActive && this.clarity.smooth ? "  /  AA" : "");
       const stallRate = this.stalls / this.frames;
       const lowProfile =
         this.video.resolution === "low" && this.video.textures === "low";
+      const roof = limit.fps || Infinity;
       this.stable = fps >= 58 && stallRate < 0.08 ? this.stable + 1 : 0;
       this.slowFilter = this.filterActive && fps < 56 ? this.slowFilter + 1 : 0;
       if (this.video.adaptive && this.slowFilter >= (fps < 35 ? 1 : 2)) {
         // Preserva o tamanho da imagem primeiro. O filtro volta com folga sustentada.
         this.filterBudget = false;
+        this.filterPatience *= 2;
         this.stable = 0;
       } else if (
         this.video.adaptive &&
@@ -3972,8 +4045,8 @@ export class GameScene {
         this.video.adaptive &&
         !this.filterBudget &&
         this.quality >= 0.98 &&
-        fps >= 70 &&
-        this.stable >= 10
+        fps >= Math.min(70, roof * 0.97) &&
+        this.stable >= 10 * this.filterPatience
       ) {
         this.filterBudget = true;
         this.stable = 0;
@@ -3984,7 +4057,7 @@ export class GameScene {
   dispose() {
     this.startRequest++;
     this.keyboardCapture.release();
-    cancelAnimationFrame(this.frame);
+    this.pacer.stop();
     window.removeEventListener("resize", this.resize);
     window.removeEventListener("keydown", this.down);
     window.removeEventListener("keyup", this.up);
@@ -4000,6 +4073,7 @@ export class GameScene {
     this.canvas.removeEventListener("wheel", this.gameWheel);
     window.removeEventListener("mouseup", this.gameMouse);
     this.unsubscribe();
+    this.score?.dispose();
     this.audio?.dispose();
     for (const f of this.foes) if (f && !f.root.parent) this.scene.add(f.root);
     this.scene.traverse((o) => {

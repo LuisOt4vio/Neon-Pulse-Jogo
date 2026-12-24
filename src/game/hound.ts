@@ -19,7 +19,8 @@ const skin: Tone = { color: 0x38332a },
   tooth: Tone = { color: 0x8d7950 },
   pit: Tone = { color: 0x0a0303 },
   nail: Tone = { color: 0x1c1410 },
-  slime: Tone = { color: 0x8a7458 },
+  // Lisa e molhada: brilha onde a luz pega e some no resto, como baba.
+  slime: Tone = { color: 0x857a5e, channel: -1, finish: [0.28, 0.16] },
   iron: Tone = { color: 0x2f3436, channel: -1, finish: [0.45, 0.6] },
   steel: Tone = { color: 0x5a5850, channel: -1, finish: [0.62, 0.5] },
   rust: Tone = { color: 0x33190f, channel: -1, finish: [0.16, 0.9] },
@@ -122,18 +123,42 @@ export function hound(rig: Rig) {
   const tongue = sway(jaw, [0.035, -0.028, 0.36], 0.2, 0.1, 0.16, 2.1, 0.4, 0.4),
     lick = sway(tongue, [0.012, -0.07, 0.035], 0.32, 0.14, 0.24, 2.1, -0.6, 0.6);
   const TONGUE = [tongue, lick].map(bind);
-  // Baba: fios entre as arcadas e gotas penduradas no queixo.
-  const spit: Spit = { webs: [], drips: [] };
+  // Baba: fios entre as arcadas e a que escorre pelos cantos da boca.
+  const spit: Spit = { webs: [], drips: [], leaks: [] };
   const WEB = [-0.075, -0.045, 0.02, 0.058, 0.082].map((x, i) => {
     const z = 0.45 - Math.abs(x) * 2.9,
       pivot = joint(head, x, -0.1, z);
     spit.webs.push({ pivot, tip: new T.Vector3(x * 0.94, -0.005, z - 0.08) });
     return { id: bind(pivot), i };
   });
-  const DRIP = [-0.055, -0.02, 0.03, 0.062].map((x, i) => {
-    const pivot = sway(jaw, [x, -0.085, 0.36 - Math.abs(x) * 1.8], 0.24, 0.05, 0.14, 1.7 + i * 0.27, i, 0.4);
-    spit.drips.push({ pivot, rate: 0.2 + i * 0.045, phase: i * 0.29 });
-    return { id: bind(pivot), i };
+  /** Lado de fora da mandíbula na altura `z` do focinho. */
+  const lip = (z: number) =>
+    z < 0.18
+      ? T.MathUtils.mapLinear(z, 0.05, 0.18, 0.13, 0.108)
+      : z < 0.31
+        ? T.MathUtils.mapLinear(z, 0.18, 0.31, 0.108, 0.08)
+        : T.MathUtils.mapLinear(z, 0.31, 0.38, 0.08, 0.044);
+  const LEAK = (
+    [
+      [1, 0.085, 0.22],
+      [-1, 0.13, 0.28],
+      [1, 0.2, 0.2],
+      [-1, 0.255, 0.24],
+      [1, 0.32, 0.25],
+    ] as const
+  ).map(([s, z, length], i) => {
+    const pivot = joint(jaw, s * (lip(z) + 0.003), -0.076, z),
+      bead = joint(jaw, pivot.position.x, pivot.position.y, z);
+    spit.leaks!.push({
+      pivot,
+      bead,
+      length,
+      rate: 0.13 + ((i * 0.37) % 1) * 0.08,
+      clock: (i * 0.31) % 1,
+      lag: new T.Vector3(),
+      seen: 0,
+    });
+    return { id: bind(pivot), drop: bind(bead), s, z, i };
   });
 
   function carve() {
@@ -515,10 +540,21 @@ export function hound(rig: Rig) {
     // ── Baba ────────────────────────────────────────────────────────────
     for (const { id, i } of WEB)
       c.solid(id, new T.TubeGeometry(new T.CatmullRomCurve3([[0, 0, 0], [0, -0.5, 0.012], [0, -1, 0]].map((p) => new T.Vector3(...p))), 6, i % 2 ? 0.0036 : 0.0026, 5), i === 3 ? blood : slime);
-    for (const { id, i } of DRIP) {
-      const l = 0.07 + i * 0.018;
-      c.fang(id, [[0, 0.01, 0, 0.0055], [0.002, -l * 0.6, 0.004, 0.0024], [0, -l, 0, 0.0036]], i === 1 ? blood : slime, 6);
-      c.solid(id, new T.SphereGeometry(0.0062, 8, 6).scale(1, 1.4, 1).translate(0, -l, 0), i === 1 ? blood : slime);
+    for (const { id, drop, s, z, i } of LEAK) {
+      const x = lip(z),
+        tone = i === 3 ? blood : slime;
+      // Escorre colada por cima do lábio, do pé dos dentes até a borda.
+      const run = [
+        [s * (x - 0.03), -0.006, z + 0.006],
+        [s * (x - 0.006), -0.022, z + 0.004],
+        [s * (x + 0.001), -0.045, z],
+        [s * (x + 0.005), -0.062, z - 0.003],
+        [s * (x + 0.003), -0.08, z],
+      ].map((p) => new T.Vector3(...p));
+      c.solid(JAW, new T.TubeGeometry(new T.CatmullRomCurve3(run), 16, 0.0082, 7), tone);
+      c.solid(JAW, new T.SphereGeometry(0.0094, 10, 8).scale(1, 1.5, 1.05).translate(s * (x + 0.003), -0.076, z), tone);
+      c.fang(id, [[0, 0.02, 0, 0.0088], [0, -0.1, 0, 0.0046], [0, -0.5, 0, 0.0025], [0, -1, 0, 0.0036]], tone, 7);
+      c.solid(drop, new T.SphereGeometry(0.0098, 10, 8).scale(1, 1.25, 1), tone);
     }
     return c.finish();
   }
@@ -530,15 +566,14 @@ export function hound(rig: Rig) {
     neck.rotation.x = head.rotation.x * 0.45;
     neck.rotation.y = head.rotation.y * 0.5;
     neck.rotation.z = head.rotation.z * 0.4;
-    // Língua e baba encolhem antes de encostar no piso (posição do quadro
-    // anterior, que já basta).
-    const floor = body.parent!.matrixWorld.elements[13] - 1.52,
-      room = (p: T.Object3D) => p.matrixWorld.elements[13] - floor - 0.05;
-    tongue.scale.y = T.MathUtils.clamp(room(tongue) / 0.27, 0.25, 1);
-    spit.drips.forEach(({ pivot }, i) => {
-      const longest = Math.max(0.2, room(pivot) / (0.1 + i * 0.024));
-      if (pivot.scale.y > longest) pivot.scale.y = longest;
-    });
+    // A língua encolhe antes de encostar no piso (posição do quadro anterior,
+    // que já basta).
+    const floor = body.parent!.matrixWorld.elements[13] - 1.52;
+    tongue.scale.y = T.MathUtils.clamp(
+      (tongue.matrixWorld.elements[13] - floor - 0.05) / 0.27,
+      0.25,
+      1,
+    );
     // Galope: as costas arqueiam e esticam; parado, só a respiração.
     const arch = Math.cos(2 * phase + 0.6) * drive;
     loin.position.y = rest + 0.045 * arch + 0.06 * wind - 0.05 * snap;
