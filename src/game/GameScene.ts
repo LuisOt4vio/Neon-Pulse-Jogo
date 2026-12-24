@@ -73,6 +73,13 @@ import {
 import { initial, type HUD } from "./hud";
 import { apparitionArt } from "./horrorArt";
 import {
+  APPARITION_FRAMES,
+  FEET_GAP,
+  FIGURE_SPAN,
+  FRAME_H,
+  FRAME_W,
+} from "./apparitions";
+import {
   APPARITION_KINDS,
   MIN_HORROR_GAP,
   SCARE_PRELUDE,
@@ -83,6 +90,9 @@ import {
   nextScareDelay,
   scareAllowed,
   scareFlash,
+  scareMoment,
+  apparitionMode,
+  type ApparitionMode,
   type ApparitionKind,
 } from "./horror";
 import { canSprint, stepStamina } from "./stamina";
@@ -411,6 +421,7 @@ export class GameScene {
   private ghost?: {
     sprite: T.Sprite;
     kind: ApparitionKind;
+    mode: ApparitionMode;
     start: number;
     duration: number;
     side: -1 | 1;
@@ -419,7 +430,20 @@ export class GameScene {
     z: number;
     rx: number;
     rz: number;
+    frame: number;
+    nextFrame: number;
+    lateral: number;
+    tiltAt: number;
+    aimed: number;
+    vanishAt: number;
   };
+  // Deixas do diretor: fim da última caçada, último cartão, tempo parado e o
+  // rumo recente (para saber quando o jogador olhou para trás).
+  private lastChaseAt = -Infinity;
+  private lastCollectAt = -Infinity;
+  private stillFor = 0;
+  private yawRef = 0;
+  private horrorTick = 0;
   private frame = 0;
   private until = 0;
   private stamp = 0;
@@ -496,6 +520,8 @@ export class GameScene {
       texture.minFilter = T.LinearFilter;
       texture.magFilter = T.LinearFilter;
       texture.generateMipmaps = false;
+      // Folha de quadros: cada quadro ocupa 1/APPARITION_FRAMES da largura.
+      texture.repeat.set(1 / APPARITION_FRAMES, 1);
       const sprite = new T.Sprite(
         new T.SpriteMaterial({
           map: texture,
@@ -505,7 +531,7 @@ export class GameScene {
           opacity: 0,
         }),
       );
-      sprite.center.set(0.5, 0);
+      sprite.center.set(0.5, FEET_GAP);
       sprite.renderOrder = 4;
       sprite.visible = false;
       this.ghosts[kind] = sprite;
@@ -717,6 +743,10 @@ export class GameScene {
     this.scareAt = nextScareDelay(this.floor, true);
     this.apparitionAt = nextApparitionDelay(this.floor, true);
     this.nextHorror = 0;
+    this.lastChaseAt = this.lastCollectAt = -Infinity;
+    this.stillFor = 0;
+    this.yawRef = this.yaw;
+    this.horrorTick = this.time;
   }
   private clearScare() {
     this.ui.scare = null;
@@ -756,9 +786,22 @@ export class GameScene {
       return;
     }
     const detected = u.trace === "detected";
+    const dt = Math.min(0.25, Math.max(0, t - this.horrorTick));
+    this.horrorTick = t;
+    if (detected || this.pressure > 0.4) this.lastChaseAt = t;
+    this.stillFor = this.walking ? 0 : this.stillFor + dt;
+    const turn = Math.atan2(
+      Math.sin(this.yaw - this.yawRef),
+      Math.cos(this.yaw - this.yawRef),
+    );
+    this.yawRef += turn * (1 - Math.exp(-dt / 0.45));
+    const calm = {
+      sprinting: this.sprint,
+      sinceChase: t - this.lastChaseAt,
+    };
     // Se o prenúncio já estava armado, ele manda: ou vira susto, ou é adiado.
     if (this.scareStrikeAt) {
-      if (!scareAllowed(this.pressure, detected)) {
+      if (!scareAllowed(this.pressure, detected, calm)) {
         this.scareStrikeAt = 0;
         this.preScareUntil = 0;
         // A caçada passou por cima: o clarão espera o jogador respirar de novo.
@@ -773,7 +816,7 @@ export class GameScene {
     if (
       t >= this.apparitionAt &&
       !this.ghost &&
-      apparitionAllowed(this.pressure, detected)
+      apparitionAllowed(this.pressure, detected, calm)
     ) {
       if (this.spawnApparition()) {
         this.apparitionAt = t + nextApparitionDelay(this.floor, false);
@@ -782,12 +825,21 @@ export class GameScene {
       }
       this.apparitionAt = t + 1.2;
     }
-    if (
-      t >= this.scareAt &&
-      !u.scare &&
-      !this.ghost &&
-      scareAllowed(this.pressure, detected)
-    ) {
+    if (u.scare || this.ghost) return;
+    // O clarão espera uma deixa (olhar para trás, cartão, ficar parado).
+    const moment = scareMoment({
+      ...calm,
+      pressure: this.pressure,
+      detected,
+      armedFor: t - this.scareAt,
+      turn,
+      sinceCollect: t - this.lastCollectAt,
+      still: this.stillFor,
+    });
+    if (moment === "now") {
+      this.yawRef = this.yaw;
+      this.fireScare();
+    } else if (moment === "prelude") {
       // Prenúncio: luzes falhando e sussurro ascendente antes do corte.
       this.preScareUntil = t + SCARE_PRELUDE;
       this.scareStrikeAt = this.preScareUntil;
@@ -811,17 +863,22 @@ export class GameScene {
     const kind = apparitionKind(this.floor),
       sprite = this.ghosts[kind];
     if (!sprite) return false;
+    const mode = apparitionMode();
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
     const fx = -sin,
       fz = -cos,
       rx = cos,
       rz = -sin;
-    let site = -1;
-    for (let attempt = 0; attempt < 28 && site < 0; attempt++) {
-      // Um pouco mais perto que antes: a silhueta precisa ler no escuro.
-      const depth = 5.8 + Math.random() * 5.2,
-        off = (Math.random() - 0.5) * 3.2;
+    // A que observa fica longe, no fundo do corredor; a que atravessa, mais perto.
+    const near = mode === "watcher" ? 5.5 : 5.8,
+      far = mode === "watcher" ? 9.5 : 10;
+    let site = -1,
+      px = 0,
+      pz = 0;
+    for (let attempt = 0; attempt < 32 && site < 0; attempt++) {
+      const depth = near + Math.random() * (far - near),
+        off = (Math.random() - 0.5) * (mode === "watcher" ? 1.6 : 3.2);
       const x = this.pos.x + fx * depth + rx * off,
         z = this.pos.z + fz * depth + rz * off;
       const id = index(x, z);
@@ -830,59 +887,145 @@ export class GameScene {
         dx = c.x - this.pos.x,
         dz = c.z - this.pos.z,
         d = Math.hypot(dx, dz);
-      if (d < 5.4 || d > 11.5) continue;
+      if (d < near - 0.4 || d > far) continue;
       const ahead = -dx * sin - dz * cos,
         lateral = dx * cos - dz * sin;
       if (ahead < 4.8 || Math.abs(lateral) > ahead * 0.62 + 0.9) continue;
       if (!this.visible(dx, dz, 0.3)) continue;
+      if (mode === "watcher") {
+        // Quem observa fica no ponto exato da linha de visão, dentro do
+        // corredor e sem nenhuma quina na frente (teste sem folga de raio).
+        // No eixo transversal ela fica no meio da passarela.
+        const alongX = Math.abs(fx) > Math.abs(fz);
+        px = alongX ? x : c.x;
+        pz = alongX ? c.z : z;
+        if (!this.visible(px - this.pos.x, pz - this.pos.z, 0)) continue;
+        if (!this.visible(px - this.pos.x + rx * 0.4, pz - this.pos.z + rz * 0.4, 0)) continue;
+        if (!this.visible(px - this.pos.x - rx * 0.4, pz - this.pos.z - rz * 0.4, 0)) continue;
+      } else {
+        px = c.x;
+        pz = c.z;
+      }
       site = id;
     }
     if (site < 0) return false;
-    const c = at(site),
+    const c = { x: px, z: pz },
       crossing = apparitionCrossing(kind);
-    const height = kind === "child" ? 1.26 : 2.35 + Math.random() * 0.25;
-    sprite.scale.set(height * 0.5, height, 1);
+    // Altura real da figura; o quadro inteiro é maior (cabelo, folga dos pés).
+    const height = kind === "child" ? 1.22 : 2.3 + Math.random() * 0.3;
+    const frameH = height / FIGURE_SPAN[kind];
+    sprite.scale.set((frameH * FRAME_W) / FRAME_H, frameH, 1);
     sprite.position.set(c.x, 0, c.z);
     sprite.material.opacity = 0;
     sprite.material.rotation = 0;
     sprite.visible = true;
+    const t = this.time;
     this.ghost = {
       sprite,
       kind,
-      start: this.time,
-      duration: crossing.duration,
+      mode,
+      start: t,
+      duration:
+        mode === "watcher" ? 4.5 + Math.random() * 2.5 : crossing.duration * 1.6,
       side: crossing.side,
       amplitude: crossing.amplitude,
       x: c.x,
       z: c.z,
       rx,
       rz,
+      frame: mode === "watcher" ? 0 : 3,
+      nextFrame: t,
+      lateral: mode === "watcher" ? 0 : crossing.side * crossing.amplitude,
+      tiltAt: t + 1.1 + Math.random() * 1.6,
+      aimed: 0,
+      vanishAt: 0,
     };
-    this.audio?.apparition(kind, crossing.side, crossing.duration);
+    this.setGhostFrame(this.ghost.frame);
+    if (mode === "crosser")
+      this.audio?.apparition(kind, crossing.side, this.ghost.duration);
     return true;
   }
-  // Atravessa o corredor de um lado ao outro; com movimento reduzido fica parada
-  // no centro e apenas surge e some.
+  private setGhostFrame(frame: number) {
+    const g = this.ghost;
+    if (!g) return;
+    g.frame = frame;
+    g.sprite.material.map!.offset.x = frame / APPARITION_FRAMES;
+  }
+  // Some num espasmo: troca para o quadro torto, pisca e desaparece.
+  private vanishGhost(t: number) {
+    const g = this.ghost;
+    if (!g || g.vanishAt) return;
+    g.vanishAt = t;
+    this.setGhostFrame(2);
+    if (g.mode === "watcher") {
+      const dx = g.sprite.position.x - this.pos.x,
+        dz = g.sprite.position.z - this.pos.z;
+      const side = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw) < 0 ? -1 : 1;
+      this.audio?.apparition(g.kind, side, 0.45);
+    }
+  }
+  // Duas maneiras de assombrar:
+  // - "watcher": parada no fundo do corredor, imóvel. Tomba a cabeça num
+  //   estalo. Some se o jogador chegar perto, mirar a lanterna nela ou depois
+  //   de alguns segundos.
+  // - "crosser": atravessa o corredor em stop-motion, quadro a quadro.
+  // Com movimento reduzido: sem tremulação nem passos, só surge e some.
   private updateApparition(t: number) {
     const g = this.ghost;
     if (!g) return;
-    const p = (t - g.start) / g.duration;
-    if (p < 0 || p >= 1) {
-      g.sprite.visible = false;
-      g.sprite.material.opacity = 0;
-      this.ghost = undefined;
-      return;
+    const calm = this.reduceMotion;
+    const pos = g.sprite.position;
+    const dx = pos.x - this.pos.x,
+      dz = pos.z - this.pos.z,
+      dist = Math.hypot(dx, dz) || 1;
+    // Lanterna: o quanto ela está dentro do cone.
+    const facing = (-dx * Math.sin(this.yaw) - dz * Math.cos(this.yaw)) / dist;
+    const lit = this.ui.torch
+      ? T.MathUtils.smoothstep(facing, Math.cos(0.45), Math.cos(0.26))
+      : 0;
+    const age = t - g.start;
+    const VANISH = 0.2;
+    if (g.vanishAt) {
+      if (t - g.vanishAt >= VANISH) {
+        g.sprite.visible = false;
+        g.sprite.material.opacity = 0;
+        this.ghost = undefined;
+        return;
+      }
+    } else if (g.mode === "watcher") {
+      // Na mira da lanterna ela aguenta um pouco, encarando, antes de sumir.
+      g.aimed = lit > 0.6 && age > 0.5 ? g.aimed + (t - g.nextFrame) : 0;
+      g.nextFrame = t;
+      if (age >= g.duration || dist < 4.2 || g.aimed > 1.6) this.vanishGhost(t);
+      else if (!calm && g.frame === 0 && (t >= g.tiltAt || g.aimed > 0.8))
+        this.setGhostFrame(1);
+    } else {
+      const p = age / g.duration;
+      if (p >= 1) this.vanishGhost(t);
+      else if (calm) g.lateral = 0;
+      else if (t >= g.nextFrame) {
+        // Stop-motion: posição e quadro só mudam a cada passo.
+        g.nextFrame = t + 0.12;
+        const cycle = [3, 4, 5, 4];
+        this.setGhostFrame(cycle[Math.floor(age / 0.12) % cycle.length]);
+        g.lateral = g.side * g.amplitude * (1 - 2 * p);
+      }
     }
-    const lateral = this.reduceMotion
-      ? 0
-      : g.side * g.amplitude * (1 - 2 * p);
-    g.sprite.position.set(g.x + g.rx * lateral, 0, g.z + g.rz * lateral);
-    const fadeIn = Math.min(1, p / 0.14);
-    const fadeOut = Math.min(1, Math.max(0, (1 - p) / 0.24));
-    g.sprite.material.opacity = 0.96 * Math.min(fadeIn, fadeOut);
-    g.sprite.material.rotation = this.reduceMotion
-      ? 0
-      : g.side * (g.kind === "child" ? 0.05 : 0.025) * Math.sin(p * Math.PI);
+    pos.set(g.x + g.rx * g.lateral, 0, g.z + g.rz * g.lateral);
+    // Sem lanterna é só um vulto; no feixe, aparece por inteiro.
+    const light = this.ui.torch ? 0.62 + 0.38 * lit : 0.4;
+    g.sprite.material.color.setScalar(light);
+    let alpha = Math.min(1, age / 0.35);
+    if (g.vanishAt) {
+      const v = (t - g.vanishAt) / VANISH;
+      alpha = calm ? 1 - v : Math.floor(t * 30) % 2 ? 1 : 0.2;
+    } else if (!calm && age < 0.35) {
+      // Surge falhando, como sinal ruim.
+      alpha = Math.floor(t * 24) % 3 === 0 ? 0.15 : alpha;
+    }
+    g.sprite.material.opacity = 0.97 * alpha;
+    g.sprite.material.rotation =
+      calm || g.mode === "watcher" ? 0 : g.side * 0.03 * Math.sin(age * 9);
   }
   // O React só redesenha a interface quando algo visível muda. Valores
   // contínuos vão arredondados à precisão que a tela mostra: parada, com
@@ -1511,6 +1654,7 @@ export class GameScene {
     const u = this.ui,
       level = levels[this.floor];
     if (!this.remaining.delete(i)) return;
+    this.lastCollectAt = this.time;
 
     this.audio?.collect();
     u.count++;

@@ -88,7 +88,7 @@ export function firewallOptics(k: number, tint: number) {
       "float mist=smoothstep(.05,.34,haze)*(1.-smoothstep(.65,1.,haze));",
       // Some perto da câmera: dentro do cone, o chão continua visível.
       "float camFade=smoothstep(.9,3.6,length(viewPos));",
-      "float alpha=camFade*near*edge*reach*power*mix(.23+.39*core+.52*scan,mist*(.08+.53*core+.12*scan),spot.w);",
+      "float alpha=camFade*near*edge*reach*power*mix(.1+.22*core+.4*scan,mist*(.05+.3*core+.1*scan),spot.w);",
       "gl_FragColor=vec4(mix(tint,vec3(.9,.94,1.),.1*core+.04*scan),alpha);",
       "#include <tonemapping_fragment>",
       "#include <colorspace_fragment>",

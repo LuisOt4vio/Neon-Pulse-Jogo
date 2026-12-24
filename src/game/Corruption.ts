@@ -6,7 +6,11 @@ const steel = 0x5a5850,
   shell = 0x2f3436,
   iron = 0x1d2022,
   black = 0x060708,
-  ivory = 0xa99a7d,
+  ivory = 0x8c7f62,
+  // Dentes podres: marrom de tabaco e graxa.
+  decay = 0x4f3d29,
+  // Porcelana suja da máscara do Mímico: nada de casca de ovo limpa.
+  porcelain = 0x6a604e,
   gold = 0x6f5629,
   rust = 0x5a2f1b,
   copper = 0x64442d,
@@ -58,6 +62,12 @@ export function corruption(k: number) {
     tail = g.part(body, [0, -0.34, -0.85]);
   const spins: Spin[] = [],
     sways: Sway[] = [];
+  // Sorteio fixo por monstro: a mesma arcada quebrada em toda partida.
+  let seed = (0x9e3779b9 ^ (k * 0x85ebca6b)) >>> 0;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
   const orbit = (
     parent: T.Group,
     at: Point,
@@ -153,18 +163,32 @@ export function corruption(k: number) {
           b = line(lower, (i + 1) / n);
         g.rod(pivot, a, b, 0.048, lower ? trim : shell);
       }
+      // Arcada irregular: dentes faltando, quebrados, tortos e podres.
+      // Nada de sorriso de brinquedo.
       for (let j = -n + 1; j < n - (lower ? 1 : 0); j++) {
         const u = (j + (lower ? 0.5 : 0)) / n;
         const [x, h, d] = line(lower, u);
         const dir = lower ? 1 : -1;
+        const roll = rnd(),
+          size = rnd(),
+          lean = rnd() - 0.5,
+          rot = rnd();
+        if (roll < 0.14 && Math.abs(j) > 0) continue; // falha na arcada
+        const broken = roll > 0.86;
         const length =
-          (lower ? 0.102 : 0.113) +
-          (Math.abs(u) > 0.59 ? 0.029 : j % 2 ? 0.011 : 0);
+          ((lower ? 0.102 : 0.113) +
+            (Math.abs(u) > 0.59 ? 0.034 : 0)) *
+          (broken ? 0.38 : 0.62 + size * 0.95);
         spike(
           pivot,
           [x, h + 0.018 * dir, d + 0.019],
-          [x * 0.963, h + length * dir, d + 0.009],
-          (0.407 * w) / n,
+          [
+            x * 0.963 + lean * 0.05,
+            h + length * dir,
+            d + 0.009 + lean * 0.02,
+          ],
+          ((0.33 + size * 0.2) * w) / n,
+          rot < 0.32 ? decay : ivory,
         );
       }
     }
@@ -201,12 +225,19 @@ export function corruption(k: number) {
       const a = (j * tau) / n,
         x = Math.cos(a),
         y = Math.sin(a);
+      const roll = rnd(),
+        reach = roll > 0.85 ? 1.06 : 1.1 + rnd() * 0.12;
+      if (roll < 0.1) continue; // dente arrancado
       spike(
         pivot,
         [radius * x, radius * y, 0],
-        [radius * (1.16 * x - 0.09 * y), radius * (1.16 * y + 0.09 * x), 0],
-        radius * 0.066,
-        tooth,
+        [
+          radius * (reach * x - 0.09 * y),
+          radius * (reach * y + 0.09 * x),
+          0,
+        ],
+        radius * (0.05 + rnd() * 0.03),
+        rnd() < 0.3 ? decay : tooth,
       );
     }
   }
@@ -400,7 +431,7 @@ export function corruption(k: number) {
         body,
         [-0.326, 0.11, 0.231],
         [0.316, 0.482, 0.16],
-        ivory,
+        porcelain,
         false,
         -1,
         0.47,
@@ -437,7 +468,7 @@ export function corruption(k: number) {
         new T.SphereGeometry(1, 12, 10, 0, Math.PI / 2)
           .scale(0.38, 0.452, 0.27)
           .translate(0, -0.05, -0.16),
-        ivory,
+        porcelain,
       );
       for (let i = 0; i < 6; i++)
         g.box(
@@ -1853,10 +1884,42 @@ export function corruption(k: number) {
       hunt += ((act === 2 ? 1 : 0) - hunt) * ease;
     }
     const patrol = 1 - alert;
-    const urgency = Math.max(0, 1 - distance / 11),
-      t = state.calm ? time * 0.36 : time;
+    const urgency = Math.max(0, 1 - distance / 11);
+    let t = state.calm ? time * 0.36 : time;
     const a = state.attack,
       attacking = a >= 0;
+    const hash = (n: number) =>
+      Math.abs(Math.sin(n * 12.9898 + k * 78.233) * 43758.5453) % 1;
+    // Rajadas de stop-motion quando alerta: a pose avança aos trancos,
+    // como filme com quadros faltando.
+    const burstAt = time * 0.5 + k * 0.71,
+      burstCycle = Math.floor(burstAt);
+    const stutter =
+      !state.calm &&
+      !attacking &&
+      !state.stunned &&
+      alert > 0.5 &&
+      hash(burstCycle + 31) > 0.5 &&
+      burstAt - burstCycle < 0.38;
+    if (stutter) t = Math.floor(t * 8) / 8;
+    // Cabeça tomba de lado num estalo, fica parada encarando e volta devagar.
+    const cockLen = 9,
+      cockAt = time / cockLen + k * 0.37,
+      cockCycle = Math.floor(cockAt),
+      cockSec = (cockAt - cockCycle) * cockLen;
+    const cockOn =
+      !state.calm && !attacking && !state.stunned && hash(cockCycle + 7) > 0.45;
+    const cock = cockOn
+      ? (cockSec < 0.1
+          ? cockSec / 0.1
+          : cockSec < 1.9
+            ? 1
+            : cockSec < 3.4
+              ? 1 - T.MathUtils.smootherstep(cockSec, 1.9, 3.4)
+              : 0) *
+        (hash(cockCycle + 3) > 0.5 ? 1 : -1) *
+        (1 - 0.45 * hunt)
+      : 0;
     // Espasmo mecânico breve e ocasional em repouso/patrulha.
     const twitchCycle = Math.floor(t * 0.43 + k * 1.37);
     const twitchPhase = t * 0.43 + k * 1.37 - twitchCycle;
@@ -1874,7 +1937,8 @@ export function corruption(k: number) {
         ? Math.sin((twitchPhase / 0.075) * Math.PI) *
           (twitchHash > 0.72 ? 1 : -1)
         : 0;
-    const phase = (tau * state.travel) / cycle;
+    let phase = (tau * state.travel) / cycle;
+    if (stutter) phase = Math.round(phase / (tau / 6)) * (tau / 6);
     const stride = Math.sin(phase),
       drive = state.corridor ? state.drive : 0;
     const pulse = state.burst ? 1 : 0;
@@ -1946,7 +2010,8 @@ export function corruption(k: number) {
       patrol *
         (state.corridor ? 0.17 : 0.07) *
         Math.sin(t * (state.corridor ? 1.25 : 1.7) + k * 0.93) +
-      twitch * 0.045;
+      twitch * 0.045 -
+      cock * 0.12;
     head.rotation.z =
       (k === 3
         ? -0.137 +
@@ -1961,7 +2026,8 @@ export function corruption(k: number) {
       0.19 * lunge * (k % 2 ? 1 : -1) -
       0.54 * body.rotation.z +
       0.05 * hunt * Math.sin(t * 5.2 + k) +
-      twitch * 0.13;
+      twitch * 0.13 +
+      cock * 0.75;
     // Dobradiça transversal atrás da arcada. O desvio do Mímico fica no pescoço.
     jaw.rotation.x = T.MathUtils.clamp(
       bite * (dog ? 0.79 : heavy ? 1.02 : 0.926),

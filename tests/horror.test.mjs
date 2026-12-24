@@ -11,6 +11,10 @@ import {
   apparitionAllowed,
   apparitionCrossing,
   apparitionKind,
+  apparitionMode,
+  CHASE_COOLDOWN,
+  LOOK_BACK,
+  scareMoment,
   nextApparitionDelay,
   nextScareDelay,
   scareAllowed,
@@ -78,8 +82,56 @@ test("Portões de tensão adiam sustos durante caçadas e explosões de pressão
   assert.equal(apparitionAllowed(0, true), false);
   // Aparição é mais exigente que o clarão: some antes de a caçada começar.
   assert.ok(APPARITION_PRESSURE < SCARE_PRESSURE);
-  assert.equal(apparitionAllowed(0.35, false), false);
-  assert.equal(scareAllowed(0.35, false), true);
+  assert.equal(apparitionAllowed(0.19, false), false);
+  assert.equal(scareAllowed(0.19, false), true);
+  // Correndo ou logo depois de uma perseguição, nada de susto.
+  assert.equal(scareAllowed(0, false, { sprinting: true }), false);
+  assert.equal(scareAllowed(0, false, { sinceChase: 3 }), false);
+  assert.equal(scareAllowed(0, false, { sinceChase: CHASE_COOLDOWN + 0.1 }), true);
+  assert.equal(apparitionAllowed(0, false, { sprinting: true }), false);
+  assert.equal(apparitionAllowed(0, false, { sinceChase: 2 }), false);
+});
+
+test("O clarão espera uma deixa e nunca cai durante a fuga", () => {
+  const base = {
+    pressure: 0,
+    detected: false,
+    armedFor: 5,
+    turn: 0,
+    sinceCollect: 99,
+    still: 0,
+    sprinting: false,
+    sinceChase: Infinity,
+  };
+  // Armado, mas sem deixa: espera.
+  assert.equal(scareMoment(base), null);
+  // Ainda não armado: nada, mesmo olhando para trás.
+  assert.equal(scareMoment({ ...base, armedFor: -1, turn: 3 }), null);
+  // Olhar para trás dispara na hora.
+  assert.equal(scareMoment({ ...base, turn: LOOK_BACK + 0.1 }), "now");
+  assert.equal(scareMoment({ ...base, turn: -(LOOK_BACK + 0.1) }), "now");
+  // Cartão recém-coletado puxa o prenúncio.
+  assert.equal(scareMoment({ ...base, sinceCollect: 0.2 }), "prelude");
+  // Muito tempo armado e parado.
+  assert.equal(scareMoment({ ...base, armedFor: 30, still: 2 }), "prelude");
+  assert.equal(scareMoment({ ...base, armedFor: 30, still: 0.5 }), null);
+  // Nenhuma deixa vale correndo, fugindo ou logo após a caçada.
+  for (const veto of [
+    { sprinting: true },
+    { detected: true },
+    { pressure: 0.6 },
+    { sinceChase: 4 },
+  ]) {
+    assert.equal(scareMoment({ ...base, ...veto, turn: 3 }), null);
+    assert.equal(scareMoment({ ...base, ...veto, sinceCollect: 0 }), null);
+  }
+});
+
+test("Aparições alternam entre observar e atravessar", () => {
+  const rng = seeded(7);
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) seen.add(apparitionMode(rng));
+  assert.deepEqual([...seen].sort(), ["crosser", "watcher"]);
 });
 
 test("Clarões nunca repetem posição nem rosto consecutivos", () => {
