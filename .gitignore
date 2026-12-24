@@ -9,3 +9,4 @@ dist/
 coverage/
 Thumbs.db
 .DS_Store
+docs/
