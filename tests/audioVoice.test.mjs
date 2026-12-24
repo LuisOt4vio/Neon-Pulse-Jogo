@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cutClip,
+  firstVoiceAt,
   laughPools,
   monsterVoices,
   nextVoiceAt,
@@ -83,6 +84,13 @@ test("risadas curtas cabem numa aparição; as longas ficam pra distância", () 
     laugh.length,
     "toda risada pertence a um grupo",
   );
+});
+
+test("o Firewall não grunhe no começo da fase; o reforço se anuncia", () => {
+  assert.equal(firstVoiceAt(10, true, 0), 38);
+  assert.equal(firstVoiceAt(10, true, 1), 52);
+  assert.equal(firstVoiceAt(10, false, 0), 13);
+  assert.equal(firstVoiceAt(10, false, 1), 17);
 });
 
 test("nextVoiceAt espera a fala acabar antes de agendar a próxima", () => {

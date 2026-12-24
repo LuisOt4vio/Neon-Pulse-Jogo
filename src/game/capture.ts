@@ -2,11 +2,11 @@
 // Compartilhado entre a câmera (GameScene), o overlay (App/CSS) e o áudio.
 export const CAPTURE = {
   start: 0.076, // primeiro quadro do Firewall
-  cut: 1.0, // corte seco para o preto
-  end: 1.52, // tela de sessão encerrada
+  cut: 1.9, // corte seco para o preto
+  end: 2.24, // tela de sessão encerrada
   fov: 78, // FOV de gameplay
   minLead: 0.55,
-  maxLead: 1.43,
+  maxLead: 0.75,
 } as const;
 
 interface CapturePulse {
@@ -33,7 +33,7 @@ interface CapturePulse {
 // Sentinel, Interceptor, Warden, Mímico, Vigia, Ceifador, Arconte.
 export const capturePulses: readonly CapturePulse[] = [
   {
-    impact: 0.14,
+    impact: 0.265,
     punch: 16,
     shake: 1.1,
     roll: 0.7,
@@ -41,10 +41,10 @@ export const capturePulses: readonly CapturePulse[] = [
     flash: 0.55,
     weight: 0.88,
     pitch: 1,
-    echo: [[0.48, 0.42]], // segunda mordida
+    echo: [[0.3, 0.42]], // a cabeça dela no chão
   },
   {
-    impact: 0.23,
+    impact: 0.386,
     punch: 15,
     shake: 1,
     roll: 1.7,
@@ -52,10 +52,13 @@ export const capturePulses: readonly CapturePulse[] = [
     flash: 0.48,
     weight: 0.8,
     pitch: 1.22,
-    echo: [[0.24, 0.3]],
+    echo: [
+      [0.36, 0.45], // mordidas
+      [0.64, 0.5],
+    ],
   },
   {
-    impact: 0.29,
+    impact: 0.43,
     punch: 22,
     shake: 1.45,
     roll: 0.55,
@@ -63,9 +66,10 @@ export const capturePulses: readonly CapturePulse[] = [
     flash: 0.72,
     weight: 1.15,
     pitch: 0.8,
+    echo: [[0.86, 0.5]], // o pescoço
   },
   {
-    impact: 0.46,
+    impact: 0.463,
     punch: 13,
     shake: 1.15,
     roll: 1.25,
@@ -74,12 +78,12 @@ export const capturePulses: readonly CapturePulse[] = [
     weight: 0.9,
     pitch: 1.38,
     echo: [
-      [0.115, 0.62], // saltos do Mímico
-      [0.23, 0.5],
+      [0.28, 0.5], // saltos do Mímico
+      [0.54, 0.5],
     ],
   },
   {
-    impact: 0.48,
+    impact: 0.479,
     punch: 26,
     shake: 0.7,
     roll: 0.25,
@@ -89,7 +93,7 @@ export const capturePulses: readonly CapturePulse[] = [
     pitch: 0.94,
   },
   {
-    impact: 0.18,
+    impact: 0.298,
     punch: 12,
     shake: 1.15,
     roll: 2.1,
@@ -97,10 +101,10 @@ export const capturePulses: readonly CapturePulse[] = [
     flash: 0.52,
     weight: 0.86,
     pitch: 1.12,
-    echo: [[0.2, 0.5]], // queda da foice
+    echo: [[0.4, 0.6]], // a cabeça no chão
   },
   {
-    impact: 0.81,
+    impact: 0.561,
     punch: 28,
     shake: 1.6,
     roll: 1.1,
@@ -108,7 +112,7 @@ export const capturePulses: readonly CapturePulse[] = [
     flash: 0.92,
     weight: 1.18,
     pitch: 0.72,
-    echo: [[0.085, 0.5]], // coroa fechando
+    echo: [[0.4, 0.6]], // a boca abre
   },
 ];
 

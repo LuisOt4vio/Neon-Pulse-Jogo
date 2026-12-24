@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { clothe } from "./sculpt";
 
 export type Point = [number, number, number];
 type Finish = [number, number];
@@ -114,8 +115,12 @@ function alloy(
       "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow; varying vec3 npObj;\n" +
       "float npHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n" +
       "float npNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(npHash(i),npHash(i+vec2(1.,0.)),f.x),mix(npHash(i+vec2(0.,1.)),npHash(i+vec2(1.,1.)),f.x),f.y);}\n";
+    // Inclinação exata do ruído: o relevo sai liso, sem blocos de pixel.
+    const slope =
+      "vec2 npSlope(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f),d=6.*f*(1.-f);float a=npHash(i),b=npHash(i+vec2(1.,0.)),c=npHash(i+vec2(0.,1.)),e=a-b-c+npHash(i+vec2(1.,1.));return d*(vec2(b-a,c-a)+e*u.yx);}\n";
     shader.fragmentShader =
       fragmentHead +
+      slope +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -124,7 +129,12 @@ function alloy(
  float npSeam = 0.;
  float npRust = 0.;
  float npWet = 1.;
- if (npChannel < -1.5) {
+ if (npChannel < -2.5) {
+  // Pano e cabelo: encardido em nuvens largas, sem brilho de metal.
+  vec3 npQ = npObj * 26.;
+  diffuseColor.rgb *= .62 + .55 * npNoise(npQ.xy + npQ.z * .6) + .2 * npNoise(npQ.zy * 3.3);
+  npWet = npFinish.y;
+ } else if (npChannel < -1.5) {
   // Carne: manchas, veias escuras, coágulos e gordura amarelada. Onde há
   // sangue ou tecido aberto ela fica molhada e brilha sob a lanterna.
   vec3 npQ = npObj * 9.;
@@ -161,8 +171,25 @@ function alloy(
           `float roughnessFactor = npChannel < -1.5 ? npWet : clamp(npFinish.y + (npGrain - .5) * .24 - .08 * npSeam + npRust * .2, .08, 1.);`,
         )
         .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+ if (npChannel < -1.5) {
+  // Poros, rugas e fibras: relevo fino que some de longe para não cintilar.
+  vec3 npB = npObj * 64.;
+  float npFar = 1. - smoothstep(.5, 1.5, length(fwidth(npB)));
+  if (npFar > 0.) {
+   vec2 npU = npSlope(npB.xy + npB.z * .73) * .5, npV = npSlope(npB.yz * vec2(.6, 1.9) + 3.1) * vec2(.19, .61), npW = npSlope(npB.zx * 3.7) * .6;
+   vec3 npG = vec3(npU.x + npW.y, npU.y + npV.x, (npU.x + npU.y) * .73 + npV.y + npW.x);
+   vec3 npX = dFdx(-vViewPosition), npY = dFdy(-vViewPosition);
+   vec3 npR = cross(npY, normal), npS = cross(normal, npX);
+   float npD = dot(npX, npR);
+   normal = normalize(abs(npD) * normal - sign(npD) * (dot(npG, dFdx(npB)) * npR + dot(npG, dFdy(npB)) * npS) * (npChannel < -2.5 ? .004 : .0085) * npFar);
+  }
+ }`,
+        )
+        .replace(
           "#include <metalnessmap_fragment>",
-          `float metalnessFactor = npChannel < -0.5 && npChannel > -1.5 ? clamp((npFinish.x + (npGrain - .5) * .09) * (1. - .42 * npRust), 0., 1.) : 0.;`,
+          `float metalnessFactor = npChannel < -2.5 ? npFinish.x : npChannel < -0.5 && npChannel > -1.5 ? clamp((npFinish.x + (npGrain - .5) * .09) * (1. - .42 * npRust), 0., 1.) : 0.;`,
         )
         .replace(
           "#include <emissivemap_fragment>",
@@ -196,13 +223,26 @@ function alloy(
  outgoingLight += signal * npRim * (npChannel < -0.5 ? .022 : .05);
  if(npChannel < -.5) outgoingLight += diffuseColor.rgb * vec3(.022,.025,.033);
  // Carne deixa a luz entrar um pouco: borda avermelhada, quente e úmida.
- if(npChannel < -1.5) outgoingLight += diffuseColor.rgb * vec3(.5,.09,.06) * npRim + vec3(.012,.0,.0) * (1. - npWet);
+ if(npChannel < -1.5 && npChannel > -2.5) outgoingLight += diffuseColor.rgb * vec3(.5,.09,.06) * npRim + vec3(.012,.0,.0) * (1. - npWet);
  #include <opaque_fragment>`,
         );
   };
 }
 
+/** Material de carne, pano e ferro para corpos esculpidos fora da Forge. */
+export function hide(accent: number) {
+  const material = new T.MeshStandardMaterial({ vertexColors: true }),
+    pulse = new Float32Array(7).fill(1);
+  alloy(material, accent, pulse);
+  return { material, pulse };
+}
+
 export class Forge {
+  private skins: { bones: T.Group[]; geo: T.BufferGeometry }[] = [];
+  /** Malha esculpida (sculpt.ts) vestida nas articulações. */
+  drape(bones: T.Group[], geo: T.BufferGeometry) {
+    this.skins.push({ bones, geo });
+  }
   private material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.5,
@@ -388,6 +428,8 @@ export class Forge {
       pivot.add(new T.Mesh(merged, this.material));
     }
     this.chunks.clear();
+    for (const { bones, geo } of this.skins)
+      clothe(body, bones, geo, this.material);
     // Um lote por perfil, mesmo com articulações independentes.
     const batches = this.pins.map((pins, i) => {
       const shape = i
@@ -404,6 +446,7 @@ export class Forge {
       shape.setAttribute("pinFinish", new T.InstancedBufferAttribute(shade, 2));
       shape.setAttribute("pinChannel", new T.InstancedBufferAttribute(emit, 1));
       const mesh = new T.InstancedMesh(shape, this.material, pins.length);
+      mesh.visible = pins.length > 0;
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       pins.forEach(({ c }, j) => mesh.setColorAt(j, c));

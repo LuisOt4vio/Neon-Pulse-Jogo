@@ -140,6 +140,7 @@ Por onde começar em `src/game`:
 - `story.ts`: diálogos, memórias e a escolha do final.
 - `recall.ts` e `recallSets.ts`: roteiro e encenação das memórias; `cabinSet.ts` é a cabine do elevador.
 - `props.ts`, `dressing.ts` e `lamps.ts`: objetos, marcas nas paredes e iluminação.
+- `sculpt.ts`: a escultura dos corpos; `hound.ts` é o Interceptor e `waifBody.ts`, a criança.
 
 ## Próximos passos
 

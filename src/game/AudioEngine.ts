@@ -13,6 +13,7 @@ import {
 import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
+import { blows, type Blow } from "./maul";
 import type { ApparitionKind } from "./horror";
 
 type Ambience = "room" | "hunt" | "escape";
@@ -658,7 +659,43 @@ export class AudioEngine {
     this.tone(92, 27, 1.48, 0.46, "triangle");
     this.tone(628, 621, 0.93, 0.083, "sine", 0.28);
   }
+  /**
+   * Porta: trinco, ar comprimido, folha correndo no trilho e batida seca. Só
+   * ruído e golpes curtos: nota longa grave aqui soa como bicho rosnando.
+   */
   door() {
+    const c = this.c,
+      t = c.currentTime;
+    this.hiss(2600, 0.05, 0.3);
+    this.tone(1250, 720, 0.04, 0.05, "square", 0.01);
+    this.hiss(5200, 0.34, 0.15, 0.05);
+    const roll = c.createBufferSource(),
+      band = c.createBiquadFilter(),
+      gain = c.createGain();
+    roll.buffer = this.noise;
+    roll.loop = true;
+    band.type = "bandpass";
+    band.Q.value = 0.5;
+    band.frequency.setValueAtTime(700, t);
+    band.frequency.linearRampToValueAtTime(1300, t + 1);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.13, t + 0.2);
+    gain.gain.setValueAtTime(0.13, t + 0.9);
+    gain.gain.linearRampToValueAtTime(0, t + 1.08);
+    roll.connect(band).connect(gain).connect(this.sceneMix);
+    roll.onended = () => {
+      roll.disconnect();
+      band.disconnect();
+      gain.disconnect();
+    };
+    roll.start(t);
+    roll.stop(t + 1.1);
+    this.tone(92, 44, 0.13, 0.4, "sine", 1.04);
+    this.hiss(1100, 0.1, 0.36, 1.04);
+    this.hiss(3400, 0.05, 0.14, 1.06);
+  }
+  /** Estrutura cedendo: o gemido de metal da sobrecarga. */
+  strain() {
     const clip = this.assets.get("metal")?.[0];
     if (clip) this.playClip(clip, 0.87, 0.91);
     this.tone(87, 35, 0.84, clip ? 0.19 : 0.44, "triangle");
@@ -1177,8 +1214,13 @@ export class AudioEngine {
 
     const pulse = capturePulse(floor);
     const hit = lead + captureImpact(floor);
-    const onset = lead + CAPTURE.start;
-    const tail = CAPTURE.end - CAPTURE.start;
+    // O grito cai no golpe; antes dele, passos, respiração e silêncio.
+    const score = blows[floor] ?? blows[0];
+    const cry = score.find(([, kind]) => kind === "scream")![0];
+    const onset = lead + cry;
+    const tail = CAPTURE.end - cry;
+    this.dread.gain.setTargetAtTime(0, t, 0.05);
+    for (const [at, kind] of score) this.blow(kind, floor, lead + at);
     const palette = [
       [0, 0.94, -155],
       [1, 1.2, 190],
@@ -1272,6 +1314,103 @@ export class AudioEngine {
           hit + offset,
           this.master,
         );
+    }
+  }
+  /** Um ruído da morte, direto no volume geral (o resto do jogo está mudo). */
+  private blow(kind: Blow, floor: number, at: number) {
+    const out = this.master,
+      { weight, pitch } = capturePulse(floor);
+    switch (kind) {
+      case "roar":
+      case "growl": {
+        const clips = this.assets.get("monster"),
+          voice = monsterVoices[floor] ?? monsterVoices[0],
+          pool = voice[kind];
+        if (clips?.length)
+          this.playClip(
+            clips[pool[0] % clips.length],
+            kind === "roar" ? 0.95 : 0.7,
+            voice.rate,
+            at,
+            out,
+            0,
+            1.7,
+            [0.02, 0.2],
+          );
+        break;
+      }
+      case "step":
+        this.tone(74 * pitch, 30, 0.26, 0.5 * weight, "sine", at, out);
+        this.burst(620, 90, 0.2, 0.3 * weight, at, out);
+        break;
+      case "paw":
+        this.tone(118, 52, 0.09, 0.26, "sine", at, out);
+        this.burst(1500, 240, 0.07, 0.2, at, out);
+        break;
+      case "swing":
+        // Ar deslocado: cresce e some antes do golpe.
+        for (let i = 0; i < 4; i++)
+          this.hiss(420 + i * 210, 0.13, 0.08 + i * 0.07, at + i * 0.035, out);
+        break;
+      case "slam":
+        this.tone(92 * pitch, 24, 0.6, 0.62 * weight, "sine", at, out);
+        this.burst(3000 * pitch, 130, 0.3, 0.42 * weight, at, out);
+        this.tone(236, 88, 0.2, 0.1, "square", at + 0.01, out);
+        break;
+      case "body":
+        this.tone(84, 32, 0.32, 0.46, "sine", at, out);
+        this.burst(760, 110, 0.22, 0.4, at, out);
+        break;
+      case "crunch":
+        // Osso: estalos secos e irregulares sobre algo molhado.
+        [0, 0.017, 0.041, 0.052, 0.083, 0.118].forEach((d, i) => {
+          this.hiss(
+            1500 + ((i * 977) % 2300),
+            0.028,
+            0.75 - i * 0.07,
+            at + d,
+            out,
+          );
+          this.tone(330 - i * 31, 90, 0.03, 0.2, "square", at + d, out);
+        });
+        this.burst(560, 120, 0.2, 0.42, at, out);
+        break;
+      case "bite":
+        this.hiss(2900, 0.03, 0.6, at, out);
+        this.tone(410, 120, 0.05, 0.26, "square", at, out);
+        this.burst(880, 140, 0.24, 0.5, at + 0.012, out);
+        this.hiss(520, 0.2, 0.24, at + 0.05, out);
+        break;
+      case "blade":
+        this.hiss(6200, 0.24, 0.22, at, out);
+        this.tone(3350, 2900, 0.42, 0.045, "triangle", at, out);
+        this.tone(4710, 4300, 0.3, 0.026, "triangle", at + 0.008, out);
+        break;
+      case "bulb":
+        this.hiss(3600, 0.03, 0.3, at, out);
+        this.tone(120, 118, 0.05, 0.1, "square", at, out);
+        break;
+      case "creak":
+        // Metal do forro cedendo, em soluços.
+        for (let i = 0; i < 5; i++)
+          this.tone(
+            520 + 60 * i,
+            430 + 85 * i,
+            0.035,
+            0.05,
+            "sawtooth",
+            at + i * 0.034 + 0.006 * (i % 2),
+            out,
+          );
+        this.hiss(1900, 0.14, 0.07, at, out);
+        break;
+      case "breath":
+        this.hiss(820, 0.3, 0.2, at, out);
+        this.hiss(1500, 0.22, 0.1, at + 0.05, out);
+        break;
+      case "ring":
+        // Ouvido zunindo depois da pancada.
+        this.tone(3120, 3060, 0.95, 0.04, "sine", at, out);
     }
   }
   end(win: boolean) {

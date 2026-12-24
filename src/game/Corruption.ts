@@ -2,6 +2,10 @@ import * as T from "three";
 import { Forge, type Point } from "./Forge";
 import { SLEDGE, sentinelGore, slobber } from "./carcass";
 import { REACH, sentinelHands } from "./hands";
+import type { Maul } from "./maul";
+import { brace, seize, type Limb, type Rig, type Stage } from "./mauler";
+import { hound } from "./hound";
+import { statue } from "./quarry";
 
 // Paleta de ferrugem, graxa e metal queimado: nada de plástico colorido.
 const steel = 0x5a5850,
@@ -112,24 +116,21 @@ export function corruption(k: number) {
     z = 0.06,
     slant = 0,
   ) {
-    const h = dog ? 0.29 : 1;
     g.oval(
       head,
       [x, y, z - 0.042],
-      [r * 1.44, r * 1.44 * h, 0.1],
+      [r * 1.44, r * 1.44, 0.1],
       black,
       false,
       -1,
       slant,
     );
-    if (!dog) {
-      g.ring(head, [x, y, z], r * 1.22, r * 0.18, trim);
-      g.ring(head, [x, y, z + 0.04], r * 0.96, r * 0.055, tint, true);
-    }
+    g.ring(head, [x, y, z], r * 1.22, r * 0.18, trim);
+    g.ring(head, [x, y, z + 0.04], r * 0.96, r * 0.055, tint, true);
     g.oval(
       head,
       [x, y, z + 0.038],
-      [r * 0.8, r * 0.8 * h, r * 0.42],
+      [r * 0.8, r * 0.8, r * 0.42],
       tint,
       true,
       index,
@@ -139,7 +140,7 @@ export function corruption(k: number) {
       g.oval(
         head,
         [x, y, z + 0.04 + r * 0.38],
-        [r * 0.26, r * 0.26 * h, r * 0.09],
+        [r * 0.26, r * 0.26, r * 0.09],
         0x9f947c,
         true,
         -1,
@@ -148,9 +149,9 @@ export function corruption(k: number) {
   }
   // A gengiva e as raízes seguem a mesma curva local em cada maxilar.
   function mouth(w: number, n: number, z = 0) {
-    const y = heavy ? -0.226 : dog ? -0.192 : -0.164,
-      front = z + (dog ? 0.098 : 0.111);
-    const reach = dog ? 0.42 : heavy ? 0.34 : 0.263;
+    const y = heavy ? -0.226 : -0.164,
+      front = z + 0.111;
+    const reach = heavy ? 0.34 : 0.263;
     jaw.position.set(0, y - 0.046, front - reach);
 
     const line = (lower: boolean, u: number): Point => [
@@ -243,6 +244,7 @@ export function corruption(k: number) {
       );
     }
   }
+  let beast: ReturnType<typeof hound> | null = null;
   if (heavy) {
     g.oval(body, [0, 0.19, -0.06], [1, 0.79, 0.62], shell);
     g.add(
@@ -338,85 +340,9 @@ export function corruption(k: number) {
       spike(jaw, [0, -0.19, 0.29], [0, -0.53, 0.22], 0.13, gold);
     }
   } else if (dog) {
-    const wedge = new T.BoxGeometry(1.05, 0.82, 1.79),
-      pos = wedge.attributes.position;
-    for (let i = 0; i < pos.count; i++)
-      if (pos.getZ(i) < 0)
-        pos.setXYZ(
-          i,
-          pos.getX(i) * 0.62,
-          pos.getY(i) * 0.72 - 0.05,
-          pos.getZ(i),
-        );
-    wedge.computeVertexNormals();
-    g.add(body, wedge.translate(0, -0.165, 0), shell);
     body.position.y = -0.37;
-    for (let i = 0; i < 6; i++) {
-      g.box(
-        body,
-        [0, -0.098, 0.45 - i * 0.23],
-        [1.09 - i * 0.045, 0.795, 0.12],
-        iron,
-      );
-      spike(
-        body,
-        [0, 0.28, 0.45 - i * 0.23],
-        [0, 0.65, 0.23 - i * 0.23],
-        0.11,
-        steel,
-      );
-    }
-    g.box(head, [0, -0.023, 0.09], [0.78, 0.33, 0.62], iron);
-    g.box(head, [0, 0.142, 0.17], [0.56, 0.113, 0.58], steel);
-    g.box(head, [0, -0.09, 0.459], [0.53, 0.145, 0.11], black);
-    for (const s of sides) {
-      eye(0.23 * s, 0.008, 0.174, 0, 0.4, s * 0.33);
-      spike(head, [s * 0.32, 0.1, 0], [s * 0.61, 0.731, -0.135], 0.14, steel);
-      g.box(
-        head,
-        [s * 0.29, 0.14, 0.319],
-        [0.34, 0.098, 0.215],
-        shell,
-        0.32 * s,
-      );
-    }
-    for (const s of sides) {
-      g.box(
-        head,
-        [s * 0.15, -0.087, 0.516],
-        [0.11, 0.04, 0.016],
-        shell,
-        s * 0.24,
-      );
-      g.box(
-        head,
-        [s * 0.19, -0.084, 0.53],
-        [0.04, 0.018, 0.01],
-        tint,
-        s * 0.24,
-        true,
-      );
-      g.oval(head, [s * 0.42, -0.051, -0.034], [0.155, 0.201, 0.164], steel);
-    }
-    for (let i = -1; i <= 1; i++)
-      g.box(
-        head,
-        [i * 0.108, 0.161, 0.466],
-        [0.051, 0.071, 0.014],
-        tint,
-        -0.3,
-        true,
-      );
-    mouth(0.322, 5, 0.425);
-    for (let i = 0; i < 10; i++) {
-      const point = (j: number): Point => [
-        j * 0.084,
-        j * j * 0.012,
-        -j * 0.126,
-      ];
-      g.rod(tail, point(i), point(i + 1), 0.083 - i * 0.004, steel);
-    }
-    g.oval(tail, [0.84, 1.2, -1.26], [0.09, 0.13, 0.09], tint, true, 0);
+    beast = hound({ body, head, jaw, tail, legs, shins, paws, sway });
+    g.drape(beast.bones, statue("hound"));
   } else if (!spider) {
     g.oval(body, [0, -0.497, 0], [0.329, 0.172, 0.212], shell);
     g.rod(body, [0, eyeY, 0.09], [0, eyeY, eyeZ - 0.14], 0.116, iron);
@@ -548,7 +474,7 @@ export function corruption(k: number) {
       );
   }
 
-  for (const s of sides) {
+  for (const s of dog ? [] : sides) {
     if (spider) {
       for (let j = 0; j < 3; j++) {
         const blade = k === 5 && j === 2,
@@ -633,24 +559,12 @@ export function corruption(k: number) {
       }
       continue;
     }
-    for (let j = 0; j < (dog ? 2 : 1); j++) {
-      const leg = g.part(body, [
-        s * (dog ? 0.495 : heavy ? 0.4 : 0.219),
-        dog ? -0.08 : -0.555,
-        dog ? (j ? -0.673 : 0.535) : 0,
-      ]);
-      if (dog)
-        g.rod(
-          body,
-          [0, -0.081, leg.position.z],
-          [s * 0.505, -0.081, leg.position.z],
-          0.145,
-          iron,
-        );
+    {
+      const leg = g.part(body, [s * (heavy ? 0.4 : 0.219), -0.555, 0]);
       legs.push(leg);
-      const r = heavy ? 0.209 : dog ? 0.129 : 0.085;
-      const knee: Point = [s * 0.195, -0.399, j ? -0.253 : 0.236],
-        foot: Point = [s * 0.278, dog ? -0.973 : -0.83, 0.065];
+      const r = heavy ? 0.209 : 0.085;
+      const knee: Point = [s * 0.195, -0.399, 0.236],
+        foot: Point = [s * 0.278, -0.83, 0.065];
       const shin = g.part(leg, knee),
         ankle = g.part(shin, [
           foot[0] - knee[0],
@@ -671,7 +585,7 @@ export function corruption(k: number) {
           trim,
         );
     }
-    if (!dog) {
+    {
       const arm = g.part(body, [s * (heavy ? 1.058 : 0.731), 0.364, 0]);
       arms.push(arm);
       const r = heavy ? 0.218 : 0.096;
@@ -866,124 +780,6 @@ export function corruption(k: number) {
         (i * tau) / 4 + 0.24,
         0,
       );
-  } else if (k === 1) {
-    // Coleira de contenção ao redor do pescoço.
-    g.ring(body, [0, -0.25, 0.76], 0.46, 0.07, iron);
-    g.ring(body, [0, -0.25, 0.8], 0.42, 0.026, tint, true, tau, 0, 1);
-    for (let i = 0; i < 8; i++) {
-      const a = (i * tau) / 8;
-      g.rod(
-        body,
-        [Math.cos(a) * 0.45, -0.25 + Math.sin(a) * 0.45, 0.74],
-        [Math.cos(a) * 0.51, -0.25 + Math.sin(a) * 0.51, 0.74],
-        0.026,
-        steel,
-      );
-    }
-    // Nervura e cabo expostos ao longo da coluna.
-    g.cable(
-      body,
-      [
-        [0, 0.26, 0.55],
-        [0, 0.27, 0.15],
-        [0, 0.22, -0.25],
-        [0, 0.12, -0.62],
-        [0, 0.02, -0.86],
-      ],
-      0.052,
-      iron,
-    );
-    g.cable(
-      body,
-      [
-        [-0.12, 0.24, 0.5],
-        [-0.13, 0.24, 0.1],
-        [-0.11, 0.19, -0.3],
-        [-0.08, 0.1, -0.66],
-        [-0.05, 0.02, -0.88],
-      ],
-      0.024,
-      tint,
-      true,
-      0,
-    );
-    g.cable(
-      body,
-      [
-        [0.12, 0.24, 0.5],
-        [0.13, 0.24, 0.1],
-        [0.11, 0.19, -0.3],
-        [0.08, 0.1, -0.66],
-        [0.05, 0.02, -0.88],
-      ],
-      0.026,
-      steel,
-    );
-    for (const s of sides) {
-      // Ombreiras, pods traseiros e entradas laterais.
-      g.oval(body, [s * 0.58, 0.02, 0.46], [0.18, 0.26, 0.28], shell);
-      g.box(body, [s * 0.71, 0.03, 0.43], [0.06, 0.2, 0.22], trim, -s * 0.2);
-      g.box(
-        body,
-        [s * 0.735, 0.03, 0.555],
-        [0.025, 0.15, 0.03],
-        tint,
-        -s * 0.2,
-        true,
-        1,
-      );
-      g.oval(body, [s * 0.47, 0.02, -0.62], [0.22, 0.24, 0.36], iron);
-      g.oval(body, [s * 0.48, 0.02, -0.9], [0.12, 0.13, 0.06], tint, true, 2);
-      g.ring(body, [s * 0.48, 0.02, -0.87], 0.17, 0.032, steel);
-      g.box(
-        body,
-        [s * 0.33, 0.02, -0.25],
-        [0.03, 0.05, 0.36],
-        tint,
-        0,
-        true,
-        2,
-      );
-      g.box(body, [s * 0.325, -0.02, -0.25], [0.036, 0.09, 0.42], iron);
-      // Antenas atrás das orelhas.
-      g.rod(
-        head,
-        [s * 0.55, 0.62, -0.11],
-        [s * 0.72, 1.02, -0.34],
-        0.028,
-        iron,
-      );
-      g.oval(
-        head,
-        [s * 0.725, 1.04, -0.35],
-        [0.052, 0.068, 0.052],
-        tint,
-        true,
-        3,
-      );
-      // Presas superiores e inferiores mais longas.
-      spike(
-        head,
-        [s * 0.23, -0.17, 0.4],
-        [s * 0.25, -0.46, 0.46],
-        0.055,
-        ivory,
-      );
-      spike(
-        jaw,
-        [s * 0.21, -0.08, 0.16],
-        [s * 0.26, -0.38, 0.42],
-        0.055,
-        ivory,
-      );
-      // Juntas esféricas e placas nas quatro patas.
-      for (let j = 0; j < 2; j++) {
-        const li = (s > 0 ? 2 : 0) + j;
-        g.oval(shins[li], [0, 0, 0], [0.165, 0.165, 0.165], trim);
-        g.oval(shins[li], [0, 0, 0.13], [0.07, 0.07, 0.05], tint, true, j);
-        g.oval(legs[li], [s * 0.11, -0.2, 0.02], [0.09, 0.22, 0.12], shell);
-      }
-    }
   } else if (k === 2) {
     // Núcleo pulsante dentro da caixa torácica.
     g.oval(body, [0, 0.12, 0.17], [0.18, 0.22, 0.14], iron);
@@ -1731,41 +1527,12 @@ export function corruption(k: number) {
       1,
     );
   }
-  // Dano de campo: blindagem torta cobrindo metade do rosto, hastes soltas,
-  // fios pendurados, graxa escura e sangue seco. A assimetria quebra a
-  // silhueta de brinquedo e deixa um lado na sombra.
+  // Dano de campo: cabo torto na cara, fios pendurados, graxa escura e sangue
+  // seco.
   // O Sentinel tem o próprio desgaste (carcass.ts): nada cruzando o olho.
-  if (k !== 0) {
+  if (k !== 0 && !dog) {
     const side = k % 2 ? 1 : -1,
-      r = k === 1 ? 0.34 : k === 3 ? 0.29 : k === 5 ? 0.31 : 0.47;
-    g.box(
-      head,
-      [side * r * 0.8, r * 0.26, 0.11],
-      [r * 0.34, r * 0.46, 0.09],
-      rust,
-      side * 0.36,
-    );
-    g.box(
-      head,
-      [side * r * 0.52, r * 0.5, 0.25],
-      [r * 0.52, r * 0.24, 0.055],
-      iron,
-      side * 0.24,
-    );
-    g.rod(
-      head,
-      [side * r * 1.02, r * 0.4, 0.06],
-      [side * r * 1.34, -r * 0.48, 0.2],
-      0.03,
-      iron,
-    );
-    g.rod(
-      head,
-      [side * r * 0.44, r * 0.18, 0.3],
-      [side * r * 0.58, -r * 0.32, 0.38],
-      0.022,
-      copper,
-    );
+      r = k === 3 ? 0.29 : k === 5 ? 0.31 : 0.47;
     g.cable(
       head,
       [
@@ -1778,12 +1545,6 @@ export function corruption(k: number) {
       false,
       -1,
       8,
-    );
-    g.oval(
-      head,
-      [side * r * 0.27, -r * 0.3, 0.16],
-      [r * 0.115, r * 0.34, 0.07],
-      leak,
     );
     g.oval(
       body,
@@ -1873,7 +1634,54 @@ export function corruption(k: number) {
     scrape: 0,
     // 0–1: envelope da voz tocando agora (rosnado/rugido abre a boca).
     voice: 0,
+    // Captura em cena: o roteiro (maul.ts) assume o corpo.
+    maul: undefined as { pose: Maul; stage: Stage } | undefined,
   };
+  // Quem agarra: mãos, patas da frente, pernas da frente ou foices. O lado +X
+  // dele fica à direita de quem está de frente.
+  const grip = (i: number): Limb => {
+    const s = sides[i],
+      bend = new T.Vector3(s, -0.35, -0.2);
+    if (dog)
+      return {
+        joints: [legs[i * 2], shins[i * 2]],
+        tip: paws[i * 2].position,
+        bend: new T.Vector3(s, 0.35, 0),
+      };
+    if (k === 4)
+      return {
+        joints: [legs[i * 3]],
+        tip: new T.Vector3(s * 0.852, -1.251, 0.43),
+        bend,
+      };
+    if (k === 5)
+      return {
+        joints: [legs[i * 3 + 1]],
+        tip: new T.Vector3(s * 0.85, -1.21, 0.48),
+        bend,
+      };
+    return {
+      joints: [arms[i], elbows[i]],
+      tip:
+        hands && i === 1
+          ? hands.wrist
+          : new T.Vector3(s * 0.03, heavy ? -0.72 : -0.76, 0.54),
+      bend,
+    };
+  };
+  const rig: Rig = {
+    root,
+    body,
+    head,
+    neck: k === 4 ? body : head,
+    jaw,
+    limbs: { left: grip(0), right: grip(1) },
+  };
+  // A morte encenada gira estas juntas nos três eixos, e a passada só mexe em
+  // um: cada quadro parte da junta em repouso, senão o agarrão fica preso nela.
+  const loose = [...rig.limbs.left.joints, ...rig.limbs.right.joints].map(
+    (joint) => ({ joint, rest: joint.quaternion.clone() }),
+  );
   // Vetores de trabalho da marreta (sem alocar por quadro).
   const handW = new T.Vector3(),
     wristW = new T.Vector3(),
@@ -1895,6 +1703,7 @@ export function corruption(k: number) {
   function animate(time: number, act: number, distance: number, turn: number) {
     const dt = T.MathUtils.clamp(time - clock, 0, 0.1);
     clock = time;
+    for (const { joint, rest } of loose) joint.quaternion.copy(rest);
     // Patrulha, busca e caçada têm posturas próprias; a troca é suavizada.
     if (!state.corridor || state.calm) {
       alert = 0;
@@ -1961,6 +1770,7 @@ export function corruption(k: number) {
       ? peak(k === 6 ? -0.44 : k === 0 ? -0.413 : 0.309, 0.067)
       : 0;
     const snap = Math.max(strike, echo * 0.91);
+    const wound = wind * (1 - snap);
     const scale = state.calm ? 0.26 : 1;
     const lunge = (snap - 0.68 * wind) * scale;
     const idle = !attacking && (act === 0 || !state.corridor);
@@ -2059,6 +1869,7 @@ export function corruption(k: number) {
       (dog ? 0.56 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
     );
     if (rotting) slobber(rotting.spit, jaw, t, voiced);
+    if (beast) slobber(beast.spit, jaw, t, voiced);
     arms.forEach((arm, i) => {
       const s = sides[i],
         load = weapon && i === 1,
@@ -2100,6 +1911,20 @@ export function corruption(k: number) {
           -0.36 - 0.26 * hunt - 0.2 * wind * (1 - snap) + 0.12 * snap;
       }
     });
+    const maul = state.maul;
+    if (maul) {
+      brace(rig, maul.pose, maul.stage);
+      // Parte de cotovelos abertos: as mãos chegam pelos lados, não pela frente
+      // do rosto.
+      arms.forEach((arm, i) => {
+        const { w } = i ? maul.pose.right : maul.pose.left;
+        arm.rotation.x = T.MathUtils.lerp(arm.rotation.x, -0.5, w);
+        arm.rotation.y = T.MathUtils.lerp(arm.rotation.y, 0, w);
+        arm.rotation.z = T.MathUtils.lerp(arm.rotation.z, sides[i] * 1.25, w);
+        elbows[i].rotation.x = T.MathUtils.lerp(elbows[i].rotation.x, -1.1, w);
+      });
+      if (arms.length) seize(rig, maul.pose, maul.stage);
+    }
     if (weapon && hands) {
       // Tudo no espaço do mundo: o piso é y = 0. A cabeça da marreta fica
       // sempre deitada (eixo longo na horizontal) e nunca desce abaixo do
@@ -2131,6 +1956,12 @@ export function corruption(k: number) {
       aim.lerp(pose, lift).normalize();
       pose.set(0, -0.5, 0).addScaledVector(fwd, 1).addScaledVector(right, 0.05).normalize();
       aim.lerp(pose, snap).normalize();
+      if (maul) {
+        const { x, y, z, w } = maul.pose.hammer,
+          { dx, dz } = maul.stage;
+        pose.set(dx * z - dz * x, y, dz * z + dx * x).normalize();
+        aim.lerp(pose, w).normalize();
+      }
       // Trava no piso: se a cabeça fosse descer abaixo do chão, sobe o ângulo.
       // O punho fecha em volta do cabo: fica sempre de lado para ele, na
       // direção em que o antebraço chega. A segunda volta acerta a altura.
@@ -2221,10 +2052,11 @@ export function corruption(k: number) {
         p.position.y +
         p.position.x * body.rotation.z -
         p.position.z * body.rotation.x -
+        (dog ? 0.018 * drive : 0) -
         0.236 * lift * drive;
       const dz = z + 0.035;
       const angle =
-        (rear ? -1 : 1) *
+        (dog && !rear ? -1 : 1) *
         Math.acos(
           T.MathUtils.clamp(
             (dy * dy + dz * dz - h * h - l * l) / (2 * h * l),
@@ -2250,6 +2082,7 @@ export function corruption(k: number) {
       turn * 0.42;
     tail.rotation.x =
       0.139 * Math.cos(t * (8 + 2.4 * hunt)) + step * drive * 0.18 + 0.1 * hunt;
+    beast?.flex(t, phase, drive, hunt, snap, wound, voiced);
     fangs.forEach(
       (p, i) =>
         (p.rotation.z =
@@ -2284,7 +2117,13 @@ export function corruption(k: number) {
       iris.scale.setScalar(1 - 0.038 * snap);
       if (state.stunned && !state.calm)
         body.position.x += 0.04 * Math.sin(t * 65);
+      if (maul) {
+        wheel.scale.setScalar(maul.pose.iris);
+        // Os dentes seguem a íris: recolhem com ela e avançam ao engolir.
+        iris.scale.setScalar(0.9 + 0.1 * maul.pose.iris);
+      }
     }
+    if (maul && !arms.length) seize(rig, maul.pose, maul.stage);
     // Lâmpada queimando: cada canal pisca com falhas e assimetria, deixando
     // metade do rosto na sombra em vez de um neon constante.
     const deadEye = 1 + (k % 3);
@@ -2325,6 +2164,7 @@ export function corruption(k: number) {
   }
   return {
     root,
+    head,
     beam,
     animate,
     state,

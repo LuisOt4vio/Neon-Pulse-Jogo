@@ -42,7 +42,9 @@ import { taskStation, type StationState } from "./taskStation";
 import { TaskRun, intro, HANDOFF, type TaskEvent } from "./taskRun";
 import { tuner, tune, nudge, match, type Tuner } from "./tuner";
 import { liftCode, keypadPress } from "./keypad";
-import { nextVoiceAt } from "./audioAssets";
+import { firstVoiceAt, nextVoiceAt } from "./audioAssets";
+import { maul, type Maul } from "./maul";
+import { onStage, type Stage } from "./mauler";
 import { firewall, warden } from "./Firewall";
 import {
   at,
@@ -89,16 +91,17 @@ import {
   torchSpace,
 } from "./visuals";
 import { initial, type HUD } from "./hud";
-import { apparitionArt } from "./horrorArt";
+import { quarry } from "./quarry";
+import { waif, WAIF_HEIGHT } from "./waif";
 import {
   APPARITION_FRAMES,
+  apparitionSheet,
   FEET_GAP,
   FIGURE_SPAN,
   FRAME_H,
   FRAME_W,
 } from "./apparitions";
 import {
-  APPARITION_KINDS,
   MIN_HORROR_GAP,
   SCARE_PRELUDE,
   apparitionAllowed,
@@ -390,6 +393,7 @@ export class GameScene {
     root.traverse((o) => {
       if (o instanceof T.Mesh) {
         if (o instanceof T.InstancedMesh) o.dispose();
+        if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
         o.geometry.dispose();
         o.material.map?.dispose();
         o.material.dispose();
@@ -418,10 +422,15 @@ export class GameScene {
   private warmHunter(hunter: GameScene["hunters"][number]) {
     const { root, optics } = hunter;
     const scene = this.scene;
+    // A criança vai junto: ela também aparece de surpresa.
+    const waif = this.waif.root,
+      waifVisible = waif.visible,
+      waifAt = waif.position.clone();
     const saved: [T.Object3D, boolean][] = [];
     for (const child of scene.children) {
       if (
         child === root ||
+        child === waif ||
         child === optics.mesh ||
         (child as T.Light).isLight ||
         (child as T.Camera).isCamera ||
@@ -447,6 +456,8 @@ export class GameScene {
     root.rotation.set(0, 0, 0);
     root.visible = true;
     hunter.animate(0, 0, 10, 0);
+    waif.position.set(p.x + 0.5, 0, p.z + 1);
+    waif.visible = true;
     const camera = this.warmView;
     camera.layers.set(0);
     camera.position.set(p.x + 0.55, 1.9, p.z + 3.3);
@@ -482,6 +493,8 @@ export class GameScene {
     this.light.intensity = lightIntensity;
     this.light.position.copy(lightPosition);
     this.light.target.position.copy(targetPosition);
+    waif.position.copy(waifAt);
+    waif.visible = waifVisible;
     root.position.copy(position);
     root.rotation.copy(rotation);
     root.visible = rootVisible;
@@ -509,9 +522,11 @@ export class GameScene {
   private scareStrikeAt = 0;
   private scareLast: { slot: number; kind: number } | null = null;
   private scareId = 0;
-  private ghosts: Partial<Record<ApparitionKind, T.Sprite>> = {};
+  // O vulto é um desenho; a criança, um corpo inteiro (waif.ts).
+  private shade!: T.Sprite;
+  private waif = waif();
   private ghost?: {
-    sprite: T.Sprite;
+    body: T.Object3D;
     kind: ApparitionKind;
     mode: ApparitionMode;
     start: number;
@@ -526,6 +541,8 @@ export class GameScene {
     nextFrame: number;
     lateral: number;
     tiltAt: number;
+    /** Quando a cabeça tombou (0 = ainda não). */
+    tilted: number;
     aimed: number;
     vanishAt: number;
   };
@@ -562,7 +579,10 @@ export class GameScene {
   private track06?: Track;
   private gates06: Gate[] = [];
   private set06?: FilmSet;
-  private film?: FilmPose;
+  private film?: Pick<
+    FilmPose,
+    "x" | "y" | "z" | "yaw" | "pitch" | "roll" | "torch" | "lamp" | "strike"
+  >;
   private filmAt = 0;
   private nextHint = 0;
   private guideUntil = 0;
@@ -634,10 +654,10 @@ export class GameScene {
     );
     this.scene.add(this.wave);
     this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
-    // Aparições: sprites sem iluminação e sem névoa para os rostos pálidos
-    // surgirem no escuro; a base fica no chão (center 0,5 / 0).
-    for (const kind of APPARITION_KINDS) {
-      const texture = new T.CanvasTexture(apparitionArt(kind));
+    // Vulto: sprite sem iluminação e sem névoa, para surgir no escuro; a base
+    // fica no chão (center 0,5 / 0).
+    {
+      const texture = new T.CanvasTexture(apparitionSheet());
       texture.colorSpace = T.SRGBColorSpace;
       texture.minFilter = T.LinearFilter;
       texture.magFilter = T.LinearFilter;
@@ -656,9 +676,10 @@ export class GameScene {
       sprite.center.set(0.5, FEET_GAP);
       sprite.renderOrder = 4;
       sprite.visible = false;
-      this.ghosts[kind] = sprite;
-      this.scene.add(sprite);
+      this.shade = sprite;
+      this.scene.add(sprite, this.waif.root);
     }
+    void quarry();
     this.resize();
     this.setup();
     this.configure();
@@ -705,7 +726,8 @@ export class GameScene {
     this.view.updateProjectionMatrix();
   };
   private setup() {
-    this.film = undefined;
+    this.film = this.kill = undefined;
+    for (const f of this.foes) if (f) f.state.maul = undefined;
     this.strike06();
     this.audio?.voice();
     this.audio?.resetRoomAudio();
@@ -842,7 +864,9 @@ export class GameScene {
     f.heading = 0;
     f.cut = -1;
     f.corner.on = false;
-    f.voiceAt = this.time + 3 + Math.random() * 4;
+    // Quem já estava no andar fica quieto até a Kai sair andando; o rugido de
+    // descoberta não espera. O reforço chega no meio da partida e se anuncia.
+    f.voiceAt = firstVoiceAt(this.time, f === this.hunters[0], Math.random());
     f.roarAt = 0;
     f.voiceTo = 0;
     f.state.voice = 0;
@@ -884,13 +908,7 @@ export class GameScene {
     this.scareUntil = 0;
     this.preScareUntil = 0;
     this.scareStrikeAt = 0;
-    this.ghost = undefined;
-    for (const kind of APPARITION_KINDS) {
-      const sprite = this.ghosts[kind];
-      if (!sprite) continue;
-      sprite.visible = false;
-      sprite.material.opacity = 0;
-    }
+    this.dismissGhost();
     this.scareAt = nextScareDelay(this.floor, true);
     this.apparitionAt = nextApparitionDelay(this.floor, true);
     this.nextHorror = 0;
@@ -908,12 +926,12 @@ export class GameScene {
   // Interrompe o que estiver na tela sem reagendar: pausa, terminal, captura ou saída.
   private cancelSusto() {
     this.clearScare();
-    const g = this.ghost;
-    if (g) {
-      g.sprite.visible = false;
-      g.sprite.material.opacity = 0;
-      this.ghost = undefined;
-    }
+    this.dismissGhost();
+  }
+  private dismissGhost() {
+    this.shade.visible = this.waif.root.visible = false;
+    this.shade.material.opacity = 0;
+    this.ghost = undefined;
   }
   // Diretor dos sustos: um evento por vez, com folga mínima e portões de tensão.
   // A aparição só acontece em exploração calma; o clarão é armado com um breve
@@ -1012,36 +1030,57 @@ export class GameScene {
   }
   private spawnApparition() {
     const kind = apparitionKind(this.floor),
-      sprite = this.ghosts[kind];
-    if (!sprite) return false;
+      child = kind === "child";
     const mode = apparitionMode();
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
     const fx = -sin,
-      fz = -cos,
-      rx = cos,
-      rz = -sin;
+      fz = -cos;
+    let rx = cos,
+      rz = -sin,
+      doorway = false;
     // A que observa fica longe, no fundo do corredor; a que atravessa, mais perto.
-    const near = mode === "watcher" ? 5.5 : 5.8,
-      far = mode === "watcher" ? 9.5 : 10;
+    // A criança vem mais para perto: é o rosto dela que assusta.
+    const near = child
+        ? mode === "watcher"
+          ? 5
+          : 4.2
+        : mode === "watcher"
+          ? 5.5
+          : 5.8,
+      far = child
+        ? mode === "watcher"
+          ? 7.4
+          : 9.4
+        : mode === "watcher"
+          ? 9.5
+          : 10;
     let site = -1,
       px = 0,
       pz = 0;
     for (let attempt = 0; attempt < 32 && site < 0; attempt++) {
-      const depth = near + Math.random() * (far - near),
+      // Nas primeiras tentativas ela procura o cruzamento mais próximo.
+      const reach =
+          child && mode === "crosser" && attempt < 14 ? near + 1.6 : far,
+        depth = near + Math.random() * (reach - near),
         off = (Math.random() - 0.5) * (mode === "watcher" ? 1.6 : 3.2);
       const x = this.pos.x + fx * depth + rx * off,
         z = this.pos.z + fz * depth + rz * off;
       const id = index(x, z);
       if (!open(id)) continue;
+      // Quem observa fica no ponto sorteado; quem atravessa, no meio do vão.
       const c = at(id),
-        dx = c.x - this.pos.x,
-        dz = c.z - this.pos.z,
+        dx = (mode === "watcher" ? x : c.x) - this.pos.x,
+        dz = (mode === "watcher" ? z : c.z) - this.pos.z,
         d = Math.hypot(dx, dz);
       if (d < near - 0.4 || d > far) continue;
       const ahead = -dx * sin - dz * cos,
         lateral = dx * cos - dz * sin;
-      if (ahead < 4.8 || Math.abs(lateral) > ahead * 0.62 + 0.9) continue;
+      if (
+        ahead < Math.min(4.8, near - 0.1) ||
+        Math.abs(lateral) > ahead * 0.62 + 0.9
+      )
+        continue;
       if (!this.visible(dx, dz, 0.3)) continue;
       if (mode === "watcher") {
         // Quem observa fica no ponto exato da linha de visão, dentro do
@@ -1070,23 +1109,49 @@ export class GameScene {
       } else {
         px = c.x;
         pz = c.z;
+        if (child) {
+          // Ela sai de um corredor lateral e some no outro. Só quando não há
+          // cruzamento à vista é que atravessa de parede a parede.
+          const alongX = Math.abs(fx) > Math.abs(fz),
+            step = alongX ? N : 1;
+          doorway = open(id - step) && open(id + step);
+          if (!doorway && attempt < 24) continue;
+          rx = alongX ? 0 : Math.sign(cos) || 1;
+          rz = alongX ? -Math.sign(sin) || 1 : 0;
+        }
       }
       site = id;
     }
     if (site < 0) return false;
     const c = { x: px, z: pz },
       crossing = apparitionCrossing(kind);
-    // Altura real da figura; o quadro inteiro é maior (cabelo, folga dos pés).
-    const height = kind === "child" ? 1.22 : 2.3 + Math.random() * 0.3;
-    const frameH = height / FIGURE_SPAN[kind];
-    sprite.scale.set((frameH * FRAME_W) / FRAME_H, frameH, 1);
-    sprite.position.set(c.x, 0, c.z);
-    sprite.material.opacity = 0;
-    sprite.material.rotation = 0;
-    sprite.visible = true;
+    let body: T.Object3D;
+    if (child) {
+      body = this.waif.root;
+      body.scale.setScalar((1.16 + Math.random() * 0.12) / WAIF_HEIGHT);
+      // Parada, de frente para o jogador; correndo, de frente para onde vai.
+      body.rotation.y =
+        mode === "watcher"
+          ? Math.atan2(this.pos.x - c.x, this.pos.z - c.z)
+          : Math.atan2(-crossing.side * rx, -crossing.side * rz);
+      if (!doorway && mode === "crosser") {
+        crossing.duration *= 1.55 / crossing.amplitude;
+        crossing.amplitude = 1.55;
+      }
+    } else {
+      // Altura real da figura; o quadro inteiro é maior (folga dos pés).
+      const frameH = (2.3 + Math.random() * 0.3) / FIGURE_SPAN,
+        sprite = this.shade;
+      sprite.scale.set((frameH * FRAME_W) / FRAME_H, frameH, 1);
+      sprite.material.opacity = 0;
+      sprite.material.rotation = 0;
+      body = sprite;
+    }
+    body.position.set(c.x, 0, c.z);
+    body.visible = true;
     const t = this.time;
     this.ghost = {
-      sprite,
+      body,
       kind,
       mode,
       start: t,
@@ -1102,6 +1167,7 @@ export class GameScene {
       nextFrame: t,
       lateral: mode === "watcher" ? 0 : crossing.side * crossing.amplitude,
       tiltAt: t + 1.1 + Math.random() * 1.6,
+      tilted: 0,
       aimed: 0,
       vanishAt: 0,
     };
@@ -1114,7 +1180,9 @@ export class GameScene {
     const g = this.ghost;
     if (!g) return;
     g.frame = frame;
-    g.sprite.material.map!.offset.x = frame / APPARITION_FRAMES;
+    if (frame === 1) g.tilted = this.time;
+    if (g.kind === "shadow")
+      this.shade.material.map!.offset.x = frame / APPARITION_FRAMES;
   }
   // Some num espasmo: troca para o quadro torto, pisca e desaparece.
   private vanishGhost(t: number) {
@@ -1123,8 +1191,8 @@ export class GameScene {
     g.vanishAt = t;
     this.setGhostFrame(2);
     if (g.mode === "watcher") {
-      const dx = g.sprite.position.x - this.pos.x,
-        dz = g.sprite.position.z - this.pos.z;
+      const dx = g.body.position.x - this.pos.x,
+        dz = g.body.position.z - this.pos.z;
       const side =
         dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw) < 0 ? -1 : 1;
       this.audio?.apparition(g.kind, side, 0.45);
@@ -1134,13 +1202,14 @@ export class GameScene {
   // - "watcher": parada no fundo do corredor, imóvel. Tomba a cabeça num
   //   estalo. Some se o jogador chegar perto, mirar a lanterna nela ou depois
   //   de alguns segundos.
-  // - "crosser": atravessa o corredor em stop-motion, quadro a quadro.
+  // - "crosser": atravessa o corredor: o vulto em stop-motion, a criança
+  //   correndo de verdade, com a cabeça virada para o jogador.
   // Com movimento reduzido: sem tremulação nem passos, só surge e some.
   private updateApparition(t: number) {
     const g = this.ghost;
     if (!g) return;
     const calm = this.reduceMotion;
-    const pos = g.sprite.position;
+    const pos = g.body.position;
     const dx = pos.x - this.pos.x,
       dz = pos.z - this.pos.z,
       dist = Math.hypot(dx, dz) || 1;
@@ -1153,9 +1222,7 @@ export class GameScene {
     const VANISH = 0.2;
     if (g.vanishAt) {
       if (t - g.vanishAt >= VANISH) {
-        g.sprite.visible = false;
-        g.sprite.material.opacity = 0;
-        this.ghost = undefined;
+        this.dismissGhost();
         return;
       }
     } else if (g.mode === "watcher") {
@@ -1186,9 +1253,6 @@ export class GameScene {
       }
     }
     pos.set(g.x + g.rx * g.lateral, 0, g.z + g.rz * g.lateral);
-    // Sem lanterna é só um vulto; no feixe, aparece por inteiro.
-    const light = this.ui.torch ? 0.62 + 0.38 * lit : 0.4;
-    g.sprite.material.color.setScalar(light);
     let alpha = Math.min(1, age / 0.35);
     if (g.vanishAt) {
       const v = (t - g.vanishAt) / VANISH;
@@ -1197,8 +1261,37 @@ export class GameScene {
       // Surge falhando, como sinal ruim.
       alpha = Math.floor(t * 24) % 3 === 0 ? 0.15 : alpha;
     }
-    g.sprite.material.opacity = 0.97 * alpha;
-    g.sprite.material.rotation =
+    if (g.kind === "child") {
+      const running = g.mode === "crosser" && !calm,
+        // Ângulo do pescoço até o jogador, no espaço do corpo dela.
+        look =
+          Math.atan2(this.pos.x - pos.x, this.pos.z - pos.z) -
+          g.body.rotation.y;
+      this.waif.pose({
+        age,
+        travel: running
+          ? g.amplitude * g.side * (g.side - g.lateral / g.amplitude)
+          : 0,
+        run: running ? 1 : 0,
+        gaze: T.MathUtils.clamp(
+          Math.atan2(Math.sin(look), Math.cos(look)),
+          -1.75,
+          1.75,
+        ),
+        // O pescoço tomba num estalo.
+        gape: g.tilted ? Math.min(1, (t - g.tilted) / 0.11) : 0,
+        fit: g.vanishAt && !calm ? 1 : 0,
+        fade: alpha,
+        pale: this.ui.torch ? 0.75 + 0.55 * lit : 0.5,
+        calm,
+      });
+      return;
+    }
+    // Sem lanterna é só um vulto; no feixe, aparece por inteiro.
+    const sprite = this.shade.material;
+    sprite.color.setScalar(this.ui.torch ? 0.62 + 0.38 * lit : 0.4);
+    sprite.opacity = 0.97 * alpha;
+    sprite.rotation =
       calm || g.mode === "watcher" ? 0 : g.side * 0.03 * Math.sin(age * 9);
   }
   // O React só redesenha a interface quando algo visível muda. Valores
@@ -1937,6 +2030,46 @@ export class GameScene {
     this.keys.delete(command(e.code));
   };
   private capturedAt = 0;
+  // A morte em cena: o reto escolhido, a pose do quadro e o que devolver depois.
+  private kill?: {
+    stage: Stage;
+    pose: Maul;
+    since: number;
+    walked: number;
+    pos: { x: number; z: number };
+    yaw: number;
+    pitch: number;
+  };
+  /** O reto mais perto da Kai, com espaço à frente para ele chegar. */
+  private killStage(): Stage {
+    const need = Math.ceil(this.floor === 1 ? 2 : this.floor === 6 ? 1.6 : 1);
+    let best: Stage = { ...this.pos, dx: 0, dz: -1 },
+      score = Infinity;
+    for (const id of cells) {
+      if (id === center || id === start) continue;
+      const p = at(id),
+        far = Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
+      for (const step of [1, -1, N, -N]) {
+        let clear = 0;
+        while (clear < need + 1 && open(id + step * (clear + 1))) clear++;
+        const side = Math.abs(step) === 1 ? N : 1,
+          // Corredor fechado dos lados pesa mais que a distância.
+          cost =
+            far +
+            60 * Math.max(0, need - clear) +
+            9 * (Number(open(id + side)) + Number(open(id - side))) +
+            (id + step === center ? 40 : 0);
+        if (cost >= score) continue;
+        score = cost;
+        best = {
+          ...p,
+          dx: step === 1 ? 1 : step === -1 ? -1 : 0,
+          dz: step === N ? 1 : step === -N ? -1 : 0,
+        };
+      }
+    }
+    return best;
+  }
   private capture() {
     this.audio?.voice();
     this.ui.task = "";
@@ -1948,16 +2081,29 @@ export class GameScene {
     this.ui.captureLead = captureLead();
     this.keys.clear();
     this.fieldMap.expand(false);
-    this.view.layers.set(1);
+    this.kill = {
+      stage: this.killStage(),
+      pose: maul(this.floor, 0, this.reduceMotion),
+      since: this.time,
+      walked: 0,
+      pos: { ...this.pos },
+      yaw: this.yaw,
+      pitch: this.pitch,
+    };
     this.audio?.capture(this.floor, this.ui.captureLead);
     this.send();
     this.renderCapture(0);
   }
   private renderCapture(elapsed: number) {
     const t = elapsed - this.ui.captureLead;
-    const f = this.foes[this.floor]!;
+    const f = this.foes[this.floor]!,
+      kill = this.kill!;
     if (t >= CAPTURE.end) {
-      this.view.layers.set(0);
+      Object.assign(this.pos, kill.pos);
+      this.yaw = kill.yaw;
+      this.pitch = kill.pitch;
+      this.kill = this.film = f.state.maul = undefined;
+      this.torchAt = -1;
       this.resetCaptureCamera();
       f.root.rotation.set(0, 0, 0);
       this.spawn(this.hunters[0], spawnNode(this.floor));
@@ -1968,101 +2114,115 @@ export class GameScene {
         levels[this.floor].name + " / " + levels[this.floor].caught,
       );
     }
-    // Corte seco após o flash final. O corredor fica fora do enquadramento.
-    if (t < CAPTURE.start || t >= CAPTURE.cut) {
-      if (this.view.fov !== CAPTURE.fov) this.resetCaptureCamera();
-      this.renderer.clear();
-      return;
-    }
-    // A primeira imagem do Firewall coincide com o início do grito.
-    const motion = this.reduceMotion ? 0 : 1;
-    const pulse = capturePulse(this.floor);
-    const a = (t - CAPTURE.start) / (CAPTURE.cut - CAPTURE.start);
-    const strike = (delay: number, duration: number) =>
-      1 - Math.pow(1 - T.MathUtils.clamp((a - delay) / duration, 0, 1), 3);
-    let x = 0,
-      y = 0,
-      roll = 0,
-      depth: number,
-      tempo = a;
-    switch (this.floor) {
-      case 0: // Sentinel trava a mira e dá uma segunda mordida.
-        depth = 3.8 - 2.1 * strike(0, 0.19) - 0.55 * strike(0.68, 0.14);
-        roll = 0.07 * Math.sin(a * 23);
-        break;
-      case 1: // Interceptor invade o quadro pela direita.
-        x = 2.9 * (1 - strike(0, 0.34)) - 0.17 * Math.sin(a * 9);
-        depth = 2.3 - 1.02 * strike(0.11, 0.23);
-        roll = -0.55 + x * 0.25 + 0.28 * strike(0.54, 0.15);
-        break;
-      case 2: // Warden cai de cima com o peso de uma prensa.
-        y = 2.7 * (1 - strike(0, 0.4)) - 0.091 * Math.sin(a * 10);
-        depth = 1.97 - 0.61 * strike(0.22, 0.13);
-        break;
-      case 3: // Mímico repete o bote com saltos de posição.
-        tempo = Math.floor(a * 13) / 13;
-        x = tempo < 0.23 ? -0.44 : tempo < 0.46 ? 0.38 : 0;
-        roll = x * 0.78;
-        depth = tempo < 0.46 ? 2.05 : 1.23;
-        break;
-      case 4: // Vigia alinha a lente com a câmera antes do zoom.
-        x = 0.35 * Math.sin(a * 12) * (1 - strike(0.25, 0.16));
-        depth = 2.16 - 0.98 * strike(0.41, 0.12);
-        break;
-      case 5: // Ceifador corta a tela na diagonal.
-        x = -1.8 + 2.12 * strike(0, 0.32) - 0.53 * strike(0.45, 0.18);
-        y = -0.52 * x;
-        roll = 0.9 - 1.42 * strike(0.12, 0.6);
-        depth = 1.65 - 0.44 * strike(0.42, 0.19);
-        break;
-      default: // Arconte recua e fecha a coroa sobre o jogador.
-        depth = 1.38 + 0.91 * Math.sin(a * Math.PI) - 0.28 * strike(0.74, 0.24);
-        roll = 0.47 * Math.sin(a * 6.28);
-    }
-    // Soco de FOV + tremor no impacto; desligados por prefers-reduced-motion.
-    const shake = motion * captureShake(this.floor, t);
-    const fov = motion ? captureFov(this.floor, t) : CAPTURE.fov;
+    // A lanterna falha sobre a última imagem do jogo. Com a tela já preta, a
+    // cena é desenhada parada, para o primeiro quadro não custar uma travada.
+    if (elapsed < 0.17 || t >= CAPTURE.cut) return;
+    const calm = this.reduceMotion,
+      clock = Math.max(CAPTURE.start, t),
+      pose = maul(this.floor, clock, calm),
+      { stage } = kill,
+      { cam, foe } = pose,
+      place = onStage(stage, cam, this.killEye),
+      ahead = Math.atan2(-stage.dx, -stage.dz);
+    this.time = kill.since + elapsed;
+    this.pressure = this.ui.threat = 0;
+    this.ui.torch = true;
+    kill.pose = pose;
+    this.pos.x = place.x;
+    this.pos.z = place.z;
+    this.film = {
+      x: place.x,
+      y: place.y,
+      z: place.z,
+      yaw: ahead + cam.yaw,
+      pitch: cam.pitch,
+      roll: cam.roll,
+      torch: pose.torch,
+      strike: -1,
+    };
+    this.yaw = this.film.yaw;
+    this.pitch = cam.pitch;
+    const spot = onStage(stage, foe, f.root.position);
+    spot.y += 1.52;
+    f.root.rotation.set(0, Math.atan2(-stage.dx, -stage.dz), foe.roll);
+    f.next = index(kill.pos.x, kill.pos.z);
+    f.wait = f.turn = 0;
+    this.hunters[1].next = -1;
+    this.hunters[1].root.visible = false;
+    // A passada acompanha o chão percorrido.
+    const walked = -foe.z;
+    f.state.travel += Math.max(
+      0,
+      Math.min(0.6, walked - (kill.walked || walked)),
+    );
+    kill.walked = walked;
+    f.state.drive = foe.drive;
+    const fov = calm ? CAPTURE.fov : captureFov(this.floor, clock);
     if (this.view.fov !== fov) {
       this.view.fov = fov;
       this.view.updateProjectionMatrix();
     }
-    const rate = pulse.rate;
-    this.view.position.set(
-      0.05 * shake * Math.sin(97 * rate * t),
-      100 + 0.042 * shake * Math.cos(79 * rate * t),
-      0,
-    );
-    this.view.rotation.set(
-      0.032 * shake * Math.sin(84 * rate * t),
-      0.048 * shake * Math.cos(67 * rate * t),
-      0.085 * pulse.roll * shake * Math.sin(43 * rate * t),
-    );
-    this.light.intensity = 0;
-    f.root.visible = true;
-    if (!motion) depth = 2.15;
-    const focus = f.eyeY - (this.floor === 4 ? 0 : 0.17);
-    const gap = [0.86, 0.79, 0.72, 0.67, 0.96, 0.81, 0.87][this.floor];
-    f.root.position.set(
-      motion * x * 0.79 + focus * Math.sin(motion * roll),
-      100 + motion * y * 0.81 - focus * Math.cos(motion * roll),
-      -f.eyeZ - gap * depth * 0.75,
-    );
-    f.beam.z = -2;
-    this.fog.density = 0.07;
-    f.state.attack = motion ? a : 0.23;
-    f.state.corridor = false;
-    f.state.stunned = false;
-    f.state.burst = true;
-    f.state.calm = this.reduceMotion;
-    f.root.rotation.set(0, -motion * x * 0.22, motion * roll);
-    f.animate(this.time + motion * tempo * 1.12, 2, depth, 0);
-    this.drawFrame(this.view);
+    this.render();
+  }
+  private killEye = new T.Vector3();
+  private killFace = new T.Vector3();
+  private killClose = 0;
+  /** Fecha o quadro da morte: olhar no rosto, lanterna caída e tranco. */
+  private frameKill(film: NonNullable<GameScene["film"]>) {
+    const kill = this.kill!,
+      { cam, lamp } = kill.pose,
+      face = this.killFace;
+    this.foes[this.floor]!.head.getWorldPosition(face);
+    const aim = (x: number, y: number, z: number) => ({
+      yaw: Math.atan2(x - face.x, z - face.z),
+      pitch: Math.atan2(face.y - y, Math.hypot(face.x - x, face.z - z)),
+    });
+    if (kill.pose.foe.seen && cam.look > 0) {
+      const to = aim(film.x, film.y, film.z),
+        turn = to.yaw - film.yaw + cam.yaw;
+      film.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * cam.look;
+      film.pitch += to.pitch * cam.look;
+    }
+    // De perto o facho abre e enfraquece: o rosto inteiro aparece, sem estourar
+    // nem virar uma bola de luz. A sombra dura some junto.
+    const source = lamp
+        ? onStage(kill.stage, lamp, this.killEye)
+        : onStage(
+            kill.stage,
+            {
+              x: cam.x + 0.3,
+              y: Math.max(0.12, cam.y - 0.75),
+              z: cam.z + 0.05,
+            },
+            this.killEye,
+          ),
+      gap = source.distanceTo(face);
+    this.killClose = kill.pose.foe.seen
+      ? 1 - T.MathUtils.smoothstep(gap, 1.6, 4.2)
+      : 0;
+    if (lamp || this.killClose > 0.02) {
+      film.lamp = {
+        x: source.x,
+        y: source.y,
+        z: source.z,
+        ...aim(source.x, source.y, source.z),
+      };
+      film.torch *= Math.min(1, 0.06 + (gap / 2.75) ** 2);
+    }
+    if (this.reduceMotion) return;
+    const t = this.time - kill.since - this.ui.captureLead,
+      pulse = capturePulse(this.floor),
+      shake = captureShake(this.floor, t),
+      rate = pulse.rate;
+    film.x += 0.045 * shake * Math.sin(97 * rate * t);
+    film.y += 0.04 * shake * Math.cos(79 * rate * t);
+    film.pitch += 0.032 * shake * Math.sin(84 * rate * t);
+    film.yaw += 0.045 * shake * Math.cos(67 * rate * t);
+    film.roll += 0.085 * pulse.roll * shake * Math.sin(43 * rate * t);
   }
   private resetCaptureCamera() {
     this.view.fov = CAPTURE.fov;
     this.view.updateProjectionMatrix();
-    this.view.position.set(0, 100, 0);
-    this.view.rotation.set(0, 0, 0);
   }
   private end(win: boolean, reason: string) {
     this.keyboardCapture.release();
@@ -2437,7 +2597,7 @@ export class GameScene {
           ? "Falha em cascata. O núcleo não sobreviverá à extração."
           : "Registro perdido. Mais uma sobrecarga derruba o núcleo.",
       ];
-      this.audio?.door();
+      this.audio?.strain();
     } else if (canShare) {
       this.log.shared = u.shared = true;
       line = ["ÍRIS", "Recebi. Kai, aquela voz dando as ordens… é sua."];
@@ -3267,6 +3427,22 @@ export class GameScene {
     for (const f of this.hunters) {
       f.optics.mesh.visible = false;
       if (f.next < 0) continue;
+      if (this.kill) {
+        const { pose, stage } = this.kill;
+        f.root.visible = pose.foe.seen;
+        Object.assign(f.state, {
+          attack: -1,
+          corridor: true,
+          stunned: false,
+          burst: false,
+          sprint: false,
+          voice: 0,
+          calm,
+        });
+        f.state.maul = { pose, stage };
+        f.animate(t, 2, 2, 0);
+        continue;
+      }
       const p = f.root.position;
       const dx = p.x - this.pos.x,
         dz = p.z - this.pos.z,
@@ -3404,6 +3580,7 @@ export class GameScene {
 
     const film = this.film;
     if (film) {
+      if (this.kill) this.frameKill(film);
       this.view.position.set(film.x, film.y, film.z);
       this.view.rotation.set(film.pitch, film.yaw, film.roll, "YXZ");
     }
@@ -3462,8 +3639,10 @@ export class GameScene {
       .add(this.view.position);
     const lamp = this.film?.lamp;
     // Fora da mão a luz abre: ilumina a cela ou o Sentinel inteiro.
-    this.light.angle = lamp ? 0.95 : torchOptics.angle;
-    this.light.penumbra = lamp ? 1 : torchOptics.penumbra;
+    const open = !lamp ? 0 : this.kill ? Math.max(0.25, this.killClose) : 1;
+    this.light.angle = T.MathUtils.lerp(torchOptics.angle, 0.95, open);
+    this.light.penumbra = T.MathUtils.lerp(torchOptics.penumbra, 1, open);
+    this.light.shadow.intensity = this.kill ? 1 - 0.65 * this.killClose : 1;
     if (lamp) {
       rig.position.set(lamp.x, lamp.y, lamp.z);
       rig.rotation.set(lamp.pitch, lamp.yaw, 0, "YXZ");
@@ -3826,6 +4005,7 @@ export class GameScene {
     this.scene.traverse((o) => {
       if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Sprite) {
         if (o instanceof T.InstancedMesh) o.dispose();
+        if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
         o.geometry.dispose();
         o.material.map?.dispose();
         o.material.dispose();

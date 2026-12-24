@@ -1,4 +1,4 @@
-import { SCARE_FACES, type ApparitionKind } from "./horror";
+import { SCARE_FACES } from "./horror";
 import { apparitionSheet } from "./apparitions";
 
 // Arte procedural dos sustos: quatro rostos corrompidos para o clarão e duas
@@ -1178,13 +1178,7 @@ export function prepareScareArt() {
     );
   };
   idle(() => {
-    apparitionArt("child");
-    apparitionArt("shadow");
+    apparitionSheet();
     step();
   });
-}
-
-// As aparições agora são folhas animadas (apparitions.ts).
-export function apparitionArt(kind: ApparitionKind) {
-  return apparitionSheet(kind);
 }

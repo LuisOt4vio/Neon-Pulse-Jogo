@@ -167,6 +167,11 @@ export function segmentsOf(asset: Asset): readonly Segment[] {
   return segments[asset];
 }
 
+/** Primeira fala de patrulha: silêncio no começo da fase, cedo no reforço. */
+export function firstVoiceAt(t: number, opening: boolean, r: number) {
+  return t + (opening ? 28 + r * 14 : 3 + r * 4);
+}
+
 /** Próxima fala de um Firewall: só depois da atual acabar, com folga. */
 export function nextVoiceAt(
   t: number,

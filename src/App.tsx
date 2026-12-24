@@ -48,7 +48,7 @@ import { prepareScareArt, scareFaceSrc } from "./game/horrorArt";
 import { READY_AT } from "./game/stamina";
 import type { GameScene } from "./game/GameScene";
 import { levels } from "./game/maze";
-import { CAPTURE, captureImpact, capturePulse } from "./game/capture";
+import { Breach } from "./Breach";
 const speakers: Record<string, string> = {
   ÍRIS: "iris",
   "THE ECHO": "echo",
@@ -224,13 +224,6 @@ export default function App() {
     playing = status === "play";
   const dead = status === "dead";
   const floorLabel = String(ui.floor + 1).padStart(2, "0");
-  const breachStyle = {
-    color: "#" + level.tint.toString(16).padStart(6, "0"),
-    "--impact": `${ui.captureLead + captureImpact(ui.floor)}s`,
-    "--cut": `${ui.captureLead + CAPTURE.cut}s`,
-    "--reveal": `${ui.captureLead + CAPTURE.start}s`,
-    "--flash": capturePulse(ui.floor).flash,
-  } as CSSProperties;
   return (
     <main
       className={
@@ -329,19 +322,7 @@ export default function App() {
           restart={() => game.current?.startGame()}
         />
       ) : status === "capture" ? (
-        <div
-          aria-hidden="true"
-          className="breach"
-          data-floor={ui.floor}
-          style={breachStyle}
-        >
-          <i className="breach-rgb" />
-          <i className="breach-tear" />
-          <i className="breach-flash" />
-          <i className="breach-snap" />
-          <i className="breach-cut" />
-          <i className="breach-blackout" />
-        </div>
+        <Breach floor={ui.floor} lead={ui.captureLead} />
       ) : playing && ui.opening && active ? (
         <Intro dialogue={active.dialogue} clock={active.intro} />
       ) : playing && ui.recall && active ? (

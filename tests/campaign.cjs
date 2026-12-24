@@ -299,9 +299,43 @@ async function pursuit() {
 async function captureApproaches() {
   const g = window.testGame;
   const m = await import(window.mazeURL);
+  // O navegador do teste pede movimento reduzido, em que a morte fica parada.
+  // Duas das quatro de cada andar rodam a animação inteira.
+  const reduced = Object.getOwnPropertyDescriptor(g, "reduceMotion");
+  const still = (value) =>
+    Object.defineProperty(g, "reduceMotion", {
+      value,
+      configurable: true,
+      writable: true,
+    });
   for (let floor = 0; floor < m.levels.length; floor++) {
     g.saveFloor(floor);
+    // A mesma pose, antes e depois de morrer: nada do ataque pode sobrar.
+    const stance = () => {
+      const f = g.foes[floor],
+        turns = [];
+      Object.assign(f.state, {
+        corridor: false,
+        calm: false,
+        stunned: false,
+        burst: false,
+        travel: 0,
+        drive: 0,
+        voice: 0,
+        attack: -1,
+      });
+      f.root.position.set(0, 1.52, 0);
+      f.root.rotation.set(0, 0, 0);
+      for (let i = 0; i < 80; i++) f.animate(50 + i * 0.05, 0, 4, 0);
+      f.root.traverse((o) => o !== f.root && turns.push(o.quaternion.clone()));
+      return turns;
+    };
+    g.setup();
+    stance();
+    const before = stance(),
+      again = stance();
     for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      still(Math.abs(yaw) === Math.PI / 2);
       g.setup();
       Object.assign(g.ui, {
         status: "play",
@@ -318,11 +352,34 @@ async function captureApproaches() {
       if (g.ui.status !== "capture")
         throw Error(`Captura ao recuar: andar ${floor + 1}, rotação ${yaw}`);
       g.renderCapture(g.ui.captureLead + 0.22);
-      const shot = lead.root.position.clone();
-      if (shot.y < 90 || shot.z >= 0) throw Error("Firewall fora do jumpscare");
+      // Cada morte tem o seu instante de golpe; nele o rosto está na lente.
+      const c = await import(window.captureURL);
+      for (let t = 0; t < c.captureImpact(floor) + 0.3; t += 1 / 30)
+        g.renderCapture(g.ui.captureLead + t);
+      g.renderCapture(g.ui.captureLead + c.captureImpact(floor) + 0.3);
+      const face = lead.head.getWorldPosition(g.killFace.clone());
+      const gap = face.distanceTo(g.view.position);
+      const { x, y, z } = face.project(g.view);
+      if (
+        !lead.root.visible ||
+        !(gap > 0.2 && gap < 3) ||
+        !(Math.abs(x) < 1 && Math.abs(y) < 1 && z < 1)
+      )
+        throw Error(
+          `Firewall fora do jumpscare: andar ${floor + 1}, a ${gap} m, em ${x}, ${y}`,
+        );
       g.renderCapture(10);
     }
+    // Rodas e ventiladores giram sozinhos: só vale quem estava parado antes.
+    const stuck = stance().filter(
+      (q, i) =>
+        before[i].angleTo(again[i]) < 0.01 && before[i].angleTo(q) > 0.02,
+    ).length;
+    if (stuck)
+      throw Error(`Andar ${floor + 1}: ${stuck} juntas presas após a captura`);
   }
+  if (reduced) Object.defineProperty(g, "reduceMotion", reduced);
+  else delete g.reduceMotion;
   g.saveFloor(0);
   g.setup();
   Object.assign(g.ui, { status: "play", opening: false, torch: false, act: 1 });
@@ -828,9 +885,10 @@ async function audioAssets(page) {
       mix.rested < 0.08,
   );
   assert.equal(mix.timings.length, 2);
-  for (const [i, lead] of [0.62, 1.36].entries()) {
+  // O grito sai no golpe do Sentinel e quando o Arconte abre a boca.
+  for (const [i, onset] of [0.62 + 0.56, 1.36 + 1.5].entries()) {
     const [delay, rate, detune] = mix.timings[i];
-    assert.ok(Math.abs(delay - (lead + 0.076)) < 0.04);
+    assert.ok(Math.abs(delay - onset) < 0.04);
     assert.ok(rate > 0 && detune !== 0);
   }
   assert.notEqual(mix.timings[0][1], mix.timings[1][1]);
@@ -864,6 +922,9 @@ async function run() {
       window.mazeURL = performance
         .getEntriesByType("resource")
         .find((e) => e.name.includes("/maze.ts")).name;
+      window.captureURL = performance
+        .getEntriesByType("resource")
+        .find((e) => e.name.includes("/game/capture.ts")).name;
     });
     await pauseAndVideo(page);
     console.log("OK Esc, foco da pausa, F2 e rádio da Kai");
