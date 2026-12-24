@@ -27,7 +27,7 @@ export const shots: Shot[] = [
     [cue.start[1], cue.start[2]],
     "SESSÃO 06",
     "KAI",
-    "Abre! Abre! Íris, a porta não abre!",
+    "O elevador quer um código! Íris! Qual é o código?!",
   ),
   cut(
     [cue.start[2], cue.start[3]],
@@ -36,19 +36,19 @@ export const shots: Shot[] = [
     "Fala pra próxima não correr. Ele escuta.",
   ),
   cut(
-    [cue.start[3], 21.8],
+    [cue.start[3], 22.7],
     "SENTINEL",
     "ARCONTE",
     "Volte para a cama. Você está segura.",
   ),
   cut(
-    [21.8, 26.4],
+    [22.7, 27.3],
     "PULSE",
     "PULSE",
     "SESSÃO 06 ENCERRADA. ACORDANDO A PRÓXIMA.",
   ),
   cut(
-    [26.4, 35],
+    [27.3, 35.9],
     "ÍRIS",
     "ÍRIS",
     "Oi. A gente não se conhece. Meu nome é Íris. Levanta devagar e não faz barulho.",

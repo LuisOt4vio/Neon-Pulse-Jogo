@@ -54,6 +54,8 @@ Quando você já tem boa parte dos cartões, um segundo Firewall entra no andar.
 
 Cada andar tem um rack âmbar com uma memória opcional. Sintonize a onda para recuperá-la ou sobrecarregue o rack para apagá-la. Apagar devolve o fôlego e recolhe até dois cartões, mas atrai os Firewalls. Essas escolhas decidem o final.
 
+Ao pegar o elevador, a memória recuperada naquele andar passa como uma cena animada, vista pelos olhos de quem a viveu. Clique para avançar ou segure Espaço para pular.
+
 As memórias recuperadas ficam na galeria **Memórias** do menu, mesmo depois de começar outra campanha.
 
 <details>
@@ -136,6 +138,7 @@ Por onde começar em `src/game`:
 - `maze.ts` e `variation.ts`: a planta dos andares e a variação de cada campanha.
 - `taskRun.ts`: quais tasks cada andar tem.
 - `story.ts`: diálogos, memórias e a escolha do final.
+- `recall.ts` e `recallSets.ts`: roteiro e encenação das memórias; `cabinSet.ts` é a cabine do elevador.
 - `props.ts`, `dressing.ts` e `lamps.ts`: objetos, marcas nas paredes e iluminação.
 
 ## Próximos passos
@@ -147,4 +150,4 @@ Por onde começar em `src/game`:
 
 Criado por **Luís Otávio** ([@LuisOt4vio](https://github.com/LuisOt4vio)).
 
-As ilustrações das memórias e as texturas de base foram geradas com Higgsfield, e as vozes, com ElevenLabs. Os detalhes estão em `assets.json`.
+As imagens das memórias são quadros das cenas do próprio jogo. As texturas de base foram geradas com Higgsfield, e as vozes, com ElevenLabs. Os detalhes estão em `assets.json`, que ainda lista a origem das ilustrações antigas das memórias.

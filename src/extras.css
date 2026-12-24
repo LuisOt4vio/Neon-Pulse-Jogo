@@ -120,62 +120,7 @@
   font-size: 12px;
   color: #fdbcec;
 }
-.lift-feed .snow {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: repeating-radial-gradient(
-    ellipse at 72% 43%,
-    #0e1822 0 1px,
-    #23303d 1.2px 2px,
-    #030910 2px 4px
-  );
-  background-size: 9px 11px;
-  text-align: center;
-}
-.snow strong {
-  color: #aec1cb;
-  font-size: clamp(9px, 1.18vw, 18px);
-  background: #020914bc;
-  padding: 1em;
-}
-.monitor .lift-feed img {
-  mix-blend-mode: normal;
-  filter: saturate(0.85);
-  transform: scale(1.04);
-  object-position: center;
-}
 @media (prefers-reduced-motion: no-preference) {
-  .monitor .lift-feed img {
-    animation:
-      memory-in 0.32s steps(3),
-      replay 16s ease-in-out alternate infinite;
-  }
-  @keyframes replay {
-    to {
-      transform: scale(1.1);
-    }
-  }
-  @keyframes memory-in {
-    0%,
-    65% {
-      translate: -3%;
-      opacity: 0.15;
-    }
-    33% {
-      translate: 3%;
-      opacity: 0.7;
-    }
-  }
-  .snow {
-    animation: snow 0.23s steps(3) infinite;
-  }
-  @keyframes snow {
-    to {
-      background-position: 24px -18px;
-    }
-  }
   .hud[data-scramble="true"] {
     animation: jam 0.68s steps(1) infinite;
   }

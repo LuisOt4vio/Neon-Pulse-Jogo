@@ -1,189 +1,27 @@
-.cinema:has(.cabin) {
+/* Conversa no elevador: a cabine é 3D, no canvas; aqui só as faixas de texto. */
+section.cinema {
   isolation: isolate;
-  background: #020509;
   padding: 3.5vh 5vw;
   gap: 0;
-  overflow: hidden;
   justify-content: flex-start;
-}
-.cabin {
-  position: absolute;
-  inset: 0;
   overflow: hidden;
-  z-index: -1;
-  background: #06101b;
-}
-.lift-room,
-.cabin:after {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.cabin:after {
-  content: "";
   background:
     linear-gradient(
-      #01070deb,
-      transparent 18%,
-      transparent 59%,
-      #01050ceb 76%,
-      #01050c 98%
+      #01070dd9,
+      transparent 15%,
+      transparent 60%,
+      #01050cc9 78%,
+      #01050cf2 98%
     ),
-    radial-gradient(ellipse, transparent 45%, #0009);
-}
-.shaft {
-  position: absolute;
-  top: 14%;
-  width: 7%;
-  height: 46%;
-  overflow: hidden;
-  background: #040912;
-  clip-path: polygon(0 0, 100% 6%, 100% 92%, 0 100%);
-}
-.shaft:before {
-  content: "";
-  position: absolute;
-  inset: 0 0 -100%;
-  background: repeating-linear-gradient(
-    0deg,
-    #02101a 0 8%,
-    #24546a 9%,
-    #84e5ee 9.4%,
-    #082638 10%,
-    #02060b 11% 25%
-  );
-  opacity: 0.65;
-}
-.shaft.left {
-  left: 0;
-}
-.shaft.right {
-  right: 0;
-  transform: scaleX(-1);
-}
-.lift-panel {
-  position: absolute;
-  top: 26%;
-  right: 15.7%;
-  display: grid;
-  gap: 1vh;
-  padding: 0.8vh;
-  background: #05070b;
-  border: 2px ridge #567886;
-  transform: perspective(30vh) rotateY(-38deg);
-}
-.lift-panel i {
-  font: 600 1.6vh/3vh monospace;
-  text-align: center;
-  width: 3vh;
-  border: 1px solid #203846;
-  color: #426073;
-}
-.lift-panel i[data-on="true"] {
-  color: #cfffff;
-  background: #17494b;
-  box-shadow: 0 0 9px #30ffff67;
-  border-color: #79fffc;
-}
-.monitor {
-  position: absolute;
-  top: 16.8%;
-  left: 25.5%;
-  width: 49%;
-  height: 44%;
-  background: linear-gradient(
-    168deg,
-    #637784,
-    #12202c 12%,
-    #060f16 68%,
-    #243642
-  );
-  padding: clamp(6px, 1.45vh, 20px);
-  border: 2px solid #07121b;
-  box-shadow:
-    0 1.3vh 0 #060b0f,
-    0 2vh 3vh #000,
-    0 -2vh 6vh #63faff22;
-  border-radius: 1.5vh;
-}
-.lift-feed {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: #0a2931;
-  color: #95fffa;
-  border: 3px solid #000;
-  border-radius: 1vh;
-}
-.lift-feed img {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 60% 42%;
-  filter: grayscale(0.85) contrast(1.2);
-  opacity: 0.94;
-  mix-blend-mode: luminosity;
-  transform: scale(1.34);
-  transform-origin: 60% 43%;
-}
-.lift-feed[data-reel="3"] img {
-  transform: scale(1.85);
-  transform-origin: 87% 49%;
-}
-.lift-feed[data-reel="4"] img {
-  object-position: 55% 36%;
-  transform: scale(1.8);
-  transform-origin: 54% 32%;
-}
-.lift-feed:after,
-.sweep {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    repeating-linear-gradient(#0003 0 1px, transparent 1px 4px),
-    linear-gradient(#001320ed, transparent 24%, transparent 68%, #021117e6);
-  box-shadow: inset 0 0 5vh #000;
-}
-.lift-feed[data-cut="true"] {
-  background: #491224;
-  color: #ff8db7;
-}
-.sweep {
-  background: linear-gradient(transparent 75%, #7fffff30 99%, #aaffff88);
-  box-shadow: none;
-}
-.feed-id {
-  position: absolute;
-  z-index: 1;
-  top: 5%;
-  left: 4%;
-  width: 92%;
-  display: flex;
-  justify-content: space-between;
-  font: 600 clamp(9px, 1.45vh, 19px) monospace;
-  letter-spacing: 0.1em;
-  text-shadow: 0 1px 3px black;
-}
-.scope {
-  position: absolute;
-  bottom: 3%;
-  left: 3%;
-  height: 17%;
-  width: 94%;
-  z-index: 1;
-  opacity: 0.85;
-  stroke-dasharray: 120 64;
+    radial-gradient(ellipse, transparent 55%, #0007);
 }
 .cinema .transfer {
   position: absolute;
-  top: 63.7%;
-  left: 26%;
-  width: 48%;
+  top: 65.5%;
+  left: 30%;
+  width: 40%;
   letter-spacing: 0.085em;
+  text-shadow: 0 1px 4px #000;
 }
 .cinema .transfer progress {
   margin-top: 0.75vh;
@@ -192,7 +30,7 @@
   position: absolute;
   left: 12%;
   width: 76%;
-  top: 70%;
+  top: 72%;
   min-height: 0;
   text-align: center;
   text-shadow: 0 2px 5px black;
@@ -208,7 +46,7 @@
   max-width: 62ch;
   text-wrap: pretty;
 }
-.cinema:has(.cabin) footer {
+section.cinema footer {
   margin-top: auto;
   padding-top: 1.35vh;
   gap: 0.5em;
@@ -217,76 +55,7 @@
 .cinema .interference {
   inset: 18% 27% 41%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .cabin {
-    animation: enterLift 0.67s ease-out;
-  }
-  .shaft:before {
-    animation: passing 2s linear infinite;
-  }
-  .sweep {
-    animation: sweep 3.7s linear infinite;
-  }
-  .scope {
-    animation: trace 1.7s linear infinite;
-  }
-  .lift-feed img {
-    animation: seek 7s ease-in-out alternate infinite;
-  }
-  .lift-feed[data-cut="true"] img {
-    animation: tear 0.42s steps(2);
-  }
-}
-@keyframes enterLift {
-  from {
-    transform: scale(0.95);
-    opacity: 0;
-  }
-}
-@keyframes passing {
-  to {
-    transform: translateY(-50%);
-  }
-}
-@keyframes sweep {
-  from {
-    transform: translateY(-105%);
-  }
-  to {
-    transform: translateY(102%);
-  }
-}
-@keyframes trace {
-  to {
-    stroke-dashoffset: -184;
-  }
-}
-@keyframes seek {
-  to {
-    translate: -2% 3%;
-    scale: 1.12;
-  }
-}
-@keyframes tear {
-  25%,
-  68% {
-    translate: 5% 0;
-    opacity: 0.42;
-  }
-  50% {
-    translate: -3% 0;
-  }
-}
 @media (max-aspect-ratio: 6/5) {
-  .monitor {
-    width: 76%;
-    left: 12%;
-    height: 35%;
-    top: 23%;
-  }
-  .lift-panel {
-    display: none;
-  }
   .cinema .transfer {
     width: 86%;
     left: 7%;
@@ -300,8 +69,8 @@
   .cinema .transmission p {
     font-size: clamp(15px, 3.8vw, 2.7vh);
   }
-  .cinema:has(.cabin) header,
-  .cinema:has(.cabin) footer {
+  section.cinema header,
+  section.cinema footer {
     font-size: 10px;
     letter-spacing: 0.02em;
   }
@@ -320,27 +89,24 @@
     width: 64%;
     left: 18%;
   }
-  .monitor {
-    height: 40%;
-  }
-  .cinema:has(.cabin) footer {
+  section.cinema footer {
     padding-top: 0;
   }
 }
+/* Epílogo: os sete sinais sobre as portas da cabine. */
 .uplinks {
   position: absolute;
-  inset: 29% 9%;
+  top: 44%;
+  left: 50%;
+  translate: -50% 0;
   display: flex;
-  gap: 2%;
-  align-items: center;
-  justify-content: center;
-  background: #03111ce6;
-  z-index: 1;
+  gap: 0.7vw;
 }
 .uplinks span {
-  padding: 4% 2%;
-  font: 1.6vh monospace;
+  padding: 1.5vh 0.9vw;
+  font: 600 clamp(11px, 1.8vh, 20px) monospace;
   color: #93aebb;
+  background: #03111ce6;
   border: 1px solid currentColor;
 }
 .uplinks [data-live="true"] {
@@ -363,52 +129,53 @@
     }
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .lift-doors {
-    position: absolute;
-    inset: 0;
-    z-index: 4;
-    pointer-events: none;
-    animation: board 0.63s ease-out forwards;
-  }
-  .lift-doors:before,
-  .lift-doors:after {
-    content: "";
-    position: absolute;
-    inset: 0 50% 0 0;
-    background: linear-gradient(
-      90deg,
-      #03070f,
-      #192833 90%,
-      #030b11 97%,
-      #245168 98%,
-      #0b1822 99%
-    );
-    border-right: 2px solid #59f9fc;
-    animation: openGate 0.6s cubic-bezier(0.6, 0, 0.18, 1) forwards;
-  }
-  .lift-doors:after {
-    inset: 0 0 0 50%;
-    transform: scaleX(-1);
-    animation-name: openRight;
-  }
+/* Memórias: legenda e etiqueta herdam o visual da abertura. */
+.recall {
+  --light: #ffd580;
 }
-@keyframes board {
-  90% {
+.recall:is([data-memory="1"], [data-memory="4"], [data-memory="5"]) {
+  --light: #e0eaf1;
+}
+.recall[data-memory="3"] {
+  --light: #a8ffd2;
+}
+.recall[data-memory="6"] {
+  --light: #68f5ee;
+}
+.recall .intro-tape {
+  display: block;
+  text-transform: uppercase;
+}
+.recall .intro-tape span {
+  color: var(--light);
+}
+.recall .intro-tape small {
+  margin-left: 1.2em;
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+/* Clarão branco dos cortes; some com movimento reduzido. */
+.recall .intro-tape:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: #eef6f5;
+  opacity: var(--flash, 0);
+}
+/* A cabine surge do escuro, junto com a primeira fala. */
+.cinema:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #000;
+  opacity: 0;
+  animation: cabin-in 1.1s ease-in;
+}
+@keyframes cabin-in {
+  from,
+  35% {
     opacity: 1;
-  }
-  to {
-    visibility: hidden;
-    opacity: 0;
-  }
-}
-@keyframes openGate {
-  to {
-    transform: translateX(-102%);
-  }
-}
-@keyframes openRight {
-  to {
-    transform: translateX(102%) scaleX(-1);
   }
 }

@@ -5,6 +5,7 @@ import { shots, poseAt } from "../src/game/prologue.ts";
 import {
   at,
   cell,
+  center,
   index,
   isSealed,
   loadFloor,
@@ -26,7 +27,7 @@ test("a corrida cabe em qualquer mapa sem atravessar parede", () => {
   for (const seed of [undefined, 1, 7, 777, 4242, 31337, 90210]) {
     loadFloor(0, seed);
     const track = chaseTrack();
-    assert.ok(track.length >= 9 * cell, `reta curta na semente ${seed}`);
+    assert.ok(track?.length >= 7 * cell, `reta curta na semente ${seed}`);
     for (const calm of [false, true])
       for (let t = 0; t < shots[3].end; t += 0.05) {
         const p = poseAt(track, t, calm);
@@ -45,8 +46,7 @@ test("não sobra saída: toda passagem à frente fecha antes de ela chegar", () 
       shut = gates(track),
       across = Math.abs(track.step) === 1 ? N : 1,
       last = Math.round(track.length / cell);
-    assert.ok(!open(track.from + (last + 1) * track.step) ||
-      isSealed(track.from + last * track.step, track.step));
+    assert.equal(track.from + last * track.step, center, "acaba no elevador");
     for (let i = last - 5; i <= last; i++) {
       const id = track.from + i * track.step;
       let sides = 0;

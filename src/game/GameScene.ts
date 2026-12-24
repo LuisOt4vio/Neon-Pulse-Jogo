@@ -3,6 +3,8 @@ import { KeyboardCapture } from "./keyboardCapture";
 import { firewallOptics } from "./firewallOptics";
 import { videoLimits, command, prefs, save, subscribe } from "./settings";
 import { memories, unlocked, remember } from "./memories";
+import { narrator, reels, type RecallClock } from "./recall";
+import { Theatre } from "./theatre";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
 import { poseAt, shots, type IntroClock } from "./prologue";
@@ -308,6 +310,7 @@ export class GameScene {
       shadow.normalBias = 0.025;
       this.renderer.shadowMap.type = T.PCFShadowMap;
       this.renderer.shadowMap.enabled = this.light.castShadow = size > 0;
+      this.theatre?.shadows(size > 0);
       this.walls.traverse((o) => {
         if (o instanceof T.Mesh) o.material.needsUpdate = true;
       });
@@ -543,6 +546,19 @@ export class GameScene {
     black: 1,
     lids: 0,
   };
+  readonly recall: RecallClock = {
+    floor: 0,
+    elapsed: 0,
+    shot: -1,
+    hold: 0,
+    black: 1,
+    flash: 0,
+  };
+  /** Palco das memórias e da cabine; só existe durante a viagem. */
+  private theatre?: Theatre;
+  private rideTime = 0;
+  /** Falso enquanto os materiais da cena ainda compilam, com a tela preta. */
+  private stageReady = false;
   private track06?: Track;
   private gates06: Gate[] = [];
   private set06?: FilmSet;
@@ -752,6 +768,7 @@ export class GameScene {
       // Prepara ambos os Firewalls (ativo e reforço) fora do quadro de jogo.
       for (const f of this.hunters) this.warmHunter(f);
     }
+    this.closeTheatre();
     this.detected = false;
     this.boardingAt = 0;
     this.quietFor = this.ignoredAlert = this.exposedFor = 0;
@@ -1237,6 +1254,10 @@ export class GameScene {
       const i = this.intro.shot;
       if (i >= 0 && (!this.dialogue.finish() || this.reduceMotion))
         this.intro.elapsed = shots[i].end;
+    } else if (this.ui.recall) {
+      const { floor, shot } = this.recall;
+      if (shot >= 0 && (!this.dialogue.finish() || this.reduceMotion))
+        this.recall.elapsed = reels[floor].shots[shot].end;
     } else if (this.ui.msg && (!this.dialogue.finish() || this.reduceMotion)) {
       this.until = this.readingUntil = 0;
     }
@@ -1317,6 +1338,12 @@ export class GameScene {
     // Cada campanha tem a sua planta. A que está pronta atrás do menu serve
     // para a primeira; depois de jogada, a próxima sorteia outra.
     if (this.mapUsed) this.mapSeed = writeSeed(newSeed());
+    // A abertura corre até o elevador: sorteia de novo se a reta foi lacrada.
+    for (let i = 0; i < 12; i++) {
+      loadFloor(0, this.mapSeed);
+      if (chaseTrack()) break;
+      this.mapSeed = writeSeed(newSeed());
+    }
     this.mapUsed = false;
     this.savedFloor = undefined;
     try {
@@ -1391,7 +1418,7 @@ export class GameScene {
       if (retry) {
         this.entry.open(this.time);
         this.say("Você voltou. " + levels[this.floor].intro);
-      } else if (fresh) {
+      } else if (fresh && (this.track06 = chaseTrack())) {
         this.ui.opening = true;
         Object.assign(this.intro, {
           elapsed: 0,
@@ -1400,7 +1427,6 @@ export class GameScene {
           black: 1,
           lids: 0,
         });
-        this.track06 = chaseTrack();
         this.gates06 = gates(this.track06);
         this.strike06();
         this.set06 = filmSet(this.track06);
@@ -1422,7 +1448,7 @@ export class GameScene {
     this.ui.locked = false;
     this.ui.status = "pause";
     this.keys.clear();
-    this.intro.hold = 0;
+    this.intro.hold = this.recall.hold = 0;
     this.fieldMap.expand(false);
     this.audio?.pause();
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -1743,7 +1769,12 @@ export class GameScene {
       if (digit && this.ui.task === "board") this.taskInput(+digit[1] - 1);
       return;
     }
-    if (playing && this.ui.opening && e.code === "Space" && !e.ctrlKey) {
+    if (
+      playing &&
+      (this.ui.opening || this.ui.recall) &&
+      e.code === "Space" &&
+      !e.ctrlKey
+    ) {
       e.preventDefault();
       if (!e.repeat) {
         this.keys.add("Space");
@@ -1816,7 +1847,12 @@ export class GameScene {
       }
       return;
     }
-    if (this.ui.opening && key !== "KeyM" && key !== "Escape" && key !== "KeyP")
+    if (
+      (this.ui.opening || this.ui.recall) &&
+      key !== "KeyM" &&
+      key !== "Escape" &&
+      key !== "KeyP"
+    )
       return;
     if (this.ui.msg && key === "Space") {
       e.preventDefault();
@@ -2144,6 +2180,7 @@ export class GameScene {
   }
   private crossingLength = 0;
   private nextLine() {
+    if (this.ui.recall) return this.leaveRecall();
     const line = this.lines.shift();
     if (!line) {
       if (this.ui.scene) this.completeFloor();
@@ -2203,13 +2240,128 @@ export class GameScene {
     // A última fala do epílogo também pode vir do Echo. Fechar a rota antes dela.
     if (this.floor === levels.length - 1) this.ui.ending = outcome(this.log);
     this.lines = crossing(this.floor, this.log, session);
-    const memory = memories[this.floor];
-    if (unlocked(memory, this.log.saved))
-      this.lines.unshift([memory.speaker, memory.text]);
-    else this.audio?.interference();
     this.crossingLength = this.lines.length;
-    this.nextLine();
+    this.ui.transfer = 0;
+    this.theatre = new Theatre(this.light.castShadow);
+    this.stageReady = true;
+    if (unlocked(memories[this.floor], this.log.saved)) {
+      // Memória recuperada: Kai a vê durante a descida, antes das vozes.
+      Object.assign(this.recall, {
+        floor: this.floor,
+        elapsed: 0,
+        shot: -1,
+        hold: 0,
+        black: 1,
+        flash: 0,
+      });
+      this.ui.recall = true;
+      this.ui.msg = "";
+      this.theatre.playMemory(this.floor);
+      this.warmTheatre();
+      this.audio?.recallBed(this.floor);
+    } else {
+      this.audio?.interference();
+      this.ride();
+    }
     this.send();
+  }
+  private ride() {
+    this.settleTheatre();
+    this.rideTime = 0;
+    this.theatre!.playRide();
+    this.warmTheatre();
+    this.nextLine();
+  }
+  // Compila em segundo plano: o filme só começa a andar com tudo pronto.
+  private warmTheatre() {
+    const stage = this.theatre!,
+      renderer = this.renderer,
+      previous = renderer.getRenderTarget();
+    this.stageReady = false;
+    stage.size(this.canvas.width / this.canvas.height);
+    renderer.setRenderTarget(
+      this.filterActive
+        ? (this.warmTarget ??= new T.WebGLRenderTarget(8, 8))
+        : null,
+    );
+    renderer.compile(stage.scene, stage.camera);
+    // Sem isto o labirinto (ou o fim do filme) ficaria parado na tela.
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.setRenderTarget(previous);
+  }
+  private leaveRecall() {
+    this.ui.recall = false;
+    this.keys.clear();
+    this.audio?.voice();
+    this.audio?.recallBed(-1);
+    this.audio?.lift();
+    this.ride();
+    this.send();
+  }
+  /** Um passo do filme; os sons tocam no quadro em que o relógio os cruza. */
+  private tickRecall(step: number) {
+    const clock = this.recall,
+      reel = reels[clock.floor],
+      before = clock.elapsed || -1;
+    clock.elapsed += step;
+    clock.hold = this.keys.has("Space") ? clock.hold + step / 0.65 : 0;
+    const shot = reel.shots.findIndex((s) => clock.elapsed < s.end);
+    if (shot < 0 || clock.hold >= 1) return this.leaveRecall();
+    if (shot !== clock.shot) {
+      clock.shot = shot;
+      const { line, start, end } = reel.shots[shot];
+      this.audio?.voice();
+      this.dialogue.start(
+        narrator(reel),
+        line,
+        start + 0.25,
+        false,
+        end - start,
+      );
+    }
+    this.dialogue.tick(clock.elapsed, this.ui.muted ? undefined : this.audio);
+    // Um salto de tomada não despeja de uma vez os sons que ficaram para trás.
+    if (clock.elapsed - before < 1.2)
+      for (const [at, noise] of reel.noises)
+        if (before < at && clock.elapsed >= at) this.audio?.filmHit(noise);
+    this.drawTheatre();
+  }
+  private drawTheatre() {
+    const stage = this.theatre;
+    if (!stage) return;
+    stage.size(this.canvas.width / this.canvas.height);
+    if (this.ui.recall) {
+      const pose = stage.memory(this.recall.elapsed, this.reduceMotion);
+      this.recall.black = pose.black;
+      this.recall.flash = this.reduceMotion ? 0 : (pose.flash ?? 0);
+    } else
+      stage.descend(
+        this.rideTime,
+        {
+          floor: this.floor,
+          speaker: this.ui.speaker,
+          progress: this.ui.transfer,
+          talking: this.dialogue.snapshot() < this.ui.msg.length,
+          lost: !unlocked(memories[this.floor], this.log.saved),
+        },
+        this.reduceMotion,
+      );
+    this.drawFrame(stage.camera, stage.scene);
+  }
+  // Apagar um programa que o navegador ainda está ligando gera erro de WebGL;
+  // quem pula cedo demais espera a ligação terminar antes da troca de cena.
+  private settleTheatre() {
+    if (!this.theatre || this.stageReady) return;
+    for (const program of this.renderer.info.programs ?? [])
+      program.getUniforms();
+    this.stageReady = true;
+  }
+  private closeTheatre() {
+    this.settleTheatre();
+    this.theatre?.dispose();
+    this.theatre = undefined;
   }
   private completeFloor() {
     if (this.floor === levels.length - 1) {
@@ -2218,6 +2370,7 @@ export class GameScene {
         localStorage.removeItem(checkpoint);
       } catch {}
       this.ui.scene = false;
+      this.closeTheatre();
       return this.end(true, "Sincronia concluída");
     }
     this.saveFloor(this.floor + 1);
@@ -2980,6 +3133,7 @@ export class GameScene {
     root.rotation.copy(rotation);
   }
   private render() {
+    if (this.theatre) return this.drawTheatre();
     const u = this.ui,
       t = this.time;
     const calm = this.reduceMotion;
@@ -3326,7 +3480,7 @@ export class GameScene {
       .applyQuaternion(rig.quaternion)
       .add(rig.position);
   }
-  private drawFrame(camera: T.Camera) {
+  private drawFrame(camera: T.Camera, scene: T.Scene = this.scene) {
     const { width, height } = this.canvas;
     const low = this.video.resolution === "low";
     this.filterActive =
@@ -3341,7 +3495,7 @@ export class GameScene {
     if (this.filterActive)
       this.clarity.render(
         this.renderer,
-        this.scene,
+        scene,
         camera,
         width,
         height,
@@ -3349,7 +3503,7 @@ export class GameScene {
       );
     else {
       this.clarity.release();
-      this.renderer.render(this.scene, camera);
+      this.renderer.render(scene, camera);
     }
   }
   // Abertura em cena: a câmera segue o roteiro de coldOpen.ts, com o Sentinel,
@@ -3392,12 +3546,22 @@ export class GameScene {
       const drive = dt > 0 ? Math.min(1, step / (dt * 4)) : 0;
       f.state.drive += (drive - f.state.drive) * (1 - Math.exp(-dt * 9));
       f.state.voice =
-        (elapsed > 1.6 && elapsed < 3.1) ||
+        (elapsed > 1 && elapsed < 2.4) ||
         (elapsed > story.sit - 0.6 && elapsed < story.sit + 0.9) ||
         (elapsed > story.lit && elapsed < story.lit + 2.2)
           ? 0.6 + 0.4 * Math.abs(Math.sin(elapsed * 9))
           : 0;
     }
+    // O painel do elevador reage ao código que ela chuta.
+    const typed = story.type.filter((k) => elapsed >= k).length;
+    this.access.keypad.setState(
+      elapsed >= story.denied && elapsed < story.sit
+        ? "denied"
+        : typed && elapsed < story.denied
+          ? "typing"
+          : "idle",
+      elapsed < story.denied ? typed : 0,
+    );
     const audio = this.ui.muted ? undefined : this.audio;
     if (audio) {
       if (pose.running) {
@@ -3412,10 +3576,12 @@ export class GameScene {
         0,
         false,
       );
-      if (cue(1.6)) audio.monster(0, 0, "roar", 5, 0, false);
+      if (cue(1)) audio.monster(0, 0, "roar", 5, 0, false);
       for (const g of this.gates06)
         if (cue(g.at + g.fall)) audio.filmHit("slam");
       if (cue(story.trip + 0.38)) audio.filmHit("fall");
+      for (const at of story.type) if (cue(at)) audio.click();
+      if (cue(story.denied)) audio.keypad(false);
       for (const at of story.pound) if (cue(at)) audio.filmHit("wall");
       if (cue(story.sit - 0.6)) audio.monster(0, 0, "roar", 4, 0, false);
       if (cue(story.sit + 0.38)) audio.filmHit("fall");
@@ -3430,12 +3596,12 @@ export class GameScene {
       if (cue(story.start[3] + 0.1)) audio.filmHit("scuff");
       if (cue(story.start[3] + 2.8)) audio.filmHit("blow");
       // No escuro, um coração que para e outro que começa.
-      for (const at of [22.2, 23.3]) if (cue(at)) audio.filmHit("heart");
-      if (cue(24.1)) audio.filmHit("flat");
-      for (const at of [25.3, 26.1, 26.9, 27.7, 28.5])
+      for (const at of [23.1, 24.2]) if (cue(at)) audio.filmHit("heart");
+      if (cue(25.0)) audio.filmHit("flat");
+      for (const at of [26.2, 27, 27.8, 28.6, 29.4])
         if (cue(at)) audio.filmHit("heart");
-      if (cue(30.5)) audio.door();
-      for (const at of [31.9, 32.6, 33.3, 34])
+      if (cue(31.4)) audio.door();
+      for (const at of [32.8, 33.5, 34.2, 34.9])
         if (cue(at)) audio.step("sneak");
     }
     this.hidden = false;
@@ -3453,6 +3619,7 @@ export class GameScene {
     this.pos = { ...at(start) };
     this.ui.act = 0;
     this.entry.hold(0);
+    this.access.keypad.setState("off", 0);
     this.audio?.drag(0, 20, 0, false);
     const f = this.hunters[0];
     f.root.rotation.set(0, 0, 0);
@@ -3523,6 +3690,14 @@ export class GameScene {
       return;
     }
     this.hidden = false;
+    if (this.theatre && !this.stageReady) {
+      this.stageReady = (this.renderer.info.programs ?? []).every((p) =>
+        (p as unknown as { isReady(): boolean }).isReady(),
+      );
+      return;
+    }
+    if (this.ui.recall)
+      return this.tickRecall(T.MathUtils.clamp(elapsed, 0, 0.1));
     const dt = Math.min(0.2, elapsed);
     if (dt < 0) return;
     this.time += dt;
@@ -3541,7 +3716,10 @@ export class GameScene {
     }
     if (this.ui.msg)
       this.dialogue.tick(this.time, this.ui.muted ? undefined : this.audio);
-    if (this.ui.scene) return;
+    if (this.ui.scene) {
+      this.rideTime += dt;
+      return this.drawTheatre();
+    }
     if (this.ui.status !== "play") return;
     for (let rest = dt; rest > 0 && this.ui.status === "play"; rest -= 1 / 60)
       this.move(Math.min(rest, 1 / 60));
@@ -3654,6 +3832,7 @@ export class GameScene {
       }
     });
     disposeSurfaces();
+    this.closeTheatre();
     this.light.shadow.dispose();
     this.clarity.dispose();
     this.renderer.dispose();

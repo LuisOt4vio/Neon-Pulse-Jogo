@@ -1,3 +1,4 @@
+import type { Noise } from "./recall";
 import {
   audioFiles,
   laughPools,
@@ -485,11 +486,69 @@ export class AudioEngine {
     if (shot === 0) this.tone(92, 38, 1.5, 0.37);
     if (shot === 4) this.quietLoops();
   }
-  /** Golpes e batimentos da abertura. */
-  filmHit(
-    kind: "wall" | "slam" | "scuff" | "fall" | "blow" | "heart" | "flat",
-  ) {
+  /** Cama sonora de uma memória; -1 devolve o silêncio da cabine. */
+  recallBed(floor: number) {
+    const now = this.c.currentTime;
+    this.wind.gain.setTargetAtTime(
+      [0.12, 0.05, 0.16, 0.1, 0.2, 0.08, 0.14][floor] ?? 0,
+      now,
+      0.4,
+    );
+    this.dread.gain.setTargetAtTime(
+      [0.12, 0.2, 0.16, 0.14, 0.1, 0.16, 0.24][floor] ?? 0,
+      now,
+      0.4,
+    );
+  }
+  /** Golpes, batimentos e objetos das cenas da abertura e das memórias. */
+  filmHit(kind: Noise) {
     switch (kind) {
+      case "click":
+        this.click();
+        break;
+      case "spark":
+        this.spark();
+        break;
+      case "door":
+        this.door();
+        break;
+      case "denied":
+        this.keypad(false);
+        break;
+      case "step":
+        this.step("sneak");
+        break;
+      case "static":
+        this.staticBurst();
+        break;
+      case "glass":
+        // Palma no vidro grosso: baque abafado e um tinido que demora a morrer.
+        this.tone(168, 82, 0.2, 0.36, "sine");
+        this.tone(1480, 1420, 0.5, 0.045, "sine", 0.01);
+        this.tone(2310, 2250, 0.34, 0.022, "sine", 0.015);
+        this.hiss(540, 0.12, 0.2);
+        break;
+      case "dial":
+        this.tone(770, 770, 0.1, 0.06, "sine");
+        this.tone(1336, 1336, 0.1, 0.05, "sine");
+        break;
+      case "chain":
+        for (let i = 0; i < 4; i++)
+          this.tone(
+            2600 + i * 370,
+            2100 + i * 290,
+            0.09,
+            0.035,
+            "triangle",
+            i * 0.045,
+          );
+        break;
+      case "drain":
+        // Bomba da transferência puxando.
+        this.hiss(240, 1.3, 0.24);
+        this.tone(58, 44, 1.5, 0.22, "triangle");
+        this.tone(116, 90, 1.2, 0.06, "sawtooth", 0.1);
+        break;
       case "slam":
         // Comporta de aço batendo no piso: pancada grave e ressonância.
         this.tone(88, 30, 0.6, 0.6);

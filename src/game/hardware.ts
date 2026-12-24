@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cells, N, cell, open } from "./maze";
+import { at, cells, center, N, cell, open } from "./maze";
 
 // O desenho e o halo são preparados uma vez e compartilhados por todos os cartões.
 export function chipBatch(capacity: number) {
@@ -444,9 +444,11 @@ export function corridorHardware(
     // O perfil distante conserva a silhueta do teto, sem enviar as grades do piso.
     const roof = [ceiling[0], ceiling[2], ceiling[3]];
     const base = [...grate];
-    if (id % 3 !== 1) base.push(cables[1]);
+    // No centro fica o luminoso do elevador: os cabos passariam por dentro.
+    const wired = id % 3 !== 1 && id !== center;
+    if (wired) base.push(cables[1]);
     const detail = [ceiling[1], ceiling[4], ceiling[5], ceiling[6]];
-    if (id % 3 !== 1) detail.push(cables[0]);
+    if (wired) detail.push(cables[0]);
     const modules = [...roof, ...base, ...detail];
     for (let i = 0; i < modules.length; i++) {
       if (i === roof.length) roofEnds.push(end);

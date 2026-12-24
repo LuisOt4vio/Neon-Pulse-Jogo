@@ -13,6 +13,8 @@ export type HUD = {
   burned: number;
   shared: boolean;
   scene: boolean;
+  /** A memória do andar está passando, antes da conversa na cabine. */
+  recall: boolean;
   transfer: number;
   trace: "hidden" | "search" | "detected";
   ending: ReturnType<typeof outcome> | null;
@@ -68,6 +70,7 @@ export const initial: HUD = {
   burned: 0,
   shared: false,
   scene: false,
+  recall: false,
   transfer: 0,
   trace: "hidden",
   ending: null,

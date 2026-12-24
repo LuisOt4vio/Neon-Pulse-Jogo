@@ -285,9 +285,14 @@ export function access(map: T.Texture) {
   plate.material.map!.colorSpace = T.SRGBColorSpace;
   plate.position.set(0, 3.5, facadeZ + 0.19);
   gate.add(plate);
-  // Placas suspensas no centro da célula marcam o acesso nos corredores
-  // que chegam de lado e continuam sujeitas ao teste de profundidade.
-  const signpost = new T.InstancedMesh(plate.geometry, plate.material, 4);
+  // Luminoso suspenso no centro da célula: uma caixa fechada de quatro faces,
+  // para marcar o acesso também nos corredores que chegam de lado.
+  const box = { wide: 1.7, tall: 0.266, y: 3.72, z: cell / 2 - inset };
+  const signpost = new T.InstancedMesh(
+    new T.PlaneGeometry(box.wide, box.tall),
+    plate.material,
+    4,
+  );
   signpost.name = "elevator-sign";
   const transform = new T.Matrix4();
   for (let i = 0; i < 4; i++) {
@@ -295,14 +300,28 @@ export function access(map: T.Texture) {
     transform
       .makeRotationY(yaw)
       .setPosition(
-        Math.sin(yaw) * 0.32,
-        3.38,
-        Math.cos(yaw) * 0.32 + cell / 2 - inset,
+        (Math.sin(yaw) * box.wide) / 2,
+        box.y,
+        (Math.cos(yaw) * box.wide) / 2 + box.z,
       );
     signpost.setMatrixAt(i, transform);
   }
   gate.add(signpost);
-  block(gate, rim, 0, 3.17, cell / 2 - 0.08, 0.68, 0.052, 0.68);
+  for (const side of [-1, 1])
+    block(
+      gate,
+      steel,
+      0,
+      box.y + side * (box.tall / 2 + 0.02),
+      box.z,
+      box.wide + 0.06,
+      0.04,
+      box.wide + 0.06,
+    );
+  block(gate, rim, 0, box.y - box.tall / 2 - 0.05, box.z, 0.68, 0.03, 0.68);
+  for (const x of [-0.6, 0.6])
+    for (const z of [-0.6, 0.6])
+      block(gate, steel, x, 4.05, box.z + z, 0.03, 0.4, 0.03);
 
   // Cabine interna: paredes metálicas, piso, teto com luz fraca e painel.
   const cabinZ = (wallZ + backZ) / 2;

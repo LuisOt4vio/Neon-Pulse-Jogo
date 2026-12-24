@@ -1115,7 +1115,8 @@ void main(){
       cableList.length = 0;
       const cableLimit = quality === "low" ? 22 : 62;
       for (const id of cells) {
-        if (!visible[id] || cableList.length >= 28) continue;
+        // O luminoso do elevador ocupa o teto da célula central.
+        if (id === center || !visible[id] || cableList.length >= 28) continue;
         const { x, z } = at(id);
         const dx = x - pos.x,
           dz = z - pos.z,

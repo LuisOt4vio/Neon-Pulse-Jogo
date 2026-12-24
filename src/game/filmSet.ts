@@ -1,10 +1,11 @@
 import * as T from "three";
 import { cell, lift } from "./maze";
-import { gates, limb, onTrack, type FilmPose, type Track } from "./coldOpen";
+import { gates, onTrack, type FilmPose, type Track } from "./coldOpen";
+import { kai } from "./kai";
 
 /**
  * Cenário que só existe na abertura: comportas que fecham as passagens
- * laterais, a saída trancada no fim da reta e as pernas de quem cai.
+ * laterais do corredor do elevador, e o corpo de quem corre.
  */
 const H = lift.wallHeight;
 
@@ -81,135 +82,6 @@ const shutterSkin = () =>
     hazard(p, 456, 512, 56);
     wear(p, r, 512, 512);
   });
-/** Saída: folha dupla reforçada, amassada de tanto apanhar. */
-const exitSkin = () =>
-  sheet(512, 640, (p, r) => {
-    p.fillStyle = "#4b5259";
-    p.fillRect(0, 0, 512, 640);
-    for (const x of [14, 264]) {
-      p.fillStyle = "#30363c";
-      p.fillRect(x, 16, 234, 560);
-      p.fillStyle = "#596169";
-      p.fillRect(x + 7, 23, 220, 546);
-      p.fillStyle = "#383f46";
-      p.fillRect(x + 22, 330, 190, 16);
-      p.fillStyle = "#07090b";
-      p.fillRect(x + 76, 120, 82, 120);
-      p.strokeStyle = "#7d868e";
-      p.lineWidth = 5;
-      p.strokeRect(x + 76, 120, 82, 120);
-    }
-    p.fillStyle = "#050607";
-    p.fillRect(253, 0, 6, 640);
-    hazard(p, 590, 512, 50);
-    wear(p, r, 512, 640);
-    // Mossas de punho e marcas de dedo em volta da emenda.
-    for (let i = 0; i < 26; i++) {
-      const x = 256 + (r() - 0.5) * 260,
-        y = 250 + r() * 170,
-        s = 8 + r() * 15;
-      const g = p.createRadialGradient(x, y, 1, x, y, s);
-      g.addColorStop(0, "rgba(8,8,9,0.4)");
-      g.addColorStop(1, "rgba(0,0,0,0)");
-      p.fillStyle = g;
-      p.fillRect(x - s, y - s, 2 * s, 2 * s);
-    }
-    p.lineCap = "round";
-    for (let k = 0; k < 5; k++) {
-      const x = 170 + r() * 170,
-        y = 270 + r() * 60,
-        len = 60 + r() * 110;
-      for (let f = 0; f < 4; f++) {
-        p.strokeStyle = `rgba(70,8,6,${0.3 + r() * 0.4})`;
-        p.lineWidth = 4 + r() * 4;
-        p.beginPath();
-        p.moveTo(x + f * 11, y + (f === 1 || f === 2 ? -9 : 0));
-        p.lineTo(x + f * 11 + (r() - 0.5) * 9, y + len * (0.5 + r() * 0.5));
-        p.stroke();
-      }
-    }
-  });
-const signSkin = () =>
-  sheet(512, 128, (p) => {
-    p.fillStyle = "#160504";
-    p.fillRect(0, 0, 512, 128);
-    p.fillStyle = "#ff4a38";
-    p.font = "bold 74px monospace";
-    p.textAlign = "center";
-    p.textBaseline = "middle";
-    p.fillText("SAÍDA", 256, 68);
-  });
-/** Calça de paciente, suja, e pele fria. */
-const clothSkin = () =>
-  sheet(256, 256, (p, r) => {
-    p.fillStyle = "#77837f";
-    p.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 1500; i++) {
-      p.fillStyle = `rgba(${r() < 0.5 ? "20,24,24" : "190,205,200"},0.07)`;
-      p.fillRect(r() * 256, r() * 256, 1 + r() * 2, 4 + r() * 22);
-    }
-    for (let i = 0; i < 26; i++) {
-      p.fillStyle =
-        r() < 0.45 ? "rgba(66,8,6,0.3)" : "rgba(26,20,14,0.24)";
-      p.beginPath();
-      p.ellipse(r() * 256, r() * 256, 5 + r() * 26, 4 + r() * 16, r() * 3, 0, 7);
-      p.fill();
-    }
-  });
-const footSkin = () =>
-  sheet(128, 128, (p, r) => {
-    p.fillStyle = "#93796a";
-    p.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 60; i++) {
-      p.fillStyle = r() < 0.4 ? "rgba(84,16,12,0.25)" : "rgba(34,26,22,0.22)";
-      p.beginPath();
-      p.ellipse(r() * 128, r() * 128, 3 + r() * 14, 2 + r() * 8, r() * 3, 0, 7);
-      p.fill();
-    }
-  });
-
-/** Membro torneado ao longo de -Y, com dobras de pano opcionais. */
-function sleeve(radii: number[], length: number, folds = 0) {
-  const curve = new T.SplineCurve(
-    radii.map((r, i) => new T.Vector2(r, (-i / (radii.length - 1)) * length)),
-  );
-  // As duas pontas fecham em calota, como joelho e tornozelo.
-  const dome = (r: number, y: number, way: number) =>
-    [0.35, 0.65, 0.88, 1].map(
-      (k) =>
-        new T.Vector2(
-          r * Math.sqrt(Math.max(0, 1 - k * k)),
-          y + way * r * 0.85 * k,
-        ),
-    );
-  const outline = [
-    ...dome(radii[0], 0, 1).reverse(),
-    ...curve.getPoints(18),
-    ...dome(radii[radii.length - 1], -length, -1),
-  ];
-  const geo = new T.LatheGeometry(outline.reverse(), 16);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i),
-      y = pos.getY(i),
-      z = pos.getZ(i),
-      a = Math.atan2(z, x),
-      k = 1 + folds * Math.sin(y * 62 + 2.4 * Math.sin(a * 2)) * 0.5;
-    pos.setXYZ(i, x * k, y, z * k);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-const down = new T.Vector3(0, -1, 0),
-  dir = new T.Vector3();
-/** Aponta a peça (ao longo de -Y) de `a` para `b`, no plano da perna. */
-function aim(o: T.Object3D, ay: number, az: number, by: number, bz: number) {
-  o.position.y = ay;
-  o.position.z = az;
-  o.quaternion.setFromUnitVectors(down, dir.set(0, by - ay, bz - az).normalize());
-}
-
 export function filmSet(track: Track) {
   const group = new T.Group();
   group.name = "film-set";
@@ -264,80 +136,8 @@ export function filmSet(track: Track) {
     return { gate, leaf, beacon };
   });
 
-  // A saída no fim da reta, à frente dos racks da parede.
-  const exit = new T.Group(),
-    e = onTrack(track, track.length + cell / 2);
-  exit.position.set(e.x, 0, e.z);
-  exit.rotation.y = Math.atan2(-e.dx, -e.dz);
-  const HW = 1.15,
-    OH = 2.85,
-    side = cell / 2 - HW;
-  for (const s of [-1, 1]) {
-    block(exit, steel, [s * (HW + side / 2), H / 2, 0.28, side, H, 0.56]);
-    block(exit, steel, [s * (HW + 0.07), OH / 2, 0.58, 0.14, OH, 0.14]);
-    block(exit, red, [s * (HW + 0.36), 1.45, 0.575, 0.05, 0.05, 0.03]);
-  }
-  block(exit, steel, [0, (H + OH) / 2, 0.28, HW * 2, H - OH, 0.56]);
-  block(exit, steel, [0, OH + 0.06, 0.58, HW * 2 + 0.28, 0.14, 0.14]);
-  const leaf = new T.Mesh(
-    own(new T.PlaneGeometry(HW * 2, OH)),
-    lambert(exitSkin(), 0xa3a49f, 0x1c1f22),
-  );
-  leaf.position.set(0, OH / 2, 0.52);
-  exit.add(leaf);
-  const sign = new T.Mesh(
-    own(new T.PlaneGeometry(1.25, 0.31)),
-    own(new T.MeshBasicMaterial({ map: own(signSkin()) })),
-  );
-  sign.position.set(0, OH + 0.42, 0.575);
-  exit.add(sign);
-  // Barras da tranca atravessadas.
-  for (const y of [1.02, 1.12])
-    block(exit, steel, [0, y, 0.56, HW * 1.5, 0.05, 0.06]);
-  group.add(exit);
-
-  // Pernas: coxa, canela e pé descalço, resolvidos por cinemática inversa.
-  const legs = new T.Group(),
-    cloth = lambert(clothSkin()),
-    skin = lambert(footSkin());
-  const thighGeo = own(
-      sleeve([0.09, 0.095, 0.092, 0.084, 0.075, 0.069, 0.067], limb.thigh, 0.05),
-    ),
-    shinGeo = own(
-      sleeve([0.064, 0.066, 0.071, 0.066, 0.06, 0.061, 0.064], limb.shin - 0.12, 0.07),
-    ),
-    ankleGeo = own(sleeve([0.036, 0.034, 0.033, 0.037], 0.13)),
-    footGeo = own(
-      new T.SphereGeometry(1, 14, 10)
-        .scale(0.05, 0.042, 0.13)
-        .translate(0, 0.012, -0.085),
-    ),
-    toeGeo = own(new T.SphereGeometry(1, 8, 6));
-  const limbs = [-1, 1].map((s) => {
-    const root = new T.Group();
-    root.position.x = s * 0.105;
-    root.rotation.y = -s * 0.1;
-    const thigh = new T.Mesh(thighGeo, cloth),
-      shin = new T.Group(),
-      foot = new T.Group();
-    const ankle = new T.Mesh(ankleGeo, skin);
-    ankle.position.y = -limb.shin + 0.12;
-    shin.add(new T.Mesh(shinGeo, cloth), ankle);
-    foot.add(new T.Mesh(footGeo, skin));
-    for (let i = 0; i < 5; i++) {
-      const toe = new T.Mesh(toeGeo, skin),
-        big = i === 0 ? 1.45 : 1 - i * 0.06;
-      toe.scale.set(0.0125 * big, 0.0125 * big, 0.022 * big);
-      toe.position.set(-s * (0.038 - i * 0.02), 0.01, -0.212 + i * i * 0.0028);
-      foot.add(toe);
-    }
-    // Pés caem um pouco para fora.
-    foot.rotation.y = -s * 0.24;
-    root.add(thigh, shin, foot);
-    legs.add(root);
-    return { thigh, shin, foot };
-  });
-  group.add(legs);
+  const body = kai(own);
+  group.add(body.legs, body.hand);
 
   return {
     group,
@@ -351,17 +151,18 @@ export function filmSet(track: Track) {
           leaf.position.y = 0.05 * Math.sin((after / 0.2) * Math.PI);
         beacon.material = t > gate.at - 1.2 && (t * 3) % 1 < 0.6 ? red : dim;
       }
+      const { legs, hand } = body;
       legs.visible = !!pose.legs;
+      hand.visible = !!pose.hand;
+      if (pose.hand) {
+        hand.position.set(pose.hand.x, pose.hand.y, pose.hand.z);
+        hand.rotation.set(pose.hand.pitch, pose.hand.yaw, pose.hand.roll);
+        body.fist(pose.hand.fist);
+      }
       if (!pose.legs) return;
       legs.position.set(pose.x, 0, pose.z);
       legs.rotation.y = pose.legs.yaw;
-      limbs.forEach(({ thigh, shin, foot }, i) => {
-        const l = pose.legs!.pair[i];
-        aim(thigh, limb.hipY, -limb.hipZ, l.kneeY, -l.kneeZ);
-        aim(shin, l.kneeY, -l.kneeZ, l.footY + 0.05, -l.footZ);
-        foot.position.set(0, l.footY, -l.footZ - 0.015);
-        foot.rotation.x = l.toe;
-      });
+      body.stride(pose.legs.pair);
     },
     dispose() {
       group.removeFromParent();

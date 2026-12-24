@@ -3,9 +3,9 @@ import { keyName } from "./game/settings";
 import MemoryTuner from "./MemoryTuner";
 import { RELAY_GOAL } from "./game/taskRun";
 import { menuArrows } from "./menuKeyboard";
-import Cabin from "./Cabin";
 import type { Dialogue } from "./game/dialogue";
 import Intro from "./Intro";
+import Recall from "./Recall";
 import TaskPanel from "./TaskPanel";
 import MainMenu from "./MainMenu";
 import Final from "./Final";
@@ -122,7 +122,19 @@ function Elevator({ ui, dialogue }: { ui: HUD; dialogue: Dialogue }) {
       {(speaker === "pulse" || speaker === "echo") && !silent && (
         <i key={"fx-" + ui.msg} className="interference" aria-hidden="true" />
       )}
-      <Cabin ui={ui} />
+      {!next && ui.ending && ui.transfer > 0.61 && (
+        <div className="uplinks" data-end={ui.ending} aria-hidden="true">
+          {levels.map((_, i) => (
+            <span
+              key={i}
+              data-live={!!(ui.evidence & (1 << i))}
+              data-burn={!!(ui.burned & (1 << i))}
+            >
+              0{i + 1}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="transmission" key={ui.msg}>
         <small>{ui.speaker}</small>
         <p>
@@ -332,6 +344,8 @@ export default function App() {
         </div>
       ) : playing && ui.opening && active ? (
         <Intro dialogue={active.dialogue} clock={active.intro} />
+      ) : playing && ui.recall && active ? (
+        <Recall dialogue={active.dialogue} clock={active.recall} />
       ) : playing && ui.scene && active ? (
         <Elevator dialogue={active.dialogue} ui={ui} />
       ) : playing ? (

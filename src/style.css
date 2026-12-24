@@ -480,7 +480,8 @@ strong {
   color: #ff5a4a;
   margin-left: 0.6em;
 }
-.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"], [data-shot="3"]) .intro-tape {
+.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"], [data-shot="3"])
+  .intro-tape {
   display: block;
 }
 .intro-log {
@@ -1352,7 +1353,6 @@ strong {
   color: currentColor;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .speaker-iris[data-sync="CRÍTICA"] .scope,
   .speaker-iris[data-sync="CRÍTICA"].msg svg,
   .speaker-iris[data-sync="CRÍTICA"].msg:before {
     animation: weak-radio 2.7s steps(1) infinite;
