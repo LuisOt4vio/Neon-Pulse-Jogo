@@ -1,17 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+const isWebp = (data) =>
+  data.toString("ascii", 0, 4) === "RIFF" &&
+  data.toString("ascii", 8, 12) === "WEBP";
 import { detect, senses } from "../src/game/perception.ts";
 import { memories, unlocked } from "../src/game/memories.ts";
 import { command, prefs, save } from "../src/game/settings.ts";
-test("Sete ilustrações JPG e permissões independentes", () => {
+test("Sete ilustrações WebP e permissões independentes", () => {
   const images = new Set();
   assert.equal(memories.length, 7);
   for (const [i, m] of memories.entries()) {
     const data = readFileSync(
       new URL("../public" + m.imagePath, import.meta.url),
     );
-    assert.equal(data.readUInt16BE(), 0xffd8);
+    assert.ok(isWebp(data), m.imagePath);
     images.add(data.toString("base64"));
     assert.ok(unlocked(m, 1 << i));
     assert.ok(!unlocked(m, 127 ^ (1 << i)));
@@ -72,10 +75,6 @@ test("Manifesto de produção aponta para nove imagens e sete falas locais", () 
   }
   assert.equal(voices.size, 3);
   for (const { file } of manifest.Higgsfield) {
-    assert.equal(
-      readFileSync(new URL("../" + file, import.meta.url)).readUInt16BE(),
-      0xffd8,
-      file,
-    );
+    assert.ok(isWebp(readFileSync(new URL("../" + file, import.meta.url))), file);
   }
 });

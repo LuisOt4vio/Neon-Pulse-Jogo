@@ -1,39 +1,39 @@
 {
   "Higgsfield": [
     {
-      "file": "public/memories/01.jpg",
+      "file": "public/memories/01.webp",
       "job": "f0a837c7-1286-4188-81e6-735812b3520f"
     },
     {
-      "file": "public/memories/02.jpg",
+      "file": "public/memories/02.webp",
       "job": "14eaba51-649b-4ee6-bd3e-0416c1766378"
     },
     {
-      "file": "public/memories/03.jpg",
+      "file": "public/memories/03.webp",
       "job": "c67adb7a-bcf7-4878-9aa6-541f9323e09b"
     },
     {
-      "file": "public/memories/04.jpg",
+      "file": "public/memories/04.webp",
       "job": "f20f706c-048a-4d9d-bf88-6f64564109e3"
     },
     {
-      "file": "public/memories/05.jpg",
+      "file": "public/memories/05.webp",
       "job": "916528fb-7923-494f-8d31-4facc2b90ef9"
     },
     {
-      "file": "public/memories/06.jpg",
+      "file": "public/memories/06.webp",
       "job": "ae966f53-ba5e-4e51-97b9-678937dc0b11"
     },
     {
-      "file": "public/memories/07.jpg",
+      "file": "public/memories/07.webp",
       "job": "d5b8adfc-9843-4694-aa68-8f8eb0dee47f"
     },
     {
-      "file": "public/textures/deck.jpg",
+      "file": "public/textures/deck.webp",
       "job": "6ceeea83-3698-427b-ad88-43b3c75dc20f"
     },
     {
-      "file": "public/textures/server.jpg",
+      "file": "public/textures/server.webp",
       "job": "a3ca4996-1100-441f-98df-fa1f754142fd"
     }
   ],

@@ -52,7 +52,7 @@ export const memories: MemoryEntry[] = archive.map(
       title,
       speaker,
       text,
-      imagePath: "/memories/" + id + ".jpg",
+      imagePath: "/memories/" + id + ".webp",
     };
   },
 );

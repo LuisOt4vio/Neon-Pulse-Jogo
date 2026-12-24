@@ -13,7 +13,7 @@ export async function prepareSurfaces() {
     Promise.all(
       names.map(async (name) => {
         const image = new Image();
-        image.src = "/textures/" + name + ".jpg";
+        image.src = "/textures/" + name + ".webp";
         try {
           await image.decode();
           plates.set(name, image);

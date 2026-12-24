@@ -5,7 +5,7 @@ import { shots, type IntroClock } from "./game/prologue";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const fract = (n: number) => n - Math.floor(n);
-const art = (i: number) => "/intro/0" + (i + 1) + ".jpg";
+const art = (i: number) => "/intro/0" + (i + 1) + ".webp";
 
 // Coordenadas da arte em frações do quadro 16:9, antes da projeção.
 function frame(i: number, u: number, w: number, h: number) {
