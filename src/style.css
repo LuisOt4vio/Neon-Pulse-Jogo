@@ -480,7 +480,7 @@ strong {
   color: #ff5a4a;
   margin-left: 0.6em;
 }
-.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"]) .intro-tape {
+.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"], [data-shot="3"]) .intro-tape {
   display: block;
 }
 .intro-log {
@@ -1548,11 +1548,11 @@ strong {
 }
 /* Canal de voz */
 :is(.cinema, .msg).speaker-iris:not([data-sync="CRÍTICA"]),
-.intro[data-shot="4"] {
+.intro[data-shot="5"] {
   --light: #68f5ee;
 }
 :is(.cinema, .msg).speaker-kai,
-.intro:is([data-shot="0"], [data-shot="1"]) {
+.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"]) {
   --light: #e0eaf1;
 }
 :is(.cinema, .msg).speaker-cael {
@@ -1571,10 +1571,10 @@ strong {
   --light: #e5c8a2;
 }
 :is(.cinema, .msg).speaker-pulse,
-.intro[data-shot="3"] {
+.intro[data-shot="4"] {
   --light: #89f7bb;
 }
-.intro[data-shot="2"] {
+.intro[data-shot="3"] {
   --light: #ff6a55;
 }
 .intro-line b {
@@ -1614,7 +1614,7 @@ strong {
     animation: weakLink 1.7s ease-in-out infinite alternate;
   }
   .speaker-pulse .live-line,
-  .intro[data-shot="3"] .intro-line {
+  .intro[data-shot="4"] .intro-line {
     animation: linkIn 0.14s steps(2);
   }
 }

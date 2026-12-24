@@ -27,6 +27,10 @@ export interface FilmPose {
   door: number;
   /** Distância do Sentinel, em metros (Infinity: fora de cena). */
   foe: number;
+  /** Onde ele está na reta, em metros a partir do início dela. */
+  foeAt: number;
+  /** Pernas de quem está sentada no chão. */
+  legs?: { yaw: number; pair: Leg[] };
   /** Fase do golpe (0–1) ou -1. */
   strike: number;
   dread: number;
@@ -68,6 +72,168 @@ export function onTrack(track: Track, s: number) {
   return { x: p.x + x * s, z: p.z + z * s, dx: x, dz: z };
 }
 
+// ---- Roteiro da fuga. Instantes em segundos desde o começo da abertura e
+// posições em metros a partir do fim da reta (negativo: antes dele).
+const SEAT = 0.88,
+  /** Duração de cada empurrão ao se arrastar. */
+  PUSH = 0.6,
+  BACK = 0.95,
+  /** Onde ela para para bater na porta. */
+  KNOCK = 0.45;
+export const cue = {
+  /** Início das quatro tomadas da Sessão 06. */
+  start: [0, 5.6, 10.8, 18.4],
+  trip: 3.75,
+  door: 8.75,
+  pound: [8.75, 9.35, 9.85, 10.2],
+  sit: 12.35,
+  crawl: [13.05, 16.05],
+  dark: 16.75,
+  lit: 18.05,
+};
+type Key = [time: number, value: number];
+/** Interpola os pontos em velocidade constante entre eles. */
+const line =
+  (keys: Key[]) =>
+  (t: number): number => {
+    if (t <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i++)
+      if (t < keys[i][0]) {
+        const [a, x] = keys[i - 1],
+          [b, y] = keys[i];
+        return mix(x, y, (t - a) / (b - a));
+      }
+    return keys[keys.length - 1][1];
+  };
+const dash = line([
+  [0, -29],
+  [cue.trip, -12.6],
+  [cue.trip + 0.45, -11.4],
+  [6.1, -11.2],
+  [6.45, -10.4],
+  [cue.door, KNOCK],
+  [11.45, KNOCK],
+  [12.2, -1.7],
+]);
+/** Posição dela na reta. */
+function RUN(t: number) {
+  if (t < cue.sit) return dash(t);
+  if (t < cue.crawl[0]) return -1.7 + 0.3 * ease(t, cue.sit, cue.sit + 0.4);
+  // Arranca e para a cada empurrão.
+  const k = Math.min(cue.crawl[1], t) - cue.crawl[0],
+    n = Math.floor(k / PUSH + 1e-6),
+    pushes = (cue.crawl[1] - cue.crawl[0]) / PUSH;
+  return mix(-1.4, BACK, (n + ease(k - n * PUSH, 0.08, 0.5)) / pushes);
+}
+/** Posição do Sentinel: não corre, mas nunca para. */
+const STALK = line([
+  [0, -35.6],
+  [cue.trip, -18.2],
+  [5.6, -15],
+  [cue.door, -11.6],
+  [10.8, -9.4],
+  [cue.sit, -7.2],
+  [cue.crawl[1], -3.9],
+  [cue.dark, -3.5],
+  [cue.lit, -2.25],
+]);
+/** Lanterna na mão, recuada `back` metros, com o facho aberto. */
+const held = (
+  p: { x: number; z: number },
+  yaw: number,
+  back: number,
+  y: number,
+  pitch: number,
+) => ({
+  x: p.x - Math.sin(yaw) * back + Math.cos(yaw) * 0.28,
+  y: y + 0.6,
+  z: p.z - Math.cos(yaw) * back - Math.sin(yaw) * 0.28,
+  yaw,
+  pitch,
+});
+const clampTo = (s: number, end: number) =>
+  Math.max(0.2, Math.min(end + BACK, s));
+/** Queda: acelera até o chão. */
+const fell = (t: number, from: number, time: number) =>
+  clamp((t - from) / time) ** 2;
+/** Solavanco único: sobe e volta a zero. */
+const hop = (t: number, from: number, time: number) =>
+  t > from && t < from + time ? Math.sin(((t - from) / time) * Math.PI) : 0;
+
+export interface Gate {
+  /** Trecho da reta, lado (1 ou -1), instante e duração da queda. */
+  s: number;
+  side: number;
+  at: number;
+  fall: number;
+}
+/** Uma comporta para cada passagem lateral à frente dela: não há saída. */
+export function gates(track: Track): Gate[] {
+  const out: Gate[] = [],
+    across = Math.abs(track.step) === 1 ? N : 1,
+    count = Math.round(track.length / cell);
+  for (let i = 0; i <= count; i++) {
+    const id = track.from + i * track.step,
+      s = i * cell,
+      rel = s - track.length;
+    if (rel < -27) continue;
+    for (const d of [across, -across]) {
+      if (!open(id + d) || isSealed(id, d)) continue;
+      const p = onTrack(track, s),
+        q = at(id + d),
+        side = Math.sign((q.x - p.x) * p.dz - (q.z - p.z) * p.dx);
+      // Fecha quando ela está quase alcançando; as do fim, um pouco antes.
+      const lead = rel > -10 ? 6.6 : 3.4;
+      let when = 0.4;
+      while (RUN(when) < rel - lead && when < cue.door) when += 0.02;
+      out.push({ s, side, at: when, fall: 0.38 });
+    }
+  }
+  return out;
+}
+
+export interface Leg {
+  kneeY: number;
+  kneeZ: number;
+  footY: number;
+  footZ: number;
+  toe: number;
+}
+/** Medidas das pernas, em metros; Z cresce para a frente dela. */
+export const limb = { thigh: 0.5, shin: 0.5, hipY: 0.15, hipZ: 0.5 };
+/** Uma perna empurra enquanto a outra recolhe. */
+function legAt(now: number, i: number, calm: boolean): Leg {
+  const n = Math.max(0, (now - cue.crawl[0]) / PUSH),
+    moving = now > cue.crawl[0] && now < cue.crawl[1] + (calm ? 0 : 0.7);
+  let footZ = i ? 1.4 : 1.3,
+    lift = 0;
+  if (moving) {
+    // Empurrões alternados; o pé que empurra fica parado no chão.
+    const beat = Math.floor(n),
+      k = n - beat,
+      push = beat % 2 === i,
+      go = ease(k, 0.13, 0.83);
+    footZ = push ? 1.05 + 0.42 * go : 1.47 - 0.42 * go;
+    lift = push ? 0 : 0.09 * Math.sin(go * Math.PI);
+  } else if (n > 0) footZ = i ? 1.36 : 1.2;
+  // Desabada contra a porta, as pernas escorregam para a frente.
+  footZ = mix(footZ, i ? 1.46 : 1.43, ease(now, cue.start[3], cue.start[3] + 0.6));
+  const footY = 0.035 + lift,
+    dy = footY + 0.05 - limb.hipY,
+    dz = footZ - limb.hipZ,
+    d = Math.min(limb.thigh + limb.shin - 0.002, Math.hypot(dy, dz)),
+    bend = Math.acos(d / 2 / limb.thigh),
+    angle = Math.atan2(dy, dz) + bend;
+  return {
+    kneeY: limb.hipY + Math.sin(angle) * limb.thigh,
+    kneeZ: limb.hipZ + Math.cos(angle) * limb.thigh,
+    footY,
+    footZ,
+    // Calcanhar no chão: quanto mais esticada, mais o pé aponta para cima.
+    toe: 0.3 + 1.5 * clamp(footZ - 1.05),
+  };
+}
+
 /** Pose da câmera no instante `t` da tomada `shot`. */
 export function filmPose(
   track: Track,
@@ -88,61 +254,123 @@ export function filmPose(
       lids: 0,
       door: 1,
       foe: Infinity,
+      foeAt: 0,
       strike: -1,
       dread: 0,
       running: false,
     };
   const live = calm ? 0 : 1;
 
-  if (shot <= 2) {
-    // Corrida: olha para trás uma vez e vê quem vem.
-    const from = Math.min(end * 0.55, Math.max(7.6, end - 31)),
-      s = shot === 0 ? mix(from, end - 0.3, clamp(t / 6)) : end - 0.3,
-      p = onTrack(track, s),
-      ahead = Math.atan2(-p.dx, -p.dz);
+  if (shot <= 3) {
+    const now = cue.start[shot] + t,
+      p = onTrack(track, clampTo(end + RUN(now), end)),
+      ahead = Math.atan2(-p.dx, -p.dz),
+      soft = calm ? 0.45 : 1;
     pose.x = p.x;
     pose.z = p.z;
     pose.yaw = ahead;
+    pose.foeAt = clampTo(end + STALK(now), end);
+    pose.foe = clampTo(end + RUN(now), end) - pose.foeAt;
+    const stride = now * 9.4,
+      run = (amount: number) => {
+        pose.running = amount > 0.5;
+        pose.y += live * amount * 0.055 * Math.sin(stride * 2);
+        pose.pitch += -0.05 + live * amount * 0.022 * Math.cos(stride * 2);
+        pose.roll += live * amount * 0.024 * Math.sin(stride);
+        const x = live * amount * 0.09 * Math.sin(stride);
+        pose.x += p.dz * x;
+        pose.z += p.dx * x;
+      };
     if (shot === 0) {
-      const back = ease(t, 1.7, 2.35) - ease(t, 3.35, 3.95),
-        stride = t * 9.4;
-      pose.running = true;
-      pose.yaw += back * 2.94;
-      pose.y += live * 0.055 * Math.sin(stride * 2);
-      pose.pitch = -0.05 + live * 0.022 * Math.cos(stride * 2);
-      pose.roll = live * (0.024 * Math.sin(stride) + back * 0.07);
-      pose.foe = Math.min(s - 0.4, 7.1 - 0.35 * t);
-      pose.dread = 0.55;
+      // Corre, olha para trás, a comporta desce ao lado e ela tropeça.
+      const back = ease(t, 1.35, 1.95) - ease(t, 2.75, 3.2),
+        down = fell(t, cue.trip, 0.42),
+        // No chão, vira a cabeça e vê o quanto ele já chegou.
+        glance = ease(t, 4.55, 4.95);
+      run(1 - ease(t, cue.trip, cue.trip + 0.1));
+      pose.yaw += back * 2.94 + glance * 2.72;
+      pose.y -= (EYE - 0.36) * down + 0.05 * hop(t, cue.trip + 0.42, 0.3);
+      pose.pitch -=
+        soft *
+        (1.05 * ease(t, cue.trip, cue.trip + 0.3) -
+          0.95 * ease(t, cue.trip + 0.4, 4.8));
+      pose.pitch += 0.24 * glance;
+      pose.roll +=
+        live *
+        (back * 0.07 +
+          0.42 * down * (1 - 0.55 * ease(t, 4.4, 4.9)));
+      pose.dread = 0.55 + 0.25 * down;
       pose.black = 1 - ease(t, 0, 0.35);
-      const x = live * 0.09 * Math.sin(stride);
-      pose.x += p.dz * x;
-      pose.z += p.dx * x;
+      const shaken = t - cue.trip - 0.4;
+      if (!calm && shaken > 0 && shaken < 0.45)
+        pose.torch = Math.sin(shaken * 90) > 0 ? 1 : 0.2;
     } else if (shot === 1) {
-      // Fim do corredor: bate na parede, vira, a lanterna morre.
-      pose.yaw += Math.PI * ease(t, 0.55, 1.35);
-      pose.pitch = -0.04 + 0.17 * ease(t, 4.7, 4.9);
-      pose.y -= 0.2 * ease(t, 1.6, 3.6);
-      pose.roll = live * 0.012 * Math.sin(t * 2.3);
-      const pant = live * 0.012 * Math.sin(t * 7.5);
-      pose.y += pant;
-      pose.pitch += pant * 0.6;
-      const fail = t > 2.7 && t < 3.35 ? (Math.sin(t * 61) > 0.2 ? 1 : 0.1) : 1;
-      pose.torch = t < 3.35 ? (calm && t > 2.7 ? 0.4 : fail) : t < 4.95 ? 0 : 1;
-      // No escuro ele encurta a distância toda.
-      const near = Math.min(12.5, end - 1.5);
-      pose.foe =
-        t < 3.35 ? near - 0.95 * t : t < 4.95 ? near - 3.2 - (t - 3.35) : 3.2;
-      pose.dread = t < 4.95 ? 0.35 + 0.1 * t : 1;
+      // Levanta de qualquer jeito, dispara e bate na saída trancada.
+      const up = ease(t, 0.05, 0.85),
+        there = cue.door - cue.start[1];
+      run(ease(t, 0.55, 0.9) * (1 - ease(t, there - 0.12, there)));
+      pose.yaw += 2.72 * (1 - ease(t, 0, 0.55));
+      pose.y -= (EYE - 0.36) * (1 - up);
+      pose.y -= live * 0.07 * hop(t, 0.35, 0.4);
+      pose.pitch += 0.29 * (1 - up);
+      pose.roll += live * 0.19 * (1 - up);
+      for (const at of cue.pound) {
+        const k = hop(now, at, 0.24);
+        pose.x += p.dx * 0.13 * k;
+        pose.z += p.dz * 0.13 * k;
+        pose.pitch -= soft * 0.05 * k;
+        pose.roll += live * 0.03 * k * (at === cue.pound[1] ? -1 : 1);
+      }
+      if (now > cue.door - 0.3) pose.lamp = held(p, ahead, -0.75, 0.95, -0.06);
+      pose.dread = 0.7;
+    } else if (shot === 2) {
+      // Vira, tenta passar por ele, perde a coragem e cai sentada. Recua
+      // empurrando o chão com os pés até encostar na porta.
+      const sit = fell(now, cue.sit, 0.4),
+        crawl = now >= cue.crawl[0] && now < cue.crawl[1];
+      pose.yaw += Math.PI * ease(t, 0.1, 0.65);
+      run(0.8 * ease(t, 0.65, 0.85) * (1 - ease(t, 1.35, 1.6)));
+      pose.running = false;
+      pose.y -= (EYE - SEAT) * sit - 0.05 * hop(now, cue.sit + 0.4, 0.28);
+      pose.pitch +=
+        0.04 - 0.2 * ease(now, cue.sit + 0.35, cue.crawl[0]) +
+        soft * 0.3 * hop(now, cue.sit + 0.05, 0.6);
+      // Largada no chão, a lanterna abre o facho sobre as pernas e ele.
+      if (t < 0.35) pose.lamp = held(p, ahead, -0.75, 0.95, -0.06);
+      else if (now > cue.sit + 0.2)
+        pose.lamp = held(p, ahead + Math.PI, -0.25, 0.62 + pose.y * 0.5, -0.1);
+      pose.roll += live * 0.1 * hop(now, cue.sit, 0.7);
+      if (crawl) {
+        const beat = ((now - cue.crawl[0]) / PUSH) * Math.PI;
+        pose.y += live * 0.045 * Math.abs(Math.sin(beat));
+        pose.roll += live * 0.055 * Math.sin(beat);
+        pose.yaw += live * 0.045 * Math.sin(beat);
+      }
+      const hit = hop(now, cue.crawl[1], 0.3);
+      pose.pitch += soft * 0.07 * hit;
+      pose.y += live * 0.012 * Math.sin(now * 7.5) * (0.3 + sit);
+      pose.pitch += 0.25 * ease(now, cue.dark, cue.lit);
+      const dying = now > cue.dark - 0.7 && now < cue.dark;
+      pose.torch =
+        now >= cue.dark && now < cue.lit
+          ? 0
+          : dying
+            ? calm
+              ? 0.4
+              : Math.sin(t * 61) > 0.2
+                ? 1
+                : 0.1
+            : 1;
+      pose.dread = now < cue.lit ? 0.5 + 0.07 * t : 1;
     } else {
-      // Caída de lado, com a lanterna rolando no chão.
-      const tip = 1 - ease(t, 0, 0.32);
-      pose.yaw += Math.PI + 0.1;
-      pose.y = 0.34 + 0.9 * tip;
-      pose.roll = live * (0.4 - 0.3 * tip);
-      pose.pitch = 0.4 - 0.25 * tip + 0.1 * ease(t, 1.3, 2.3);
-      pose.foe = 3.9 - 0.75 * ease(t, 0.3, 1.5);
+      // A lanterna cai da mão; ela escorrega na porta e ele ergue a marreta.
+      const slump = ease(t, 0, 0.5);
+      pose.yaw += Math.PI + 0.1 * slump;
+      pose.y = mix(SEAT, 0.5, slump);
+      pose.roll = live * 0.3 * slump;
+      pose.pitch = 0.13 + 0.17 * slump + 0.1 * ease(t, 1.3, 2.3);
       pose.dread = 0.9;
-      // Ergue a marreta, segura no alto e desce; o corte vem antes do impacto.
+      // Ergue, segura no alto e desce; o corte vem antes do impacto.
       pose.strike =
         t < 1.35
           ? -1
@@ -158,12 +386,17 @@ export function filmPose(
         pitch: 0.52,
       };
     }
+    if (now > cue.sit + 0.1 && !pose.black)
+      pose.legs = {
+        yaw: ahead + Math.PI,
+        pair: [0, 1].map((i) => legAt(now, i, calm)),
+      };
     return pose;
   }
 
   const home = at(start),
     face = home.z + cell / 2;
-  if (shot === 3) {
+  if (shot === 4) {
     pose.x = home.x;
     pose.z = face + 1.15;
     pose.black = 1;

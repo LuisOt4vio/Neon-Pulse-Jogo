@@ -467,7 +467,7 @@ export class AudioEngine {
   introCue(shot: number) {
     const now = this.c.currentTime;
     this.wind.gain.setTargetAtTime(
-      [0.2, 0.3, 0.16, 0, 0.1][shot] ?? 0,
+      [0.2, 0.24, 0.3, 0.16, 0, 0.1][shot] ?? 0,
       now,
       0.08,
     );
@@ -478,16 +478,30 @@ export class AudioEngine {
     this.stopScore();
     this.near.gain.setTargetAtTime(0, now, 0.02);
     this.dread.gain.setTargetAtTime(
-      [0.16, 0.2, 0.24, 0, 0.05][shot] ?? 0,
+      [0.16, 0.18, 0.2, 0.24, 0, 0.05][shot] ?? 0,
       now,
-      shot === 3 ? 0.02 : 0.3,
+      shot === 4 ? 0.02 : 0.3,
     );
     if (shot === 0) this.tone(92, 38, 1.5, 0.37);
-    if (shot === 3) this.quietLoops();
+    if (shot === 4) this.quietLoops();
   }
   /** Golpes e batimentos da abertura. */
-  filmHit(kind: "wall" | "fall" | "blow" | "heart" | "flat") {
+  filmHit(
+    kind: "wall" | "slam" | "scuff" | "fall" | "blow" | "heart" | "flat",
+  ) {
     switch (kind) {
+      case "slam":
+        // Comporta de aço batendo no piso: pancada grave e ressonância.
+        this.tone(88, 30, 0.6, 0.6);
+        this.tone(412, 176, 0.42, 0.13, "square");
+        this.tone(1130, 640, 0.3, 0.05, "triangle", 0.02);
+        this.hiss(1500, 0.22, 0.42);
+        break;
+      case "scuff":
+        // Pano e pele arrastando no chão.
+        this.hiss(620, 0.3, 0.17);
+        this.hiss(1800, 0.14, 0.07);
+        break;
       case "wall":
         this.tone(140, 48, 0.32, 0.42, "triangle");
         this.hiss(900, 0.16, 0.3);

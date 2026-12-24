@@ -6,7 +6,16 @@ import { memories, unlocked, remember } from "./memories";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
 import { poseAt, shots, type IntroClock } from "./prologue";
-import { chaseTrack, onTrack, type FilmPose, type Track } from "./coldOpen";
+import {
+  chaseTrack,
+  cue as story,
+  gates,
+  onTrack,
+  type FilmPose,
+  type Gate,
+  type Track,
+} from "./coldOpen";
+import { filmSet, type FilmSet } from "./filmSet";
 import { panel, FieldMap } from "./records";
 import { protocol, Probes } from "./protocols";
 import {
@@ -535,6 +544,8 @@ export class GameScene {
     lids: 0,
   };
   private track06?: Track;
+  private gates06: Gate[] = [];
+  private set06?: FilmSet;
   private film?: FilmPose;
   private filmAt = 0;
   private nextHint = 0;
@@ -679,6 +690,7 @@ export class GameScene {
   };
   private setup() {
     this.film = undefined;
+    this.strike06();
     this.audio?.voice();
     this.audio?.resetRoomAudio();
     this.access.setFloor(this.floor);
@@ -1389,6 +1401,10 @@ export class GameScene {
           lids: 0,
         });
         this.track06 = chaseTrack();
+        this.gates06 = gates(this.track06);
+        this.strike06();
+        this.set06 = filmSet(this.track06);
+        this.scene.add(this.set06.group);
         this.filmAt = -1;
         this.ui.torch = false;
       } else this.arrive();
@@ -3360,16 +3376,12 @@ export class GameScene {
     this.ui.act = pose.dread > 0 ? 1 : 0;
     this.ui.torch = pose.torch > 0.02;
     this.entry.hold(pose.door);
+    this.set06?.pose(elapsed, pose);
     f.next = -1;
     if (Number.isFinite(pose.foe)) {
       const p = f.root.position,
-        to = onTrack(track, Math.max(0.2, track.length - 0.3 - pose.foe)),
+        to = onTrack(track, pose.foeAt),
         chase = onTrack(track, 0);
-      // Na corrida a distância é até a câmera, que ainda está no meio da reta.
-      if (pose.running) {
-        to.x = pose.x - chase.dx * pose.foe;
-        to.z = pose.z - chase.dz * pose.foe;
-      }
       const moved = Math.hypot(to.x - p.x, to.z - p.z);
       p.set(to.x, 1.52, to.z);
       f.next = index(to.x, to.z);
@@ -3380,7 +3392,9 @@ export class GameScene {
       const drive = dt > 0 ? Math.min(1, step / (dt * 4)) : 0;
       f.state.drive += (drive - f.state.drive) * (1 - Math.exp(-dt * 9));
       f.state.voice =
-        (elapsed > 2 && elapsed < 3.6) || (elapsed > 11 && elapsed < 13.4)
+        (elapsed > 1.6 && elapsed < 3.1) ||
+        (elapsed > story.sit - 0.6 && elapsed < story.sit + 0.9) ||
+        (elapsed > story.lit && elapsed < story.lit + 2.2)
           ? 0.6 + 0.4 * Math.abs(Math.sin(elapsed * 9))
           : 0;
     }
@@ -3391,36 +3405,49 @@ export class GameScene {
         if (Math.floor(elapsed / beat) !== Math.floor(before / beat))
           audio.step("run");
       }
-      audio.breathing(pose.running, elapsed < 11.7 ? 0.95 : 0, dt);
+      audio.breathing(pose.running, elapsed < story.start[3] ? 0.95 : 0, dt);
       audio.drag(
         Number.isFinite(pose.foe) ? (f.state.scrape ?? 0) : 0,
         Math.min(pose.foe, 20),
         0,
         false,
       );
-      if (cue(1.9)) audio.monster(0, 0, "roar", 5, 0, false);
-      if (cue(6.25)) audio.filmHit("wall");
-      if (cue(8.72) || cue(9.02)) audio.click();
-      if (cue(10.95)) {
+      if (cue(1.6)) audio.monster(0, 0, "roar", 5, 0, false);
+      for (const g of this.gates06)
+        if (cue(g.at + g.fall)) audio.filmHit("slam");
+      if (cue(story.trip + 0.38)) audio.filmHit("fall");
+      for (const at of story.pound) if (cue(at)) audio.filmHit("wall");
+      if (cue(story.sit - 0.6)) audio.monster(0, 0, "roar", 4, 0, false);
+      if (cue(story.sit + 0.38)) audio.filmHit("fall");
+      for (let at = story.crawl[0] + 0.08; at < story.crawl[1]; at += 0.6)
+        if (cue(at)) audio.filmHit("scuff");
+      if (cue(story.crawl[1])) audio.filmHit("wall");
+      if (cue(story.dark - 0.6) || cue(story.dark - 0.3)) audio.click();
+      if (cue(story.lit)) {
         audio.monster(0, 0, "roar", 1.6, 0, false);
         audio.spark();
       }
-      if (cue(11.72)) audio.filmHit("fall");
-      if (cue(14.5)) audio.filmHit("blow");
+      if (cue(story.start[3] + 0.1)) audio.filmHit("scuff");
+      if (cue(story.start[3] + 2.8)) audio.filmHit("blow");
       // No escuro, um coração que para e outro que começa.
-      for (const at of [15.4, 16.5]) if (cue(at)) audio.filmHit("heart");
-      if (cue(17.3)) audio.filmHit("flat");
-      for (const at of [18.5, 19.3, 20.1, 20.9, 21.7])
+      for (const at of [22.2, 23.3]) if (cue(at)) audio.filmHit("heart");
+      if (cue(24.1)) audio.filmHit("flat");
+      for (const at of [25.3, 26.1, 26.9, 27.7, 28.5])
         if (cue(at)) audio.filmHit("heart");
-      if (cue(23.7)) audio.door();
-      for (const at of [25.1, 25.8, 26.5, 27.2])
+      if (cue(30.5)) audio.door();
+      for (const at of [31.9, 32.6, 33.3, 34])
         if (cue(at)) audio.step("sneak");
     }
     this.hidden = false;
     this.render();
   }
+  private strike06() {
+    this.set06?.dispose();
+    this.set06 = undefined;
+  }
   private leaveFilm() {
     this.film = undefined;
+    this.strike06();
     this.time = this.yaw = this.pitch = this.stride = this.pressure = 0;
     this.torchAt = -1;
     this.pos = { ...at(start) };

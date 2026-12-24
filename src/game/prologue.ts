@@ -1,4 +1,4 @@
-import { filmPose, type FilmPose, type Track } from "./coldOpen.ts";
+import { cue, filmPose, type FilmPose, type Track } from "./coldOpen.ts";
 
 export interface Shot {
   start: number;
@@ -18,31 +18,37 @@ const cut = (
 /** Os últimos segundos da Sessão 06 e os primeiros da 07. */
 export const shots: Shot[] = [
   cut(
-    [0, 6],
+    [cue.start[0], cue.start[1]],
     "SESSÃO 06",
     "KAI",
-    "Íris! A porta não abre! Ele tá atrás de mim!",
+    "Íris! Tá fechando tudo! Ele tá atrás de mim!",
   ),
   cut(
-    [6, 11.7],
+    [cue.start[1], cue.start[2]],
+    "SESSÃO 06",
+    "KAI",
+    "Abre! Abre! Íris, a porta não abre!",
+  ),
+  cut(
+    [cue.start[2], cue.start[3]],
     "SESSÃO 06",
     "KAI",
     "Fala pra próxima não correr. Ele escuta.",
   ),
   cut(
-    [11.7, 15],
+    [cue.start[3], 21.8],
     "SENTINEL",
     "ARCONTE",
     "Volte para a cama. Você está segura.",
   ),
   cut(
-    [15, 19.6],
+    [21.8, 26.4],
     "PULSE",
     "PULSE",
     "SESSÃO 06 ENCERRADA. ACORDANDO A PRÓXIMA.",
   ),
   cut(
-    [19.6, 28.2],
+    [26.4, 35],
     "ÍRIS",
     "ÍRIS",
     "Oi. A gente não se conhece. Meu nome é Íris. Levanta devagar e não faz barulho.",
