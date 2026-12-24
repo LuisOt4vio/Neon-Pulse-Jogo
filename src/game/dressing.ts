@@ -20,7 +20,11 @@ import { nearby } from "./hardware";
 import { mixSeed, seeded } from "./variation";
 import type { Lamp } from "./lamps";
 import { propDeck } from "./propDeck";
-import { propCards, propKit, type PropName } from "./props";
+import { paint } from "./paint";
+import { propCards, propKit, type PropName, type Tools } from "./props";
+import { badgePlan, mounts } from "./badgePlan";
+import { badgeStand } from "./badgeStands";
+import type { BadgeSpot } from "./badges";
 
 // Tudo o que faz um andar parecer abandonado às pressas: portas soldadas,
 // paredes arrombadas, macas, sacos, recados. Vira duas malhas por andar
@@ -28,39 +32,6 @@ import { propCards, propKit, type PropName } from "./props";
 const steps = [-N, 1, N, -1];
 const H = 4.15;
 type Random = () => number;
-export const shade = (hex: number) => new T.Color(hex);
-export const paint = {
-  steel: shade(0x59646a),
-  dark: shade(0x22282c),
-  rust: shade(0x3f2a1e),
-  cloth: shade(0x5e5b4d),
-  bag: shade(0x262e2c),
-  bagEdge: shade(0x39423f),
-  flesh: shade(0x4a1c17),
-  vein: shade(0x2a0b0c),
-  bone: shade(0x6f6248),
-  cable: shade(0x14181b),
-  copper: shade(0x57402c),
-  paper: shade(0x6f6853),
-  card: shade(0x54452f),
-  screen: shade(0x33443f),
-  skin: shade(0x6b5d50),
-  gown: shade(0x4d5a56),
-  strap: shade(0x33261a),
-  green: shade(0x24382e),
-  glass: shade(0x4a5a5a),
-  plastic: shade(0x4b4a42),
-  locker: shade(0x34423f),
-  dress: shade(0x5a2a2c),
-  doll: shade(0x85776a),
-  hair: shade(0x1b130e),
-  wax: shade(0x7a705a),
-  flame: shade(0xffa244),
-  glow: shade(0xff2a18),
-  hazard: shade(0x6b5320),
-  black: shade(0x050607),
-  torn: shade(0x343b3e),
-};
 const messages = [
   ["ACORDA", "NÃO É SONHO", "ELE CHAMA DE CUIDADO", "CAMA 07"],
   ["RESPIRA BAIXO", "ELE OUVE", "FICA QUIETA", "QUANTAS SOMOS?"],
@@ -570,6 +541,8 @@ export type Dressing = {
   decals: T.BufferGeometry;
   map: T.CanvasTexture;
   murals: Mural[];
+  /** Onde cada crachá está pendurado, por célula. */
+  badges: Map<number, BadgeSpot>;
   update: (visible: Uint8Array) => void;
 };
 
@@ -840,7 +813,7 @@ export function dressing(
     .map((w) => ({ w, k: random() }))
     .sort((a, b) => a.k - b.k)
     .map(({ w }) => w);
-  const kit = propKit({
+  const tools: Tools = {
     level,
     random,
     r,
@@ -851,10 +824,41 @@ export function dressing(
     mural,
     flat,
     message: () => words.pop() ?? "say0",
-  });
-  const deal = propDeck(propCards(level), random, distance);
-  const used = new Set<number>();
-  const quota = Math.round(walls.length * (lean ? 0.14 : 0.19));
+  };
+  const kit = propKit(tools);
+  // ---- Crachás: o suporte vem antes, e a célula dele não recebe outra coisa.
+  const plan = badgePlan(level, seed),
+    badges = new Map<number, BadgeSpot>();
+  for (const site of plan) {
+    if (mounts[site.kind].wall) onWall(site.cell, site.step);
+    else onFloor(site.cell, site.step);
+    const lamp = lamps.find((l) => l.cell === site.cell);
+    const spot = badgeStand(site, tools, kit, cocoon, !!lamp),
+      angle = Math.atan2(place.elements[8], place.elements[0]),
+      at = new T.Vector3(...spot.at).applyMatrix4(place);
+    badges.set(site.cell, {
+      ...spot,
+      cell: site.cell,
+      kind: site.kind,
+      x: at.x,
+      y: at.y,
+      z: at.z,
+      yaw: angle + spot.turn,
+      phase: (site.roll % 6283) / 1000,
+    });
+  }
+  const busy = (name: string) =>
+    plan.some((p) =>
+      p.kind === "corpse" ? name === "seated" : p.kind === "arm" && name === "wallArm",
+    );
+  const deal = propDeck(
+    propCards(level).filter(([name]) => !busy(name)),
+    random,
+    distance,
+  );
+  const used = new Set<number>(badges.keys());
+  const quota =
+    Math.round(walls.length * (lean ? 0.14 : 0.19)) + badges.size;
   for (const { id, step } of walls) {
     if (used.size >= quota) break;
     // Um conjunto por célula, para o corredor respirar entre um e outro.
@@ -871,6 +875,7 @@ export function dressing(
     if (
       hang.length < 1 + Math.floor(level / 2) &&
       !skip.has(id) &&
+      !badges.has(id) &&
       neighbors[id].length >= 3 &&
       random() < 0.12 &&
       hang.every((q) => distance(id, q) >= 9)
@@ -882,6 +887,9 @@ export function dressing(
     place = new T.Matrix4()
       .makeRotationY(r(0, 6))
       .setPosition(p.x + r(-1, 1), 0, p.z + r(-1, 1));
+    cocoon();
+  }
+  function cocoon() {
     // Os pés ficam a 2 m: dá para passar por baixo, e é essa a ideia.
     const g = new T.CapsuleGeometry(0.21, 1.05, 4, 9, 12);
     const pos = g.attributes.position;
@@ -976,6 +984,7 @@ export function dressing(
     solid: a.geometry,
     decals: b.geometry,
     murals,
+    badges,
     map: atlas(level, lean ? 0.5 : 1),
     update(visible) {
       a.update(visible);

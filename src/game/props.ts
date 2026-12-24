@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Card } from "./propDeck";
-import { paint, shade, type Tile } from "./dressing";
+import type { Tile } from "./dressing";
+import { paint, shade } from "./paint";
 
 type Turn = [number, number, number];
 export type Tools = {
@@ -403,12 +404,11 @@ export function propKit(tools: Tools) {
       );
     pool(x - 0.4, 0.66, 0.7);
   };
-  const seated = () => {
+  const seated = (x = r(-0.7, 0.7)) => {
     // Largado contra a parede: tronco escorregado, queixo no peito, cabelo
     // sobre o rosto e a barriga aberta. Cada um cai para um lado, com uma perna
     // dobrada e, às vezes, um braço ainda erguido pelos cabos.
-    const x = r(-0.7, 0.7),
-      lean = r(0.05, 0.16) * (r(0, 1) < 0.5 ? -1 : 1),
+    const lean = r(0.05, 0.16) * (r(0, 1) < 0.5 ? -1 : 1),
       hung = r(0, 1) < 0.5,
       fold = lean > 0 ? 1 : -1;
     const hip: Turn = [x, 0.15, 0.5],
@@ -538,6 +538,7 @@ export function propKit(tools: Tools) {
         6,
       );
     mural("drip", neck[0], 1.15, 0.8, 1.3, 0, 0.8);
+    return neck;
   };
   const remains = () => {
     // Costelas e crânio limpos demais.
@@ -1355,7 +1356,7 @@ export function propKit(tools: Tools) {
     tally,
     watched,
     portraits,
-  } satisfies Record<string, () => void>;
+  } satisfies Record<string, () => unknown>;
 }
 export type PropName = keyof ReturnType<typeof propKit>;
 type Theme = readonly (readonly [PropName, number, number])[];

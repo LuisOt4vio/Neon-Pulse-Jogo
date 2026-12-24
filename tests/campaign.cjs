@@ -193,7 +193,12 @@ async function campaign(expected) {
       g.keys.clear();
       check(g.log.burned & (1 << n), "sobrecarga");
     }
+    check(
+      [...g.remaining].every((id) => g.badges.spot(id)),
+      "todo crachá preso em algum lugar",
+    );
     for (const id of [...g.remaining]) if (g.remaining.has(id)) walk(id);
+    check(g.badges.grab, "a mão da Kai pega o crachá");
     check(
       g.ui.reinforced &&
         g.hunters[1].next >= 0 &&
@@ -898,7 +903,57 @@ async function audioAssets(page) {
   }
   assert.notEqual(mix.timings[0][1], mix.timings[1][1]);
 }
-async function run() {
+// Cada parte abre o próprio navegador; juntas, fazem a verificação inteira.
+const parts = {
+  async inicio(page) {
+    await audioAssets(page);
+    console.log(
+      "OK ambiente por posição, recuperação do pulso e grito sincronizado",
+    );
+    await endings(page, ["solitary", "echo_ghost"]);
+  },
+  finais: (page) => endings(page, ["silent_reset", "rebirth"]),
+  async cena(page) {
+    await page.evaluate(pursuit);
+    console.log("OK patrulha, reforço, captura e retry nos sete andares");
+    await page.evaluate(captureApproaches);
+    console.log(
+      "OK captura pelos quatro ângulos nos sete andares e bloqueio pela quina",
+    );
+    await keypad(page);
+    console.log("OK teclado do elevador: Tab, código errado e Esc");
+    const profiles = await page.evaluate(renderProfiles);
+    assert.deepEqual(
+      profiles.map((p) => p.size),
+      [256, 512, 1024],
+    );
+    assert.ok(
+      profiles[0].roof > 20 &&
+        profiles[1].roof > profiles[0].roof &&
+        profiles[2].roof > profiles[1].roof,
+      JSON.stringify(profiles),
+    );
+    console.log(
+      "OK alcance do teto por qualidade",
+      profiles.map((p) => p.roof.toFixed(1)).join(" / "),
+    );
+    await page.evaluate(fieldMapAndGate);
+    console.log("OK elevador distante e croqui em exploração");
+    await page.evaluate(rackCorners);
+    console.log(
+      "OK racks dos dois lados da quina, UV e WebGL nos sete andares e três qualidades",
+    );
+    await page.evaluate(frameClarity);
+    console.log("OK suavização, framebuffer e caminho leve");
+  },
+};
+async function endings(page, names) {
+  for (const ending of names) {
+    await page.evaluate(campaign, ending);
+    console.log("OK", ending);
+  }
+}
+async function run(part) {
   const browser = await chromium.launch({
     channel: process.env.NP_BROWSER || "msedge",
     args: ["--enable-unsafe-swiftshader"],
@@ -932,57 +987,18 @@ async function run() {
         .find((e) => e.name.includes("/game/capture.ts")).name;
     });
     await pauseAndVideo(page);
-    console.log("OK Esc, foco da pausa, F2 e rádio da Kai");
-    await audioAssets(page);
-    console.log(
-      "OK ambiente por posição, recuperação do pulso e grito sincronizado",
-    );
-    for (const ending of [
-      "solitary",
-      "echo_ghost",
-      "silent_reset",
-      "rebirth",
-    ]) {
-      await page.evaluate(campaign, ending);
-      console.log("OK", ending);
-    }
-    await page.evaluate(pursuit);
-    console.log("OK patrulha, reforço, captura e retry nos sete andares");
-    await page.evaluate(captureApproaches);
-    console.log(
-      "OK captura pelos quatro ângulos nos sete andares e bloqueio pela quina",
-    );
-    await keypad(page);
-    console.log("OK teclado do elevador: Tab, código errado e Esc");
-    const profiles = await page.evaluate(renderProfiles);
-    assert.deepEqual(
-      profiles.map((p) => p.size),
-      [256, 512, 1024],
-    );
-    assert.ok(
-      profiles[0].roof > 20 &&
-        profiles[1].roof > profiles[0].roof &&
-        profiles[2].roof > profiles[1].roof,
-      JSON.stringify(profiles),
-    );
-    console.log(
-      "OK alcance do teto por qualidade",
-      profiles.map((p) => p.roof.toFixed(1)).join(" / "),
-    );
-    await page.evaluate(fieldMapAndGate);
-    console.log("OK elevador distante e croqui em exploração");
-    await page.evaluate(rackCorners);
-    console.log(
-      "OK racks dos dois lados da quina, UV e WebGL nos sete andares e três qualidades",
-    );
-    await page.evaluate(frameClarity);
-    console.log("OK suavização, framebuffer e caminho leve");
+    if (part === parts.inicio)
+      console.log("OK Esc, foco da pausa, F2 e rádio da Kai");
+    await part(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
 }
-run().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// Sem argumento, roda tudo ao mesmo tempo: node tests/campaign.cjs [parte...]
+const chosen = process.argv.slice(2);
+for (const name of chosen.length ? chosen : Object.keys(parts))
+  run(parts[name]).catch((error) => {
+    console.error(name, error);
+    process.exitCode = 1;
+  });

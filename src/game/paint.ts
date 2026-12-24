@@ -1,0 +1,36 @@
+import * as T from "three";
+
+// Tintas dos objetos de cena: sujas e escuras, para a lanterna revelar.
+export const shade = (hex: number) => new T.Color(hex);
+export const paint = {
+  steel: shade(0x59646a),
+  dark: shade(0x22282c),
+  rust: shade(0x3f2a1e),
+  cloth: shade(0x5e5b4d),
+  bag: shade(0x262e2c),
+  bagEdge: shade(0x39423f),
+  flesh: shade(0x4a1c17),
+  vein: shade(0x2a0b0c),
+  bone: shade(0x6f6248),
+  cable: shade(0x14181b),
+  copper: shade(0x57402c),
+  paper: shade(0x6f6853),
+  card: shade(0x54452f),
+  screen: shade(0x33443f),
+  skin: shade(0x6b5d50),
+  gown: shade(0x4d5a56),
+  strap: shade(0x33261a),
+  green: shade(0x24382e),
+  glass: shade(0x4a5a5a),
+  plastic: shade(0x4b4a42),
+  locker: shade(0x34423f),
+  dress: shade(0x5a2a2c),
+  doll: shade(0x85776a),
+  hair: shade(0x1b130e),
+  wax: shade(0x7a705a),
+  flame: shade(0xffa244),
+  glow: shade(0xff2a18),
+  hazard: shade(0x6b5320),
+  black: shade(0x050607),
+  torn: shade(0x343b3e),
+};

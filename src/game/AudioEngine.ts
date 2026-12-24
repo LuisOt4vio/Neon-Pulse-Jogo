@@ -775,6 +775,31 @@ export class AudioEngine {
     this.tone(f * 1.5, f * 1.5, 0.66, 0.1, "sine", 0.045);
     this.tone(f * 2, f * 2, 0.27, 0.06, "sine", 0.08);
   }
+  /**
+   * Crachá arrancado: a mão alcança, o cordão arrebenta, a presilha estala e o
+   * cartão vai para o bolso. `kin`: ela demora olhando antes de guardar.
+   */
+  badge(kin: boolean) {
+    const out = this.bodyOut,
+      stow = kin ? 1.5 : 0.56;
+    this.hiss(900, 0.14, 0.09, 0, out);
+    this.hiss(1500, 0.07, 0.34, 0.17, out);
+    this.hiss(4300, 0.045, 0.42, 0.185, out);
+    this.tone(210, 96, 0.07, 0.16, "triangle", 0.18, out);
+    this.tone(2350, 1500, 0.022, 0.06, "square", 0.25, out);
+    this.hiss(5600, 0.03, 0.16, 0.25, out);
+    this.tone(1720, 1180, 0.018, 0.04, "square", 0.3, out);
+    this.hiss(620, 0.17, 0.11, stow, out);
+    this.hiss(1250, 0.1, 0.06, stow + 0.06, out);
+  }
+  /** A isca do Mímico some: o fio corre e o crachá bate no teto. */
+  yank() {
+    const out = this.monsterOut;
+    this.hiss(3200, 0.2, 0.2, 0.05, out);
+    this.hiss(1400, 0.3, 0.24, 0.05, out);
+    this.tone(120, 52, 0.12, 0.34, "sine", 0.31, out);
+    this.hiss(2600, 0.05, 0.3, 0.31, out);
+  }
   codec() {
     this.tone(1060, 1170, 0.07, 0.08);
     this.tone(1450, 1430, 0.115, 0.054, "sine", 0.085);

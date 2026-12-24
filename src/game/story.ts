@@ -2,7 +2,7 @@ export const wakeUp =
   "Kai… você acordou dentro da rede PULSE. Essas paredes são memórias.";
 export const firstFragment: Line = [
   "ÍRIS",
-  "Esses cartões são pedaços de quem passou antes de você. Junta todos e a credencial do elevador acende. Se o Firewall vier, apaga a lanterna e dobra a esquina devagar.",
+  "Esse crachá era de alguém que passou por aqui antes de você. Junta todos e o elevador aceita a sua mão. Se o Firewall vier, apaga a lanterna e dobra a esquina devagar.",
 ];
 export const checkpoint = "np-maze-floor-v2";
 const sessionKey = "np-maze-session-v2";
@@ -171,13 +171,28 @@ const iris = "ÍRIS",
   echo = "THE ECHO",
   maya = "MAYA",
   archon = "ARCONTE";
+/**
+ * O que se diz quando a Kai pega um crachá com o rosto dela. A chave é a foto
+ * (FACES, em badgePlan.ts): 20 a 25 são as Sessões 01 a 06; 26, a de agora.
+ */
+export const ownFace: Record<number, Line[]> = {
+  20: [[kai, "Sessão 01. A primeira de todas."]],
+  21: [[kai, "Mais uma. O mesmo risco, no mesmo lugar."]],
+  24: [[kai, "Essa também chegou até aqui."]],
+  25: [
+    [kai, "Íris, esse crachá tem o meu rosto. Riscado."],
+    [iris, "Não é o seu. É de uma das outras."],
+    [kai, "Quantas outras?"],
+  ],
+  26: [[kai, "Esse é o meu. “Em uso.”"]],
+};
 export const beats: Line[][] = [
   [
     [sys, "REINICIALIZAÇÃO NEURAL CONCLUÍDA. K-09 / INTEGRIDADE 12%."],
     [iris, wakeUp],
     [sys, "SESSÃO 06 ENCERRADA HÁ 4 MINUTOS."],
     [kai, "A porta de onde eu saí tá toda arranhada."],
-    [iris, "Não olha pra porta. Pega um daqueles cartões. Depois eu te conto."],
+    [iris, "Não olha pra porta. Pega aquele crachá. Quem usava não vai sentir falta."],
   ],
   [
     [kai, "Os cabos tão quentes. Parece que tem alguém respirando dentro deles."],
@@ -187,9 +202,6 @@ export const beats: Line[][] = [
   ],
   [
     [maya, "Se alguém estiver ouvindo… as cópias sabem que existem. Elas contam os leitos."],
-    [kai, "Íris, esse crachá tem o meu rosto. Riscado."],
-    [iris, "Não é o seu. É de uma das outras."],
-    [kai, "Quantas outras?"],
   ],
   [
     [echo, "Você voltou. De novo."],

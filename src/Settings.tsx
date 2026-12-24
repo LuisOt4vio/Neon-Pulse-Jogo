@@ -666,7 +666,7 @@ export default function Settings({
                   </dd>
                 </div>
                 <div>
-                  <dt>Pedir ajuda para achar a próxima memória</dt>
+                  <dt>Pedir ajuda para achar o próximo crachá</dt>
                   <dd>
                     <Key>T</Key>
                   </dd>

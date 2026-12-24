@@ -74,12 +74,12 @@ export default function StopScreen({
           <p>Quem está aqui: {level.name}</p>
           <div>
             <p>
-              Memórias, {ui.count} de {level.quota}
+              Crachás, {ui.count} de {level.quota}
             </p>
             <Tally
               count={ui.count}
               total={level.quota}
-              label={`${ui.count} de ${level.quota} memórias`}
+              label={`${ui.count} de ${level.quota} crachás`}
             />
           </div>
           <p>Gravações salvas: {recordCount(ui.evidence)} de 7</p>

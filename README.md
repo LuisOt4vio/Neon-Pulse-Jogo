@@ -27,8 +27,8 @@ Abra <http://127.0.0.1:5178> e clique em **Nova campanha**. No PowerShell, se `n
 
 Em cada andar:
 
-1. **Junte os cartões de memória.** São 8 no primeiro andar e 20 no último.
-2. **Resolva a task.** Com os cartões completos, uma caixa de manutenção acende em algum ponto do mapa. Ao terminar, ela mostra o código do elevador.
+1. **Pegue os crachás de quem morreu ali.** São 8 no primeiro andar e 20 no último. Eles pendem de cabos e ganchos, estão pregados na parede ou ainda no pescoço do dono. Passe perto e Kai pega sozinha. No escuro, procure a luzinha verde piscando.
+2. **Resolva a task.** Com todos os crachás, uma caixa de manutenção acende em algum ponto do mapa. Ao terminar, ela mostra o código do elevador.
 3. **Digite o código** de quatro dígitos no painel ao lado do elevador.
 4. **Entre na cabine e desça.**
 
@@ -48,11 +48,11 @@ O mapa muda a cada campanha nova: passagens, portas lacradas, lâmpadas e objeto
 | 6 | Núcleo | Ceifador | Fios e disjuntores | Ele fecha o cerco; mude de direção |
 | 7 | Coração | Arconte | Sequência longa | Alterna pulso, arrancada e silêncio |
 
-Quando você já tem boa parte dos cartões, um segundo Firewall entra no andar.
+Quando você já tem boa parte dos crachás, um segundo Firewall entra no andar.
 
 ### Memórias e finais
 
-Cada andar tem um rack âmbar com uma memória opcional. Sintonize a onda para recuperá-la ou sobrecarregue o rack para apagá-la. Apagar devolve o fôlego e recolhe até dois cartões, mas atrai os Firewalls. Essas escolhas decidem o final.
+Cada andar tem um rack âmbar com uma memória opcional. Sintonize a onda para recuperá-la ou sobrecarregue o rack para apagá-la. Apagar devolve o fôlego e dispensa até dois crachás, mas atrai os Firewalls. Essas escolhas decidem o final.
 
 Ao pegar o elevador, a memória recuperada naquele andar passa como uma cena animada, vista pelos olhos de quem a viveu. Clique para avançar ou segure Espaço para pular.
 
@@ -144,6 +144,7 @@ Por onde começar em `src/game`:
 - `story.ts`: diálogos, memórias e a escolha do final.
 - `recall.ts` e `recallSets.ts`: roteiro e encenação das memórias; `cabinSet.ts` é a cabine do elevador.
 - `props.ts`, `dressing.ts` e `lamps.ts`: objetos, marcas nas paredes e iluminação.
+- `badgePlan.ts`, `badgeStands.ts` e `badges.ts`: onde fica cada crachá, no que ele está preso e a mão de Kai.
 - `sculpt.ts`: a escultura dos corpos; `hound.ts` é o Interceptor e `waifBody.ts`, a criança.
 
 ## Próximos passos
@@ -155,4 +156,4 @@ Por onde começar em `src/game`:
 
 Criado por **Luís Otávio** ([@LuisOt4vio](https://github.com/LuisOt4vio)).
 
-As imagens das memórias são quadros das cenas do próprio jogo. As texturas de base foram geradas com Higgsfield, e as vozes, com ElevenLabs. Os detalhes estão em `assets.json`, que ainda lista a origem das ilustrações antigas das memórias.
+As imagens das memórias são quadros das cenas do próprio jogo. As texturas de base foram geradas com Higgsfield, e as vozes, com ElevenLabs. Os detalhes estão em `assets.json`, que ainda lista a origem das ilustrações antigas das memórias; duas delas viraram fotos de crachá.

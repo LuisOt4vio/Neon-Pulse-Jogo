@@ -24,7 +24,7 @@ const NOTES: Record<string, string> = {
 function objective(ui: HUD) {
   if (ui.objective === "key") return NOTES[ui.taskGoal] ?? "Religar o painel";
   if (ui.objective === "gate") return "Voltar pro elevador";
-  return "Achar as memórias";
+  return "Pegar os crachás";
 }
 
 type Notice = { text: string; danger?: boolean };
@@ -133,7 +133,7 @@ function MemoryPrompt({ ui, interact }: { ui: HUD; interact: string }) {
         <span>
           Segure para sobrecarregar
           <small>
-            Vale 2 memórias, mas apaga esta gravação e faz barulho.
+            Vale 2 crachás, mas apaga esta gravação e faz barulho.
             {recordCount(ui.burned) > 0
               ? " Mais uma derruba o núcleo."
               : ui.floor >= 5 && " Esta gravação pesa no final."}
@@ -179,7 +179,7 @@ export default function Hud({
             <Tally
               count={ui.count}
               total={level.quota}
-              label={`${ui.count} de ${level.quota} memórias`}
+              label={`${ui.count} de ${level.quota} crachás`}
             />
           )}
         </Tape>
@@ -231,7 +231,7 @@ export default function Hud({
           ) : (
             <p>
               {ui.objective === "memory"
-                ? `Elevador trancado. ${left === 1 ? "Falta 1 memória" : `Faltam ${left} memórias`}.`
+                ? `Elevador trancado. ${left === 1 ? "Falta 1 crachá" : `Faltam ${left} crachás`}.`
                 : "Elevador trancado. Falta religar o painel."}
             </p>
           )}

@@ -1028,6 +1028,7 @@ void main(){
     threat,
     sway,
     beam: beam.value,
+    badges: decor.badges,
     dispose() {
       lampMap.dispose();
       inkFaces.dispose();

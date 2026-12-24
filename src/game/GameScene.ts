@@ -40,11 +40,13 @@ import {
   persist,
   crossing,
   beats,
+  ownFace,
   files,
   count,
   type Line,
 } from "./story";
-import { chipBatch } from "./hardware";
+import { dealFaces, isKai, nextFace } from "./badgePlan";
+import { Badges } from "./badges";
 import * as T from "three";
 import { access } from "./access";
 import { arrival } from "./arrival";
@@ -193,10 +195,12 @@ export class GameScene {
   private studioRim = new T.DirectionalLight(0xffffff, 3);
   private map = haloTexture();
   private edge = peripheral();
-  private chips = chipBatch(Math.max(...levels.map((l) => l.quota)));
-  private card = new T.Object3D();
-  private order: number[] = [];
-  private depths = new Float32Array(N * N);
+  /** Crachás de quem morreu ali; +1 para a isca do Mímico. */
+  private badges = new Badges(Math.max(...levels.map((l) => l.quota)) + 1);
+  /** De quem é cada um, na ordem em que a Kai os encontra. */
+  private faces: number[] = [];
+  /** Crachá ao alcance, à espera de a mão chegar mais perto. */
+  private within = { cell: -1, distance: Infinity };
   private lastHud?: HUD;
   private pressure = 0;
   private motionPref = matchMedia("(prefers-reduced-motion: reduce)");
@@ -445,7 +449,8 @@ export class GameScene {
   private warmHunter(hunter: GameScene["hunters"][number]) {
     const { root, optics } = hunter;
     const scene = this.scene;
-    // A criança vai junto: ela também aparece de surpresa.
+    // A mão da Kai e a criança vão junto: também aparecem de surpresa.
+    this.badges.rig.visible = true;
     const waif = this.waif.root,
       waifVisible = waif.visible,
       waifAt = waif.position.clone();
@@ -516,6 +521,7 @@ export class GameScene {
     this.light.intensity = lightIntensity;
     this.light.position.copy(lightPosition);
     this.light.target.position.copy(targetPosition);
+    this.badges.rig.visible = false;
     waif.position.copy(waifAt);
     waif.visible = waifVisible;
     root.position.copy(position);
@@ -569,7 +575,7 @@ export class GameScene {
     aimed: number;
     vanishAt: number;
   };
-  // Deixas do diretor: fim da última caçada, último cartão, tempo parado e o
+  // Deixas do diretor: fim da última caçada, último crachá, tempo parado e o
   // rumo recente (para saber quando o jogador olhou para trás).
   private lastChaseAt = -Infinity;
   private lastCollectAt = -Infinity;
@@ -682,7 +688,8 @@ export class GameScene {
       this.guide,
     );
     this.scene.add(this.wave);
-    this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
+    this.view.add(this.badges.rig);
+    this.scene.add(this.badges.group, this.probes.mesh, this.edge.mesh);
     // Vulto: sprite sem iluminação e sem névoa, para surgir no escuro; a base
     // fica no chão (center 0,5 / 0).
     {
@@ -814,6 +821,7 @@ export class GameScene {
         this.video.reach,
         this.mapSeed,
       );
+      this.badges.load(this.scenery.badges);
       this.built = this.floor;
       this.builtSeed = this.mapSeed;
       this.warmScenery();
@@ -844,7 +852,9 @@ export class GameScene {
     this.drainUntil = this.recoverAt = 0;
     this.fieldMap.reset();
     this.access.reset();
-    this.chips.count = 0;
+    this.badges.reset();
+    this.faces = dealFaces(this.floor, this.mapSeed);
+    this.within.cell = -1;
     this.warningUntil = this.pressure = this.surgeAt = 0;
     this.resetHorror();
     this.time =
@@ -1025,7 +1035,7 @@ export class GameScene {
       this.apparitionAt = t + 1.2;
     }
     if (u.scare || this.ghost) return;
-    // O clarão espera uma deixa (olhar para trás, cartão, ficar parado).
+    // O clarão espera uma deixa (olhar para trás, crachá, ficar parado).
     const moment = scareMoment({
       ...calm,
       pressure: this.pressure,
@@ -2283,17 +2293,36 @@ export class GameScene {
       localStorage.setItem(checkpoint, String(n));
     } catch {}
   }
-  private collect(i: number) {
+  /** `hand`: a Kai arranca o crachá; sem isso ele só deixa de valer. */
+  private collect(i: number, hand = false) {
     const u = this.ui,
       level = levels[this.floor];
     if (!this.remaining.delete(i)) return;
     this.lastCollectAt = this.time;
 
-    this.audio?.collect();
+    if (!hand && isKai(nextFace(this.faces, u.count))) {
+      // Um rosto igual ao dela não se perde na sobrecarga: fica para o próximo.
+      const f = this.faces,
+        j = f.findIndex((face, n) => n > u.count && !isKai(face));
+      if (j > 0) [f[u.count], f[j]] = [f[j], f[u.count]];
+    }
+    const face = nextFace(this.faces, u.count),
+      kin = isKai(face),
+      seen = hand ? ownFace[face] : undefined;
+    if (hand) {
+      this.badges.take(i, face, this.time);
+      const kind = this.badges.spot(i)?.kind;
+      this.audio?.badge(kin);
+      // O dono ainda está ali. Ou é ela mesma.
+      if (kin || kind === "corpse" || kind === "arm")
+        this.audio?.whisper("shadow", this.sideOf(i));
+    }
     u.count++;
+    // Antes dos avisos de Íris, que esperam a Kai terminar de falar.
+    if (seen) this.react(seen);
     if (this.floor === 0 && u.count === 1) {
-      // Não cortar a fala atual nem pedir um cartão que Kai já encontrou.
-      this.lines = this.lines.filter((line) => line !== beats[0][3]);
+      // Não cortar a fala atual nem pedir um crachá que Kai já encontrou.
+      this.lines = this.lines.filter((line) => line !== beats[0].at(-1));
       this.lines.push(firstFragment);
       if (!u.msg) this.nextLine();
     }
@@ -2309,7 +2338,7 @@ export class GameScene {
           : levels[this.floor].intro,
       );
     }
-    // Do último cartão no Despertar a 65% das memórias no núcleo. Se o
+    // Do último crachá no Despertar a 65% deles no núcleo. Se o
     // reforço não achar um ponto livre, tenta de novo na próxima coleta.
     if (u.count >= level.reinforcementAt && !u.reinforced) {
       const [lead, wing] = this.hunters;
@@ -2352,13 +2381,65 @@ export class GameScene {
       this.route();
     } else if (u.count === 2 && this.floor === 0)
       this.say(
-        "T localiza memórias. Os registros de quem veio antes ficam nos racks âmbar.",
+        "T procura o próximo crachá. O que eles lembravam ficou nos racks âmbar.",
       );
+  }
+
+  /**
+   * Passando perto, a mão vai sozinha. A distância é a de sempre; ela só
+   * espera o melhor instante: o crachá ao alcance do braço, ou o ponto em que
+   * a Kai para de chegar mais perto.
+   */
+  private grabBadge(here: number, middle: number) {
+    const w = this.within,
+      spot = this.remaining.has(here) ? this.badges.spot(here) : undefined,
+      d = spot
+        ? Math.hypot(this.pos.x - spot.x, this.pos.z - spot.z)
+        : Infinity;
+    if (w.cell >= 0 && w.cell !== here) {
+      // Saiu da célula com o crachá ao alcance: ela o pega de passagem.
+      const last = w.cell;
+      w.cell = -1;
+      this.collect(last, true);
+    }
+    const inside = middle < 1.42;
+    if (!spot || (!inside && d > 1.2 && w.cell < 0)) return;
+    const nearer = this.walking && d < (w.cell === here ? w.distance : Infinity);
+    w.cell = here;
+    w.distance = d;
+    if (d > 1.15 && nearer && inside && middle > 0.12) return;
+    w.cell = -1;
+    this.collect(here, true);
+  }
+  /**
+   * A Kai fala na hora em que olha. A fala da fila que foi cortada volta em
+   * seguida; aviso de Íris e o Eco (que conta para o final) ela não corta.
+   */
+  private react(lines: Line[]) {
+    const { speaker, msg } = this.ui,
+      reading = this.time < this.readingUntil;
+    if (msg && (!reading || speaker === "THE ECHO")) {
+      this.lines.unshift(...lines);
+      return;
+    }
+    const cut: Line[] = msg ? [[speaker, msg]] : [];
+    this.lines.unshift(...lines, ...cut);
+    this.nextLine();
+  }
+  private sideOf(cell: number) {
+    const p = at(cell),
+      dx = p.x - this.pos.x,
+      dz = p.z - this.pos.z;
+    return (
+      (dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) /
+      Math.max(1, Math.hypot(dx, dz))
+    );
   }
 
   private arrive(seenIntro = false) {
     this.entry.open(this.time);
     this.lines = [...beats[this.floor].slice(seenIntro ? 1 : 0)];
+
     if (this.floor !== 0) this.lines.push(["ÍRIS", levels[this.floor].intro]);
     if (this.floor === 2 && this.log.saved & 2)
       this.lines.unshift([
@@ -2724,11 +2805,7 @@ export class GameScene {
     this.audio?.breathing(this.sprint, 1 - u.energy / 100, dt);
     const here = index(this.pos.x, this.pos.z),
       p = at(here);
-    if (
-      this.remaining.has(here) &&
-      Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 1.42
-    )
-      this.collect(here);
+    this.grabBadge(here, Math.hypot(this.pos.x - p.x, this.pos.z - p.z));
     u.hack = Math.ceil(Math.max(0, this.hackUntil - this.time));
     this.investigate(dt, here, delta);
 
@@ -2886,7 +2963,7 @@ export class GameScene {
           t >= this.nextBait &&
           this.ui.objective === "memory"
         ) {
-          // Falso cartão só no lote visual. Nunca entra na coleta ou na rota.
+          // Crachá falso, só no desenho. Nunca entra na coleta ou na rota.
           let best = 0;
           this.decoy = -1;
           for (const id of cells) {
@@ -2908,6 +2985,14 @@ export class GameScene {
               this.decoy = id;
             }
           }
+          if (this.decoy >= 0) {
+            const q = at(this.decoy);
+            this.badges.dangleBait(
+              q.x,
+              q.z,
+              Math.atan2(this.pos.x - q.x, this.pos.z - q.z),
+            );
+          } else this.badges.dropBait();
           this.audio?.decoy();
           this.nextBait = t + 9;
           if (!clear) f.wait = 1.3;
@@ -3423,64 +3508,9 @@ export class GameScene {
       const q = at(this.waypoint);
       u.bearing = Math.atan2(q.x - this.pos.x, this.pos.z - q.z) + this.yaw;
     } else u.bearing = null;
-    let count = 0;
-    const card = this.card;
-    this.order.length = 0;
+    this.drawBadges(t, power, cut);
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
-    // Desenhar primeiro os cartões distantes preserva a transparência do halo.
-    for (const i of this.film ? [] : this.remaining) {
-      const dx = (i % N) * cell - this.pos.x,
-        dz = Math.floor(i / N) * cell - this.pos.z;
-      const depth = -dx * sin - dz * cos;
-      if (
-        depth < -1 ||
-        Math.abs(dx * cos - dz * sin) >
-          Math.max(0, depth) * this.view.aspect * 1.02 +
-            Math.abs(this.pitch) * 2 * this.view.aspect +
-            1.5 ||
-        dx * dx + dz * dz > 36 * 36 ||
-        !this.visible(dx, dz, 0.55)
-      )
-        continue;
-      this.depths[i] = depth;
-      let k = this.order.length;
-      while (k > 0 && this.depths[this.order[k - 1]] < depth) {
-        this.order[k] = this.order[k - 1];
-        k--;
-      }
-      this.order[k] = i;
-    }
-    if (this.decoy >= 0) {
-      const p = at(this.decoy);
-      const dx = p.x - this.pos.x,
-        dz = p.z - this.pos.z;
-      if (
-        u.objective !== "memory" ||
-        t > this.nextBait - 4 ||
-        dx * dx + dz * dz < 8
-      )
-        this.decoy = -1;
-      else if (this.visible(dx, dz, 0.55)) this.order.push(this.decoy);
-    }
-    for (const i of this.order) {
-      const x = (i % N) * cell,
-        z = Math.floor(i / N) * cell,
-        dx = x - this.pos.x,
-        dz = z - this.pos.z;
-      card.position.set(x, 1.19 + 0.1 * Math.sin(2.7 * t + i), z);
-      card.rotation.set(
-        0,
-        Math.atan2(-dx, -dz) + Math.sin(2 * t + i) * 0.36,
-        (i === this.decoy ? -0.32 : 0) + 0.12 * Math.cos(2.5 * t + i),
-        "YXZ",
-      );
-      card.updateMatrix();
-      this.chips.setMatrixAt(count++, card.matrix);
-    }
-    this.chips.count = count;
-    this.chips.visible = count > 0;
-    if (count) this.chips.instanceMatrix.needsUpdate = true;
     const halfWidth = this.view.aspect * 0.91;
     const margin = 3.5 + halfWidth * (2.5 + 3 * Math.abs(Math.sin(this.pitch)));
     const optics = senses[this.floor];
@@ -3721,6 +3751,47 @@ export class GameScene {
       .set(0, 0, -2)
       .applyQuaternion(rig.quaternion)
       .add(rig.position);
+  }
+  /** Crachás à vista, a isca do Mímico e a mão da Kai. */
+  private drawBadges(t: number, power: number, cut: boolean) {
+    const u = this.ui,
+      sin = Math.sin(this.yaw),
+      cos = Math.cos(this.yaw),
+      face = nextFace(this.faces, u.count);
+    this.badges.begin({
+      t,
+      torch: u.torch && !cut ? power : 0,
+      calm: this.reduceMotion,
+      tall: this.canvas.height,
+    });
+    for (const i of this.remaining) {
+      const s = this.badges.spot(i);
+      if (!s) continue;
+      const dx = s.x - this.pos.x,
+        dz = s.z - this.pos.z,
+        depth = -dx * sin - dz * cos;
+      if (
+        depth < -1 ||
+        Math.abs(dx * cos - dz * sin) >
+          Math.max(0, depth) * this.view.aspect * 1.02 +
+            Math.abs(this.pitch) * 2 * this.view.aspect +
+            1.5 ||
+        dx * dx + dz * dz > 36 * 36 ||
+        !this.visible(dx, dz, 0.3)
+      )
+        continue;
+      this.badges.show(i, face, t);
+    }
+    if (this.decoy >= 0) {
+      const p = at(this.decoy),
+        d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
+      // Perto o bastante para ver que a foto não tem rosto: alguém puxa o fio.
+      if (u.objective !== "memory" || t > this.nextBait - 4 || d < 2.9) {
+        this.decoy = -1;
+        if (this.badges.yank(t) && d < 9) this.audio?.yank();
+      }
+    }
+    this.badges.end(t, this.view, !!this.film || u.status !== "play");
   }
   private drawFrame(camera: T.Camera, scene: T.Scene = this.scene) {
     const { width, height } = this.canvas;
