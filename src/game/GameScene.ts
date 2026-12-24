@@ -3,7 +3,6 @@ import { KeyboardCapture } from "./keyboardCapture";
 import { firewallOptics } from "./firewallOptics";
 import { videoLimits, command, prefs, save, subscribe } from "./settings";
 import { memories, unlocked, remember } from "./memories";
-import { note, pinPress } from "./puzzles";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
 import { shots, type IntroClock } from "./prologue";
@@ -26,6 +25,12 @@ import {
 import { chipBatch } from "./hardware";
 import * as T from "three";
 import { access } from "./access";
+import { arrival } from "./arrival";
+import { taskStation, type StationState } from "./taskStation";
+import { TaskRun, intro, HANDOFF, type TaskEvent } from "./taskRun";
+import { tuner, tune, nudge, match, type Tuner } from "./tuner";
+import { liftCode, keypadPress } from "./keypad";
+import { nextVoiceAt } from "./audioAssets";
 import { firewall, warden } from "./Firewall";
 import {
   at,
@@ -47,6 +52,7 @@ import {
   slide,
   predict,
   keyLocation,
+  clueSite,
   reinforcement,
   distance,
   nextStep,
@@ -110,6 +116,17 @@ function readFloor() {
     return undefined;
   }
 }
+type TaskControl = "pump" | "a-" | "a+" | "b-" | "b+";
+/** Tecla física → controle de segurar do painel aberto. */
+function taskControl(code: string, key: string): TaskControl | "" {
+  if (code === "Space") return "pump";
+  if (code === "ArrowLeft" || key === "KeyA") return "a-";
+  if (code === "ArrowRight" || key === "KeyD") return "a+";
+  if (code === "ArrowUp" || key === "KeyW") return "b+";
+  if (code === "ArrowDown" || key === "KeyS") return "b-";
+  return "";
+}
+
 export class GameScene {
   private view = new T.PerspectiveCamera(CAPTURE.fov, 1, 0.045, 62);
   private scene = new T.Scene();
@@ -158,6 +175,20 @@ export class GameScene {
     new T.LineBasicMaterial({ color: 0xcdffff }),
   );
   private access = access(this.map);
+  private entry = arrival();
+  /** Duas caixas: o andar 5 usa a segunda, do outro lado do mapa. */
+  private stations = [taskStation(), taskStation()];
+  private stationState: StationState[] = ["idle", "idle"];
+  private run: TaskRun | null = null;
+  private runVersion = -1;
+  private tuner: Tuner | null = null;
+  private deniedUntil = 0;
+  /** Controles segurados no painel aberto (bomba e giros). */
+  private taskKeys = new Set<string>();
+  private seenTasks = new Set<string>();
+  private taskCloseAt = 0;
+  private live = { pressure: 0, a: 0, b: 0, ta: 0, tb: 0, match: 0, lock: 0 };
+  private padResetAt = 0;
   private walls = new T.Group();
   private built = -1;
 
@@ -207,7 +238,6 @@ export class GameScene {
   private lastAcousticCell = -1;
 
   private rack = panel();
-  private clue = note();
   private clueId = -1;
   private hackUntil = 0;
   private walking = false;
@@ -299,6 +329,19 @@ export class GameScene {
       turn: 0,
       burst: 0,
       recharge: 0,
+      // Curva fluida: direção real de marcha (gira com limite, faz arco) e a
+      // última célula em que a próxima decisão já foi tomada antes do centro.
+      heading: 0,
+      cut: -1,
+      // Ponto de partida do trecho atual (centro da última decisão).
+      corner: { x: 0, z: 0, on: false },
+      // Próximo grunhido/rosnado e quando pode rugir de novo ao descobrir a Kai.
+      voiceAt: 0,
+      roarAt: 0,
+      // Voz tocando agora: início, fim e força (move a boca no ritmo).
+      voiceFrom: 0,
+      voiceTo: 0,
+      voicePower: 0,
     };
   }
   // Cada andar monta só o seu Firewall; os anteriores são descartados ao trocar
@@ -477,7 +520,7 @@ export class GameScene {
   ) {
     this.fieldMap = new FieldMap(mapCanvas);
     remember(this.log.saved);
-    this.scene.add(this.rack.mesh, this.clue.mesh);
+    this.scene.add(this.rack.mesh);
     this.renderer = new T.WebGLRenderer({
       canvas,
       antialias: false,
@@ -509,7 +552,13 @@ export class GameScene {
       this.scene.add(light, light.target);
     }
     this.guide.frustumCulled = false;
-    this.scene.add(this.walls, this.access.gate, this.access.key, this.guide);
+    this.scene.add(
+      this.walls,
+      this.access.gate,
+      this.entry.group,
+      ...this.stations.map((box) => box.group),
+      this.guide,
+    );
     this.scene.add(this.wave);
     this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
     // Aparições: sprites sem iluminação e sem névoa para os rostos pálidos
@@ -586,6 +635,19 @@ export class GameScene {
     this.audio?.voice();
     this.audio?.resetRoomAudio();
     this.access.setFloor(this.floor);
+    this.entry.setFloor(this.floor);
+    for (const box of this.stations) box.hide();
+    this.stationState = ["idle", "idle"];
+    this.run = null;
+    this.runVersion = -1;
+    this.tuner = null;
+    this.taskKeys.clear();
+    this.taskCloseAt = 0;
+    this.ui.task = "";
+    this.ui.panel = null;
+    this.ui.tune = null;
+    this.ui.taskGoal = "";
+    this.padResetAt = 0;
     this.lastAcousticCell = -1;
     this.decoy = -1;
     this.prompted041 = false;
@@ -637,7 +699,7 @@ export class GameScene {
     this.nextBait = 6;
     this.walking = false;
     this.hackUntil = 0;
-    this.clueId = this.clue.show(this.floor);
+    this.clueId = clueSite(this.floor);
     this.rack.show(
       this.floor,
       !!(this.log.saved & (1 << this.floor)),
@@ -684,7 +746,10 @@ export class GameScene {
 
     this.target = -1;
 
-    this.previousHunterStart = hunterStart(this.floor, this.previousHunterStart);
+    this.previousHunterStart = hunterStart(
+      this.floor,
+      this.previousHunterStart,
+    );
     this.spawn(this.hunters[0], this.previousHunterStart);
     this.hunters[1].next = -1;
     this.hunters[1].root.visible = false;
@@ -695,6 +760,13 @@ export class GameScene {
     const p = at(i);
     f.root.position.set(p.x, 1.52, p.z);
     f.state.travel = f.state.drive = f.turn = f.burst = f.recharge = 0;
+    f.heading = 0;
+    f.cut = -1;
+    f.corner.on = false;
+    f.voiceAt = this.time + 3 + Math.random() * 4;
+    f.roarAt = 0;
+    f.voiceTo = 0;
+    f.state.voice = 0;
     f.root.rotation.set(0, 0, 0);
     f.brain = mind();
     if (this.floor === 6) f.brain.nextPing = 2;
@@ -900,8 +972,22 @@ export class GameScene {
         px = alongX ? x : c.x;
         pz = alongX ? c.z : z;
         if (!this.visible(px - this.pos.x, pz - this.pos.z, 0)) continue;
-        if (!this.visible(px - this.pos.x + rx * 0.4, pz - this.pos.z + rz * 0.4, 0)) continue;
-        if (!this.visible(px - this.pos.x - rx * 0.4, pz - this.pos.z - rz * 0.4, 0)) continue;
+        if (
+          !this.visible(
+            px - this.pos.x + rx * 0.4,
+            pz - this.pos.z + rz * 0.4,
+            0,
+          )
+        )
+          continue;
+        if (
+          !this.visible(
+            px - this.pos.x - rx * 0.4,
+            pz - this.pos.z - rz * 0.4,
+            0,
+          )
+        )
+          continue;
       } else {
         px = c.x;
         pz = c.z;
@@ -926,7 +1012,7 @@ export class GameScene {
       mode,
       start: t,
       duration:
-        mode === "watcher" ? 4.5 + Math.random() * 2.5 : crossing.duration * 1.6,
+        mode === "watcher" ? 4.5 + Math.random() * 2.5 : crossing.duration,
       side: crossing.side,
       amplitude: crossing.amplitude,
       x: c.x,
@@ -960,7 +1046,8 @@ export class GameScene {
     if (g.mode === "watcher") {
       const dx = g.sprite.position.x - this.pos.x,
         dz = g.sprite.position.z - this.pos.z;
-      const side = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw) < 0 ? -1 : 1;
+      const side =
+        dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw) < 0 ? -1 : 1;
       this.audio?.apparition(g.kind, side, 0.45);
     }
   }
@@ -997,18 +1084,26 @@ export class GameScene {
       g.aimed = lit > 0.6 && age > 0.5 ? g.aimed + (t - g.nextFrame) : 0;
       g.nextFrame = t;
       if (age >= g.duration || dist < 4.2 || g.aimed > 1.6) this.vanishGhost(t);
-      else if (!calm && g.frame === 0 && (t >= g.tiltAt || g.aimed > 0.8))
+      else if (!calm && g.frame === 0 && (t >= g.tiltAt || g.aimed > 0.8)) {
         this.setGhostFrame(1);
+        const dx = g.x - this.pos.x,
+          dz = g.z - this.pos.z;
+        this.audio?.whisper(
+          g.kind,
+          (dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) /
+            Math.max(0.01, Math.hypot(dx, dz)),
+        );
+      }
     } else {
       const p = age / g.duration;
       if (p >= 1) this.vanishGhost(t);
       else if (calm) g.lateral = 0;
-      else if (t >= g.nextFrame) {
-        // Stop-motion: posição e quadro só mudam a cada passo.
-        g.nextFrame = t + 0.12;
-        const cycle = [3, 4, 5, 4];
-        this.setGhostFrame(cycle[Math.floor(age / 0.12) % cycle.length]);
+      else {
+        // Desliza a cada quadro; só o desenho do passo troca em ciclos.
         g.lateral = g.side * g.amplitude * (1 - 2 * p);
+        const cycle = [3, 4, 5, 4];
+        const frame = cycle[Math.floor(age / 0.085) % cycle.length];
+        if (frame !== g.frame) this.setGhostFrame(frame);
       }
     }
     pos.set(g.x + g.rx * g.lateral, 0, g.z + g.rz * g.lateral);
@@ -1085,7 +1180,7 @@ export class GameScene {
     }
   }
   private clickCanvas = () => {
-    if (this.ui.status !== "play" || this.ui.terminal) return;
+    if (this.ui.status !== "play" || this.ui.terminal || this.ui.task) return;
     this.advanceText();
     if (!this.ui.locked) this.lock();
   };
@@ -1120,7 +1215,8 @@ export class GameScene {
       was &&
       !this.ui.locked &&
       this.ui.status === "play" &&
-      !this.ui.terminal
+      !this.ui.terminal &&
+      !this.ui.task
     ) {
       // O navegador pode soltar o mouse antes de entregar o mesmo Esc.
       // O keyup encerra a proteção. Alguns navegadores consomem a tecla inteira.
@@ -1128,7 +1224,10 @@ export class GameScene {
       this.pause();
       return;
     }
-    if (this.ui.locked && (this.ui.status !== "play" || this.ui.terminal))
+    if (
+      this.ui.locked &&
+      (this.ui.status !== "play" || this.ui.terminal || this.ui.task)
+    )
       document.exitPointerLock();
     this.send();
   };
@@ -1137,6 +1236,7 @@ export class GameScene {
       this.ui.status !== "play" ||
       this.ui.opening ||
       this.ui.terminal ||
+      this.ui.task ||
       this.ui.scene ||
       !this.ui.locked
     )
@@ -1224,8 +1324,10 @@ export class GameScene {
     if (paused && this.ui.scene) this.render();
     this.last = performance.now();
     if (!paused) {
-      if (retry) this.say("Você voltou. " + levels[this.floor].intro);
-      else if (fresh) {
+      if (retry) {
+        this.entry.open(this.time);
+        this.say("Você voltou. " + levels[this.floor].intro);
+      } else if (fresh) {
         this.ui.opening = true;
         Object.assign(this.intro, { elapsed: 0, shot: -1, hold: 0 });
         this.ui.torch = false;
@@ -1236,6 +1338,7 @@ export class GameScene {
   };
   pause = () => {
     this.resumeOnEscUp = false;
+    this.taskKeys.clear();
     if (this.ui.status !== "play") return;
     this.keyboardCapture.release();
     // O fantasma congela com o tempo e retoma de onde parou; o clarão some.
@@ -1270,7 +1373,7 @@ export class GameScene {
       e.preventDefault();
   };
   private gameMouse = (e: MouseEvent) => {
-    if (this.ui.status !== "play" || this.ui.terminal) return;
+    if (this.ui.status !== "play" || this.ui.terminal || this.ui.task) return;
     if (e.type === "dragstart" || e.type === "auxclick" || e.button !== 0) {
       if (e.currentTarget === this.canvas || this.ui.locked) e.preventDefault();
     }
@@ -1281,43 +1384,227 @@ export class GameScene {
     if (e.type === "mousedown")
       this.down(new KeyboardEvent("keydown", { code: "Mouse2" }));
   };
+  /** Tecla 1–N ou clique num painel de task. */
+  taskInput = (i: number, side?: "left" | "right") => {
+    const u = this.ui;
+    if (u.status !== "play" || u.task !== "board" || !this.run || u.liftCode)
+      return;
+    u.denied = false;
+    this.taskEvents(this.run.press(i, this.time, side));
+    this.syncPanel();
+    this.send();
+  };
+  /** Botões de segurar na tela: bomba da válvula e giros da sintonia. */
+  taskHold = (control: TaskControl, on: boolean) => {
+    if (on && this.ui.status === "play" && this.ui.task)
+      this.taskKeys.add(control);
+    else this.taskKeys.delete(control);
+  };
+  /** Roda do mouse sobre um botão giratório da sintonia. */
+  taskNudge = (control: "a" | "b", steps: number) => {
+    if (this.ui.task !== "tune" || !this.tuner) return;
+    nudge(this.tuner, control, steps);
+  };
+  /** Valores contínuos do painel aberto; o painel lê por requestAnimationFrame. */
+  taskLive = () => {
+    const l = this.live,
+      t = this.tuner;
+    l.pressure = this.run?.pressure() ?? 0;
+    if (t) {
+      l.a = t.a;
+      l.b = t.b;
+      l.ta = t.ta;
+      l.tb = t.tb;
+      l.match = match(t);
+      l.lock = t.lock;
+    }
+    return l;
+  };
+  /** O HUD só recebe um painel novo quando algo discreto mudou. */
+  private syncPanel() {
+    const run = this.run;
+    if (!run || run.version === this.runVersion) return;
+    this.runVersion = run.version;
+    this.ui.panel = run.view();
+    this.ui.taskGoal = run.goal();
+  }
+  private taskEvents(events: TaskEvent[]) {
+    for (const e of events) {
+      if (e.type === "click") this.audio?.click();
+      else if (e.type === "spark") this.taskSpark();
+      else if (e.type === "lamp") this.audio?.lamp(e.i);
+      else if (e.type === "tick") this.audio?.pressure(e.level);
+      else if (e.type === "lock") this.audio?.keypad(true);
+      else if (e.type === "stage") this.audio?.collect();
+      else if (e.type === "station") this.nextStation();
+      else if (e.type === "solved") this.taskSolved();
+    }
+  }
+  private taskSpark() {
+    this.ui.denied = true;
+    this.deniedUntil = this.time + 0.9;
+    this.audio?.spark();
+    this.alertNear();
+  }
+  /** Barulho de painel: todo Firewall a até 24 m vem conferir por 2,5 s. */
+  private alertNear() {
+    for (const f of this.hunters) {
+      if (!f.root.visible || f.next < 0) continue;
+      const p = f.root.position;
+      if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) <= 24)
+        f.brain.marked = Math.max(f.brain.marked, this.time + 2.5);
+    }
+  }
+  /** Andar 5: a primeira caixa desvia a energia e a segunda acende longe. */
+  private nextStation() {
+    const run = this.run!;
+    this.stationState[run.station - 1] = "done";
+    this.audio?.collect();
+    const occupied = this.hunters
+      .filter((f) => f.next >= 0)
+      .map((f) => index(f.root.position.x, f.root.position.z));
+    const first = this.target;
+    this.target = keyLocation(
+      this.floor,
+      index(this.pos.x, this.pos.z),
+      occupied,
+      first,
+      first,
+    );
+    this.stations[run.station].place(this.target, run.kind());
+    this.stationState[run.station] = "active";
+    this.taskCloseAt = this.time + 1.2;
+    this.ui.taskGoal = run.goal();
+    this.say(HANDOFF);
+    this.route();
+  }
+  private taskSolved() {
+    const u = this.ui;
+    u.liftCode = liftCode();
+    this.stationState[this.run?.station ?? 0] = "done";
+    this.taskCloseAt = this.time + 2.2;
+    this.audio?.collect();
+    u.objective = "gate";
+    this.access.keypad.setState("idle", 0);
+    this.target = center;
+    this.route();
+    if (this.floor === levels.length - 1) {
+      u.act = 2;
+      this.audio?.transition();
+      this.say("Trinta segundos. Vai pro elevador central!");
+    } else
+      this.say("Painel religado. Leva esse código pro elevador do centro.");
+  }
+  /** Memória sintonizada: o mesmo que o código fazia (salva e conta como resolvido). */
+  private memoryTuned() {
+    const u = this.ui;
+    this.hackUntil = this.time + 25;
+    this.log.hacked |= 1 << this.floor;
+    this.resolvePanel(false, false);
+    this.audio?.collect();
+    if (u.tune) u.tune = { ...u.tune, done: true };
+    this.taskCloseAt = this.time + 1.6;
+  }
+  /** Painéis abertos andam com o relógio do jogo. */
+  private taskTick(dt: number) {
+    const u = this.ui;
+    // Faísca, estouro e chiado ficam vermelhos só um instante.
+    if (u.task && u.denied && this.time >= this.deniedUntil) u.denied = false;
+    if (u.task === "board" && this.run) {
+      this.taskEvents(this.run.tick(this.time, dt, this.taskKeys.has("pump")));
+      this.syncPanel();
+    } else if (u.task === "tune" && this.tuner && !this.tuner.done) {
+      const k = this.taskKeys,
+        t = this.tuner;
+      const da = ((k.has("a+") ? 1 : 0) - (k.has("a-") ? 1 : 0)) as -1 | 0 | 1,
+        db = ((k.has("b+") ? 1 : 0) - (k.has("b-") ? 1 : 0)) as -1 | 0 | 1;
+      const before = t.lock;
+      const e = tune(t, dt, this.time, da, db);
+      if (Math.floor(t.lock * 2) > Math.floor(before * 2))
+        this.audio?.lockPulse();
+      if (e === "static") {
+        u.denied = true;
+        this.deniedUntil = this.time + 0.7;
+        this.audio?.staticBurst();
+        this.alertNear();
+      } else if (e === "locked") this.memoryTuned();
+    }
+  }
+  private openTask() {
+    const u = this.ui,
+      run = this.run;
+    if (!run) return;
+    this.keys.clear();
+    this.taskKeys.clear();
+    run.open(this.time);
+    u.task = "board";
+    u.denied = false;
+    this.syncPanel();
+    this.fieldMap.expand(false);
+    this.audio?.codec();
+    if (u.locked) document.exitPointerLock();
+    this.send();
+  }
+  private openTuner() {
+    const u = this.ui;
+    this.keys.clear();
+    this.taskKeys.clear();
+    this.tuner ??= tuner(this.floor);
+    this.tuner.lock = 0;
+    const [speaker, text] = files[this.floor];
+    u.tune = { speaker, text, done: false };
+    u.task = "tune";
+    u.denied = false;
+    this.fieldMap.expand(false);
+    this.audio?.codec();
+    if (u.locked) document.exitPointerLock();
+    this.send();
+  }
+  private closeTask(relock = true) {
+    if (!this.ui.task) return;
+    if (this.tuner && !this.tuner.done) this.tuner.lock = 0;
+    this.ui.task = "";
+    this.ui.denied = false;
+    this.taskCloseAt = 0;
+    this.keys.clear();
+    this.taskKeys.clear();
+    if (relock) this.lock();
+    this.send();
+  }
   terminalPress = (key: string) => {
     if (this.ui.status !== "play" || !this.ui.terminal) return;
     this.terminalKey(key);
   };
   private terminalKey(key: string) {
     const u = this.ui;
-    if (
-      key === "Escape" ||
-      (u.terminal === "note" &&
-        (key === "Enter" || key === "NumpadEnter" || command(key) === "KeyE"))
-    ) {
+    if (key === "Escape") {
       u.terminal = "";
       this.lock();
-    } else if (u.terminal === "code") {
-      const result = pinPress(this.floor, u.pin, key);
+    } else if (u.terminal === "lift") {
+      const result = keypadPress(u.liftCode, u.pin, key);
+      const pad = this.access.keypad;
       if (result.action === "accept") {
         u.pin = result.pin;
         u.denied = false;
         u.terminal = "";
-        this.hackUntil = this.time + 25;
-        this.log.hacked |= 1 << this.floor;
-        this.resolvePanel(false, false);
-        this.audio?.door();
+        pad.setState("granted", 4);
+        this.padResetAt = 0;
+        this.audio?.keypad(true);
+        if (this.access.unlock(this.time)) this.audio?.door();
         this.lock();
-      } else if (result.action === "digit") {
-        if (result.pin !== u.pin) {
-          u.pin = result.pin;
-          u.denied = false;
-          this.audio?.click();
-        }
-      } else if (result.action === "erase") {
-        u.pin = result.pin;
-        u.denied = false;
       } else if (result.action === "deny") {
         u.pin = "";
         u.denied = true;
-        this.audio?.interference();
+        pad.setState("denied", 0);
+        this.padResetAt = this.time + 0.9;
+        this.audio?.keypad(false);
+        this.alertNear();
+      } else if (result.action !== "none") {
+        if (result.action === "digit" && result.pin !== u.pin)
+          this.audio?.click();
+        u.pin = result.pin;
+        u.denied = false;
+        pad.setState("typing", u.pin.length);
       }
     }
     this.send();
@@ -1357,6 +1644,27 @@ export class GameScene {
         return;
       e.preventDefault();
       if (!e.repeat) this.terminalKey(e.code);
+      return;
+    }
+    if (playing && this.ui.task) {
+      if (e.ctrlKey || e.repeat) return;
+      const key = command(e.code);
+      e.preventDefault();
+      if (e.code === "Escape" || key === "KeyE") return this.closeTask();
+      if (key === "KeyM") return this.mute();
+      const control = taskControl(e.code, key);
+      if (control) {
+        this.taskKeys.add(control);
+        return;
+      }
+      if (e.code === "Backspace" && this.run && this.ui.task === "board") {
+        this.taskEvents(this.run.drop());
+        this.syncPanel();
+        this.send();
+        return;
+      }
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      if (digit && this.ui.task === "board") this.taskInput(+digit[1] - 1);
       return;
     }
     if (playing && this.ui.opening && e.code === "Space" && !e.ctrlKey) {
@@ -1440,6 +1748,21 @@ export class GameScene {
       return;
     }
     if (key.startsWith("Arrow") || key === "Space") e.preventDefault();
+    if (key === "KeyE" && this.ui.nearKeypad && !this.ui.scene) {
+      this.keys.clear();
+      this.ui.terminal = "lift";
+      this.ui.pin = "";
+      this.ui.denied = false;
+      this.fieldMap.expand(false);
+      this.audio?.codec();
+      if (this.ui.locked) document.exitPointerLock();
+      this.send();
+      return;
+    }
+    if (key === "KeyE" && this.ui.nearTask && !this.ui.scene) {
+      this.openTask();
+      return;
+    }
     if (
       key === "KeyE" &&
       this.ui.nearGate &&
@@ -1454,18 +1777,11 @@ export class GameScene {
     if (
       key === "KeyE" &&
       !this.ui.scene &&
-      (this.ui.note ||
-        (this.ui.scan >= 0 && !(this.log.saved & (1 << this.floor))))
+      this.ui.scan >= 0 &&
+      !((this.log.saved | this.log.burned) & (1 << this.floor))
     ) {
-      this.keys.clear();
       this.cancelSusto();
-      this.ui.terminal = this.ui.note ? "note" : "code";
-      this.ui.pin = "";
-      this.ui.denied = false;
-      this.fieldMap.expand(false);
-      this.audio?.codec();
-      if (this.ui.locked) document.exitPointerLock();
-      this.send();
+      this.openTuner();
       return;
     }
     this.keys.add(key);
@@ -1504,11 +1820,16 @@ export class GameScene {
         this.startGame();
     }
     if (e.code === "Tab") this.fieldMap.expand(false);
+    const control = taskControl(e.code, command(e.code));
+    if (control) this.taskKeys.delete(control);
     this.keys.delete(command(e.code));
   };
   private capturedAt = 0;
   private capture() {
     this.audio?.voice();
+    this.ui.task = "";
+    this.taskKeys.clear();
+    if (this.ui.terminal === "lift") this.ui.terminal = "";
     this.cancelSusto();
     this.ui.status = "capture";
     this.capturedAt = performance.now();
@@ -1530,7 +1851,10 @@ export class GameScene {
       this.spawn(this.hunters[0], spawnNode(this.floor));
       this.hunters[1].next = -1;
       this.hunters[1].root.visible = false;
-      return this.end(false, levels[this.floor].name + " / sinal apagado");
+      return this.end(
+        false,
+        levels[this.floor].name + " / " + levels[this.floor].caught,
+      );
     }
     // Corte seco após o flash final. O corredor fica fora do enquadramento.
     if (t < CAPTURE.start || t >= CAPTURE.cut) {
@@ -1630,6 +1954,9 @@ export class GameScene {
   }
   private end(win: boolean, reason: string) {
     this.keyboardCapture.release();
+    this.ui.task = "";
+    this.taskKeys.clear();
+    if (this.ui.terminal === "lift") this.ui.terminal = "";
     this.cancelSusto();
     this.audio?.voice();
     if (!win) this.track("deaths");
@@ -1710,16 +2037,21 @@ export class GameScene {
         this.clueId,
       );
       this.lastKeys[this.floor] = this.target;
-      const p = at(this.target);
-      this.access.key.position.set(p.x, 1.2, p.z);
-      this.access.key.visible = true;
-      this.say("A chave apareceu. Segue a linha até ela.");
+      this.run = new TaskRun(this.floor, this.time);
+      this.runVersion = -1;
+      this.syncPanel();
+      this.stations[0].place(this.target, this.run.kind(0));
+      this.stationState[0] = "active";
+      this.say(intro(this.floor, this.seenTasks));
       this.route();
     } else if (u.count === 2 && this.floor === 0)
-      this.say("T localiza memórias. Procura os registros nos racks âmbar.");
+      this.say(
+        "T localiza memórias. Os registros de quem veio antes ficam nos racks âmbar.",
+      );
   }
 
   private arrive(seenIntro = false) {
+    this.entry.open(this.time);
     this.lines = [...beats[this.floor].slice(seenIntro ? 2 : 0)];
     if (this.floor !== 0) this.lines.push(["ÍRIS", levels[this.floor].intro]);
     if (this.floor === 2 && this.log.saved & 2)
@@ -1900,6 +2232,9 @@ export class GameScene {
   }
   private move(dt: number) {
     if (this.ui.scene) return;
+    // Com o painel aberto o mundo segue, mas Kai fica parada nele.
+    if (this.ui.task) this.keys.clear();
+    this.taskTick(dt);
     if (this.boardingAt) {
       const elapsed = this.time - this.boardingAt;
       this.ui.boarding = T.MathUtils.clamp((elapsed - 0.45) / 0.48, 0, 1);
@@ -1927,8 +2262,7 @@ export class GameScene {
       (keys.has("ShiftLeft") || keys.has("ShiftRight")) &&
       !back &&
       (f || s);
-    const run =
-      !!wantsRun && canSprint(u.energy, this.tired, this.sprint);
+    const run = !!wantsRun && canSprint(u.energy, this.tired, this.sprint);
     const vx = s * Math.cos(this.yaw) - f * Math.sin(this.yaw),
       vz = -f * Math.cos(this.yaw) - s * Math.sin(this.yaw);
     const speed = run
@@ -1972,7 +2306,6 @@ export class GameScene {
       Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 1.42
     )
       this.collect(here);
-    u.note = here === this.clueId;
     u.hack = Math.ceil(Math.max(0, this.hackUntil - this.time));
     this.investigate(dt, here, delta);
 
@@ -1982,28 +2315,27 @@ export class GameScene {
     u.nearGate =
       here === center &&
       (u.objective !== "gate" || this.access.isOpen(this.time));
-    if (
+    const box = this.run ? this.stations[this.run.station] : null;
+    u.nearTask =
       u.objective === "key" &&
-      here === this.target &&
-      Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 1.45
-    ) {
-      this.access.key.visible = false;
-      this.audio?.collect();
-      u.objective = "gate";
-      this.target = center;
-      this.route();
-      if (this.floor === levels.length - 1) {
-        u.act = 2;
-        this.audio?.transition();
-        this.say("Trinta segundos. Vai pra porta central!");
-      } else this.say("Chave aceita. Entra na porta no centro.");
-    }
-    if (
+      !u.task &&
+      !!box &&
+      this.stationState[this.run!.station] === "active" &&
+      Math.hypot(this.pos.x - box.spot.x, this.pos.z - box.spot.z) < 1.6;
+    if (u.task && this.taskCloseAt && this.time >= this.taskCloseAt)
+      this.closeTask();
+    // O elevador não abre mais sozinho: o código vai no painel ao lado da porta.
+    const pad = this.access.keypad.spot;
+    u.nearKeypad =
       u.objective === "gate" &&
-      here === center &&
-      this.access.unlock(this.time)
-    )
-      this.audio?.door();
+      !!u.liftCode &&
+      !u.terminal &&
+      !this.access.isOpen(this.time) &&
+      Math.hypot(this.pos.x - pad.x, this.pos.z - pad.z) < 1.6;
+    if (this.padResetAt && this.time >= this.padResetAt) {
+      this.padResetAt = 0;
+      this.access.keypad.setState(u.pin ? "typing" : "idle", u.pin.length);
+    }
     if (u.act === 2) {
       u.timer = Math.max(0, u.timer - dt);
       if (!u.timer) return this.end(false, "Tempo de sincronia esgotado");
@@ -2042,6 +2374,11 @@ export class GameScene {
     let blocked = false;
     let closest = Infinity,
       pan = 0;
+    // Som da marreta arrastando (só quem carrega uma).
+    let dragLevel = 0,
+      dragDistance = 99,
+      dragPan = 0,
+      dragBlocked = false;
     const act = this.ui.act,
       k = this.floor,
       lead = this.hunters[0];
@@ -2155,6 +2492,7 @@ export class GameScene {
       }
       if (k === 5 && range < 6) this.ui.scramble = true;
       const tracking = f.wait <= 0 && (heard || seen || b.marked > t);
+      const wasTracking = f.tracking;
       f.tracking = tracking;
       if (tracking) {
         b.searchUntil = 0;
@@ -2181,16 +2519,26 @@ export class GameScene {
       const contact =
         tracking &&
         clear &&
-        (current === here || (range < 2.2 && (gapCells === 1 || gapCells === N)));
+        (current === here ||
+          (range < 2.2 && (gapCells === 1 || gapCells === N)));
       if (contact) f.next = here;
-      const q = contact ? this.pos : at(f.next),
+      let q = contact ? this.pos : at(f.next),
         dx = q.x - p.x,
         dz = q.z - p.z,
         d = Math.hypot(dx, dz);
       let moved = 0;
-      if (d < 0.035 && !contact) {
-        p.x = q.x;
-        p.z = q.z;
+      // Decide o próximo trecho 1,7 m antes do centro da célula (uma vez por
+      // célula): ele entra na curva em arco em vez de ir até o meio e girar.
+      const early = !contact && d >= 0.035 && d < 1.7 && f.cut !== f.next;
+      if ((d < 0.035 || early) && !contact) {
+        if (!early) {
+          p.x = q.x;
+          p.z = q.z;
+        }
+        f.cut = f.next;
+        const fromX = q.x,
+          fromZ = q.z,
+          fromCell = f.next;
 
         if (f.next === patrol[f.patrol])
           f.patrol = (f.patrol + 1) % patrol.length;
@@ -2227,7 +2575,19 @@ export class GameScene {
           const step = nextStep(f.next, goal);
           if (step >= 0) f.next = step;
         }
-      } else if (d > 0 && f.wait <= 0) {
+        if (f.next !== fromCell) {
+          f.corner.x = fromX;
+          f.corner.z = fromZ;
+          f.corner.on = true;
+        }
+        if (early) {
+          q = at(f.next);
+          dx = q.x - p.x;
+          dz = q.z - p.z;
+          d = Math.hypot(dx, dz);
+        }
+      }
+      if ((d >= 0.035 || contact) && d > 0 && f.wait <= 0) {
         const pulse =
           f.burst > this.time
             ? Math.sin((Math.PI * (f.burst - this.time)) / 0.85)
@@ -2255,21 +2615,111 @@ export class GameScene {
           gapX * dx + gapZ * dz > 0 &&
           lead.wait <= 0 &&
           lead.next === f.next;
-        const amount = Math.min(
-          1,
-          (dt * speed * pace * (following ? 0.4 : 1)) / d,
-        );
-        moved = d * amount;
+        const stride = Math.min(d, dt * speed * pace * (following ? 0.4 : 1));
+        // Direção de marcha com giro limitado: faz arco nas curvas. Perto do
+        // alvo ou colado na Kai, vai direto; meia-volta (beco) vira na hora.
+        let hx = dx / d,
+          hz = dz / d;
+        if (contact) f.corner.on = false;
+        if (!contact && d > 0.6) {
+          // Persegue um ponto 2,4 m à frente ao longo do trecho atual (do
+          // centro da última decisão até o alvo): curva em arco largo.
+          let tx = q.x,
+            tz = q.z;
+          if (f.corner.on) {
+            const cx = f.corner.x,
+              cz = f.corner.z,
+              len = Math.hypot(q.x - cx, q.z - cz) || 1;
+            const ux = (q.x - cx) / len,
+              uz = (q.z - cz) / len,
+              wx = cx - p.x,
+              wz = cz - p.z;
+            const wu = wx * ux + wz * uz,
+              disc = wu * wu - (wx * wx + wz * wz) + 2.4 * 2.4;
+            const along = Math.min(
+              len,
+              disc > 0 ? -wu + Math.sqrt(disc) : Math.max(0, -wu),
+            );
+            tx = cx + ux * along;
+            tz = cz + uz * along;
+          }
+          const want = Math.atan2(tx - p.x, tz - p.z),
+            diff = Math.atan2(
+              Math.sin(want - f.heading),
+              Math.cos(want - f.heading),
+            );
+          const limit = dt * (3 + speed * 0.6);
+          f.heading =
+            Math.abs(diff) > 2.4
+              ? want
+              : f.heading + Math.max(-limit, Math.min(limit, diff));
+          hx = Math.sin(f.heading);
+          hz = Math.cos(f.heading);
+        } else f.heading = Math.atan2(hx, hz);
+        moved = stride;
         f.state.travel += moved;
-        p.x += dx * amount;
-        p.z += dz * amount;
+        p.x += hx * stride;
+        p.z += hz * stride;
       }
+      if (!moved) f.heading = f.root.rotation.y;
       const x = p.x - this.pos.x,
         z = p.z - this.pos.z,
         dist = Math.hypot(x, z);
       if (dist < captureRadius && f.wait <= 0 && this.visible(x, z, 0.1))
         return this.capture();
       const occluded = !this.visible(x, z, 0.04);
+      const scrape = f.state.scrape ?? 0;
+      if (scrape > 0 && dist < dragDistance) {
+        dragLevel = scrape;
+        dragDistance = dist;
+        dragBlocked = occluded;
+        dragPan =
+          (x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) /
+          Math.max(0.01, dist);
+      }
+      // Voz: ruge ao descobrir a Kai, rosna na caça e grunhe patrulhando.
+      const slot = f === lead ? 0 : 1;
+      if (!silent && f.wait <= 0 && this.audio) {
+        const side =
+          (x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) /
+          Math.max(0.01, dist);
+        let said = 0,
+          power = 0;
+        if (tracking && !wasTracking && t >= f.roarAt) {
+          said = this.audio.monster(slot, k, "roar", dist, side, occluded);
+          power = 1;
+          f.roarAt = t + 12;
+          f.voiceAt = nextVoiceAt(t, said, true, Math.random());
+        } else if (t >= f.voiceAt) {
+          said = this.audio.monster(
+            slot,
+            k,
+            tracking ? "growl" : "grunt",
+            dist,
+            side,
+            occluded,
+          );
+          power = tracking ? 0.8 : 0.5;
+          f.voiceAt = nextVoiceAt(t, said, tracking, Math.random());
+        }
+        if (said > 0) {
+          f.voiceFrom = t;
+          f.voiceTo = t + said;
+          f.voicePower = power;
+        } else if (t < f.voiceTo)
+          // A fala em andamento acompanha o Firewall (lado, distância, parede).
+          this.audio.follow(slot, dist, side, occluded);
+      } else if (t < f.voiceTo) {
+        // Silêncio do Arconte ou Firewall parado: a fala some na hora.
+        this.audio?.hush(slot);
+        f.voiceTo = t;
+      }
+      // Envelope da boca: abre rápido, segura enquanto o som toca e fecha.
+      f.state.voice =
+        t < f.voiceTo && f.wait <= 0
+          ? f.voicePower *
+            Math.min(1, (t - f.voiceFrom) / 0.12, (f.voiceTo - t) / 0.3)
+          : 0;
       if (f.wait <= 0 && dist < closest) {
         blocked = occluded;
         closest = dist;
@@ -2284,11 +2734,11 @@ export class GameScene {
         (drive - f.state.drive) * (1 - Math.exp(-dt * (moving ? 10 : 8)));
       const heading =
         k === 4 && moving && !tracking
-          ? Math.atan2(dx, dz) + Math.sin(t * 5.2) * 0.81
+          ? f.heading + Math.sin(t * 5.2) * 0.81
           : tracking && (!moving || dist <= 2.6)
             ? Math.atan2(-x, -z)
             : moving
-              ? Math.atan2(dx, dz)
+              ? f.heading
               : f.root.rotation.y;
       const delta = heading - f.root.rotation.y;
       const yaw = Math.atan2(Math.sin(delta), Math.cos(delta));
@@ -2322,6 +2772,12 @@ export class GameScene {
       (1 - Math.exp(-dt * (proximity > this.pressure ? 8 : 3.6)));
     if (this.ui.stunned) this.pressure *= Math.exp(-dt * 6);
     this.ui.threat = Math.round(32 * this.pressure) / 32;
+    this.audio?.drag(
+      this.ui.stunned ? 0 : dragLevel,
+      dragDistance,
+      dragPan,
+      dragBlocked,
+    );
     this.audio?.update(
       act,
       silent && this.ui.trace === "hidden" ? 40 : closest,
@@ -2488,10 +2944,7 @@ export class GameScene {
     this.fog.density = u.torch ? 0.05 : 0.21;
     // Névoa com um brilho mínimo: o fundo do corredor vira uma bruma escura e
     // o Firewall aparece primeiro como silhueta contra ela, não some no preto.
-    this.fog.color
-      .copy(this.neon)
-      .multiplyScalar(0.0026)
-      .add(this.haze);
+    this.fog.color.copy(this.neon).multiplyScalar(0.0026).add(this.haze);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
     this.scenery!.calm.value = calm ? 1 : 0;
     const lean = this.video.textures === "low";
@@ -2508,6 +2961,11 @@ export class GameScene {
       this.fieldMap.draw(this.pos.x, this.pos.z, this.yaw);
     // A arquitetura oclusa a porta. As malhas individuais usam o frustum da câmera.
     this.access.animate(t, u.objective === "gate", threatNear, calm);
+    if (this.entry.animate(t)) this.audio?.door();
+    this.stations[0].animate(t, this.stationState[0]);
+    this.stations[1].animate(t, this.stationState[1]);
+    const rackAt = at(records[this.floor].id);
+    this.rack.tick(t, Math.hypot(this.pos.x - rackAt.x, this.pos.z - rackAt.z));
     this.guide.visible = u.act === 2 || this.time < this.guideUntil;
     if (this.guide.visible && this.waypoint >= 0 && u.count > 0) {
       const q = at(this.waypoint);
@@ -2610,17 +3068,19 @@ export class GameScene {
         f.root.rotation.z = f.state.stunned ? 0.46 : 0;
         if (!f.state.stunned && !cut && d2 < 31 * 31) {
           f.opticalOrigin(this.opticOrigin);
+          // Só um brilho curto no chão à frente dele; nada de feixe longo
+          // atravessando o corredor (o alcance real da visão não muda).
           f.optics.aim(
             this.opticOrigin,
             p.x,
             p.z,
             f.root.rotation.y,
-            opticalRange,
+            Math.min(opticalRange, 3.4),
             Math.acos(optics.cone),
             f.tracking,
             t,
             calm,
-            lean,
+            true,
           );
         }
       }
@@ -2629,7 +3089,7 @@ export class GameScene {
     // Batimento cardíaco: dois golpes (sístole/diástole) que ficam mais fortes
     // e rápidos com a proximidade do Firewall e alimentam vinheta, tremor e luz.
     const beatCycle = 1.08 - 0.56 * threatNear,
-      beat = ((t % beatCycle) + beatCycle) % beatCycle / beatCycle;
+      beat = (((t % beatCycle) + beatCycle) % beatCycle) / beatCycle;
     const heart = Math.min(
       1.5,
       Math.exp(-(((beat - 0.14) / 0.05) ** 2)) +
@@ -2703,6 +3163,13 @@ export class GameScene {
       this.view.position.y += Math.sin(t * 63) * 0.018 * shake;
       this.view.position.x += Math.sin(t * 47 + 1.3) * 0.015 * shake;
       this.view.rotation.z += Math.sin(t * 41 + 0.4) * 0.008 * shake;
+      const k = (age - (boardingDuration - 0.3)) / 0.3;
+      if (k > 0 && k < 1) {
+        const drop = Math.sin(k * Math.PI);
+        this.view.position.y -= 0.06 * drop;
+        this.view.rotation.x += 0.025 * Math.sin(k * Math.PI * 3) * (1 - k);
+        this.view.rotation.z += 0.012 * drop;
+      }
     }
 
     this.light.intensity =
@@ -2713,8 +3180,7 @@ export class GameScene {
       Math.sqrt(Math.max(u.threat, threatNear)) * (this.reduceMotion ? 0.7 : 1);
     this.edge.pulse.value = this.reduceMotion ? 0 : heartBeat;
     const beam = this.scenery!.beam.set(0, 0, this.light.intensity / Math.PI);
-    for (const f of this.hunters)
-      if (f.root.visible) f.beam.copy(beam);
+    for (const f of this.hunters) if (f.root.visible) f.beam.copy(beam);
     this.aimTorch(t);
     if (this.light.castShadow) {
       this.light.shadow.autoUpdate =
@@ -2774,7 +3240,9 @@ export class GameScene {
       height >= (low ? 380 : 300) &&
       width >= 540;
     this.clarity.grain = 0.05;
-    this.clarity.seed = this.reduceMotion ? 0 : (performance.now() * 0.06) % 997;
+    this.clarity.seed = this.reduceMotion
+      ? 0
+      : (performance.now() * 0.06) % 997;
     if (this.filterActive)
       this.clarity.render(
         this.renderer,
@@ -2793,7 +3261,6 @@ export class GameScene {
     this.frame = requestAnimationFrame(this.loop);
     const elapsed = (now - this.last) * 0.001;
     this.last = now;
-    if (this.ui.terminal && this.ui.status === "play") return;
     if (this.ui.status === "capture")
       return this.renderCapture(Math.max(0, (now - this.capturedAt) * 0.001));
     if (this.ui.status === "menu") {

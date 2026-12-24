@@ -1,5 +1,6 @@
 import * as T from "three";
 import { Forge, type Point } from "./Forge";
+import { SLEDGE, sentinelGore, slobber } from "./carcass";
 
 // Paleta de ferrugem, graxa e metal queimado: nada de plástico colorido.
 const steel = 0x5a5850,
@@ -295,13 +296,6 @@ export function corruption(k: number) {
     }
     if (!k) {
       eye(0, 0.105, 0.283, 0, 0.14);
-      // Pálpebra de chapa torta e fios retorcidos sobre a lente: o olho grande
-      // vira uma cúpula doente e vigiada, não uma esfera de brinquedo.
-      g.box(head, [0.02, 0.31, 0.22], [0.62, 0.13, 0.17], rust, 0.12);
-      g.box(head, [-0.13, 0.325, 0.285], [0.23, 0.1, 0.05], iron, -0.2);
-      g.rod(head, [-0.36, 0.18, 0.285], [0.34, 0.06, 0.3], 0.018, iron);
-      g.rod(head, [-0.08, -0.19, 0.28], [0.16, 0.24, 0.3], 0.014, copper);
-      g.oval(head, [0.1, 0.21, 0.315], [0.045, 0.085, 0.02], leak, false, -1, 0.35);
       wheel.position.set(0, 0.57, -0.28);
       saw(wheel, 1.22, 30, tint);
       for (let i = 0; i < 16; i++) {
@@ -1738,7 +1732,8 @@ export function corruption(k: number) {
   // Dano de campo: blindagem torta cobrindo metade do rosto, hastes soltas,
   // fios pendurados, graxa escura e sangue seco. A assimetria quebra a
   // silhueta de brinquedo e deixa um lado na sombra.
-  {
+  // O Sentinel tem o próprio desgaste (carcass.ts): nada cruzando o olho.
+  if (k !== 0) {
     const side = k % 2 ? 1 : -1,
       r = k === 1 ? 0.34 : k === 3 ? 0.29 : k === 5 ? 0.31 : 0.47;
     g.box(
@@ -1849,6 +1844,10 @@ export function corruption(k: number) {
       leak,
     );
   }
+  // Sentinel: o colosso estufado de carne podre, barriga estourada.
+  const rotting =
+    k === 0 ? sentinelGore({ g, body, head, jaw, arms, elbows, sway }) : null;
+  const weapon = rotting ? rotting.weapon : null;
   const beam = new T.Vector3(0, 0, -1);
   const emitter = new T.Vector3(
     [0, 0, 0, 0.154, 0, 0.108, 0][k],
@@ -1867,7 +1866,23 @@ export function corruption(k: number) {
     burst: false,
     sprint: false,
     calm: false,
+    // 0–1: o quanto a marreta está raspando no chão (alimenta o som).
+    scrape: 0,
+    // 0–1: envelope da voz tocando agora (rosnado/rugido abre a boca).
+    voice: 0,
   };
+  // Vetores de trabalho da marreta (sem alocar por quadro).
+  const handW = new T.Vector3(),
+    aim = new T.Vector3(),
+    pose = new T.Vector3(),
+    fwd = new T.Vector3(),
+    right = new T.Vector3(),
+    side = new T.Vector3(),
+    across = new T.Vector3(),
+    upward = new T.Vector3(),
+    basis = new T.Matrix4(),
+    turnW = new T.Quaternion(),
+    bodyW = new T.Quaternion();
   let clock = 0,
     alert = 0,
     hunt = 0;
@@ -1885,23 +1900,11 @@ export function corruption(k: number) {
     }
     const patrol = 1 - alert;
     const urgency = Math.max(0, 1 - distance / 11);
-    let t = state.calm ? time * 0.36 : time;
+    const t = state.calm ? time * 0.36 : time;
     const a = state.attack,
       attacking = a >= 0;
     const hash = (n: number) =>
       Math.abs(Math.sin(n * 12.9898 + k * 78.233) * 43758.5453) % 1;
-    // Rajadas de stop-motion quando alerta: a pose avança aos trancos,
-    // como filme com quadros faltando.
-    const burstAt = time * 0.5 + k * 0.71,
-      burstCycle = Math.floor(burstAt);
-    const stutter =
-      !state.calm &&
-      !attacking &&
-      !state.stunned &&
-      alert > 0.5 &&
-      hash(burstCycle + 31) > 0.5 &&
-      burstAt - burstCycle < 0.38;
-    if (stutter) t = Math.floor(t * 8) / 8;
     // Cabeça tomba de lado num estalo, fica parada encarando e volta devagar.
     const cockLen = 9,
       cockAt = time / cockLen + k * 0.37,
@@ -1937,8 +1940,7 @@ export function corruption(k: number) {
         ? Math.sin((twitchPhase / 0.075) * Math.PI) *
           (twitchHash > 0.72 ? 1 : -1)
         : 0;
-    let phase = (tau * state.travel) / cycle;
-    if (stutter) phase = Math.round(phase / (tau / 6)) * (tau / 6);
+    const phase = (tau * state.travel) / cycle;
     const stride = Math.sin(phase),
       drive = state.corridor ? state.drive : 0;
     const pulse = state.burst ? 1 : 0;
@@ -1995,6 +1997,14 @@ export function corruption(k: number) {
         twitch * 0.02,
       -turn * 0.23 + stride * drive * 0.081 + twitch * 0.022,
     );
+    if (k === 0) {
+      // Colosso: o peso troca de perna a cada passo, o tronco rola e torce
+      // ao contrário da passada e afunda no apoio.
+      body.rotation.z += 0.075 * stride * drive * gait;
+      body.rotation.y -= 0.06 * Math.cos(phase) * drive * gait;
+      body.position.y -= 0.03 * Math.abs(stride) * drive;
+      body.position.x += 0.05 * stride * drive * gait;
+    }
     head.rotation.x =
       -body.rotation.x * 0.65 +
       0.029 * step * drive * gait +
@@ -2028,15 +2038,25 @@ export function corruption(k: number) {
       0.05 * hunt * Math.sin(t * 5.2 + k) +
       twitch * 0.13 +
       cock * 0.75;
+    // Rosnando, a boca abre com o som e treme; a cabeça joga para trás.
+    const voiced = state.voice * (state.calm ? 0.4 : 1);
+    const howl =
+      voiced * (0.86 + 0.09 * Math.sin(t * 31) + 0.06 * Math.sin(t * 13.7));
+    head.rotation.x -= 0.13 * voiced;
     // Dobradiça transversal atrás da arcada. O desvio do Mímico fica no pescoço.
     jaw.rotation.x = T.MathUtils.clamp(
-      bite * (dog ? 0.79 : heavy ? 1.02 : 0.926),
+      Math.max(
+        bite * (dog ? 0.79 : heavy ? 1.02 : 0.926),
+        howl * (dog ? 0.7 : heavy ? 0.92 : 0.8),
+      ),
       0.075,
-      dog ? 0.56 : heavy ? 0.68 : 0.635,
+      (dog ? 0.56 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
     );
+    if (rotting) slobber(rotting.spit, jaw, t, voiced);
     arms.forEach((arm, i) => {
       const s = sides[i],
-        swing = -s * Math.cos(phase) * drive;
+        load = weapon && i === 1,
+        swing = -s * Math.cos(phase) * drive * (load ? 0.3 : 1);
       arm.rotation.x =
         -0.14 +
         0.62 * swing -
@@ -2064,7 +2084,66 @@ export function corruption(k: number) {
         s * (0.26 * wind - 0.4 * snap - 0.12 * drive - 0.08 * hunt);
       if (k === 2 || k === 3)
         arm.rotation.x -= 0.25 * (1 + s * Math.sin(t * 7)) * wind;
+      if (load) {
+        // Carrega peso: braço pende reto; no bote ergue acima da cabeça e
+        // desce com tudo.
+        arm.rotation.x += 0.2 - 2.3 * wind * (1 - snap) + 0.35 * snap;
+        arm.rotation.z = 0.05 + 0.25 * wind;
+        elbows[i].rotation.x = -0.05 - 0.5 * wind * (1 - snap);
+      }
     });
+    if (weapon) {
+      // Tudo no espaço do mundo: o piso é y = 0. A cabeça da marreta fica
+      // sempre deitada (eixo longo na horizontal) e nunca desce abaixo do
+      // chão: o ponto mais baixo dela fica a até 0,3 m do centro.
+      root.updateMatrixWorld(true);
+      weapon.forearm.localToWorld(handW.copy(weapon.hand));
+      const yaw = root.rotation.y,
+        clear = 0.29;
+      fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
+      right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      const h = Math.max(0.05, handW.y - clear);
+      const reach = Math.sqrt(Math.max(0, SLEDGE * SLEDGE - h * h));
+      // Andando, arrasta atrás; parado, descansa de lado e um pouco atrás.
+      const moving = Math.min(1, state.drive * 1.4);
+      const jitter = 0.04 * Math.sin(t * 23) * state.drive;
+      aim
+        .copy(right)
+        .multiplyScalar(0.35 * (1 - state.drive) + 0.14 + jitter)
+        .addScaledVector(fwd, T.MathUtils.lerp(-0.3, -1, moving))
+        .normalize()
+        .multiplyScalar(reach);
+      aim.y = -Math.min(h, SLEDGE);
+      aim.normalize();
+      // Bote: prepara para cima e para trás, bate para a frente e para baixo.
+      const lift = Math.min(1, wind * 1.5) * (1 - snap);
+      pose.set(0, 1, 0).addScaledVector(fwd, -0.45).addScaledVector(right, 0.08).normalize();
+      aim.lerp(pose, lift).normalize();
+      pose.set(0, -0.5, 0).addScaledVector(fwd, 1).addScaledVector(right, 0.05).normalize();
+      aim.lerp(pose, snap).normalize();
+      // Trava no piso: se a cabeça fosse descer abaixo do chão, sobe o ângulo.
+      const lowest = (clear - handW.y) / SLEDGE;
+      if (aim.y < lowest) {
+        const y = Math.max(-1, Math.min(1, lowest));
+        const flat = Math.hypot(aim.x, aim.z);
+        const k2 = flat > 1e-4 ? Math.sqrt(1 - y * y) / flat : 0;
+        aim.set(aim.x * k2, y, aim.z * k2);
+        if (flat <= 1e-4) aim.addScaledVector(fwd, Math.sqrt(1 - y * y));
+      }
+      // Base: Y do cabo = -aim; Z (eixo longo da cabeça) na horizontal.
+      upward.copy(aim).negate();
+      side.set(0, 1, 0).cross(aim);
+      if (side.lengthSq() < 1e-6) side.copy(right);
+      side.normalize();
+      across.crossVectors(upward, side).normalize();
+      basis.makeBasis(across, upward, side);
+      turnW.setFromRotationMatrix(basis);
+      body.getWorldQuaternion(bodyW);
+      weapon.grip.quaternion.copy(bodyW.invert().multiply(turnW));
+      body.worldToLocal(weapon.grip.position.copy(handW));
+      const touching = handW.y - clear < SLEDGE && !attacking ? 1 : 0;
+      state.scrape = touching * Math.min(1, state.drive * 1.3);
+    }
     legs.forEach((p, i) => {
       if (spider) {
         const side = i < 3 ? -1 : 1;

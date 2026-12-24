@@ -13,7 +13,7 @@ export const shots = [
     end: 7.68,
     clip: undefined,
     speaker: "KAI",
-    line: "Segura o servidor! Se o núcleo cair, a gente não sai—",
+    line: "Tem gente viva atrás desse vidro! Parem de atirar, eles tão—",
   },
   {
     start: 7.68,

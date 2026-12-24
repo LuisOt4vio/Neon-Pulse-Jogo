@@ -8,39 +8,39 @@ interface MemoryEntry {
 }
 const archive = [
   [
-    "A impressão",
-    "MAYA",
-    "A primeira cópia pediu pra ligar pra mãe. Eu tinha acabado de apagar o número.",
+    "A assinatura",
+    "VÉRTICE-01",
+    "Eles disseram que eu não sentiria frio depois da transferência. Pedi pra ligar pra minha mãe antes. Deixaram. Depois apagaram o número.",
   ],
   [
     "Atrás do vidro",
     "SINAL 041",
-    "Eu bati no vidro por meses. Você foi a primeira pessoa que bateu de volta.",
+    "O barulho atrás da parede não é ventilação. É gente tentando lembrar como se puxa o ar. Eu bati no vidro por meses. Você foi a primeira que bateu de volta.",
   ],
   [
-    "Contrabando",
+    "O erro da triagem",
     "MAYA",
-    "Escondi uma cópia fora do laboratório. Se eu sumir, procurem a assinatura no canal de manutenção.",
+    "Laudo rasurado: Vértice-01 continua acordando em cópias novas. As antigas não estão morrendo. Escondi uma delas no canal de manutenção. Se eu sumir, procurem lá.",
   ],
   [
-    "Ordem de entrada",
+    "Espelho quebrado",
     "KAI",
-    "Mandei a equipe parar. Alguém no meu canal repetiu a ordem… com a minha voz, dois segundos antes.",
+    "Mandei a equipe parar. Alguém no meu canal repetiu a ordem… com a minha voz, dois segundos antes. A Aether tem a minha voz desde a Sessão 01.",
   ],
   [
-    "A identificação",
+    "Olho de vidro",
     "KAI",
-    "Esse risco na placa... Fui eu que fiz. Pra reconhecer a minha no escuro.",
+    "Risquei essa placa pra reconhecer a minha no escuro. No Arquivo achei mais seis. Todas com o mesmo risco. Todas com o meu nome.",
   ],
   [
     "A ponte",
     "ÍRIS",
-    "Quando eu puxei o cabo, achei que ia morrer. Aí eu ouvi você respirando do outro lado.",
+    "Quando eu puxei o cabo, achei que ia morrer. Morri. O código do elevador não te salva, Kai. Se chegar lá embaixo, procura o batimento 041.",
   ],
   [
     "O herdeiro",
     "CAEL",
-    "Eles me perguntaram quem ficaria com as chaves quando eu morresse. Eu disse que ia ficar com elas.",
+    "Fundimos os chefes de segurança aos corredores: precisávamos de vigias que nunca dormissem. Quando a Sessão 01 chegou ao Coração, ofereci as minhas chaves. Ela aceitou. Nunca mais saiu.",
   ],
 ];
 export const memories: MemoryEntry[] = archive.map(

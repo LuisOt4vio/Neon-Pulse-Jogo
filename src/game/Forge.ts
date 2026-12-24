@@ -19,6 +19,17 @@ const finishes: Record<number, Finish> = {
   0x0b0505: [0.02, 0.92], // vazamento escuro
   0x2a0908: [0.05, 0.76], // sangue seco
 };
+// Cores de tecido vivo/morto: viram canal -2 e ganham o sombreamento de carne
+// (veias, coágulo, brilho úmido) em vez do de metal.
+export const flesh = {
+  skin: 0x4f4a3c, // pele morta, cinza-esverdeada
+  meat: 0x3f1410, // músculo exposto, quase marrom
+  gut: 0x553029, // tripa
+  blood: 0x3a0504, // sangue molhado
+  rot: 0x383020, // necrose
+  slime: 0x8a7458, // baba grossa, amarelada
+};
+const fleshy = new Set<number>(Object.values(flesh));
 const tinted: Finish = [0.24, 0.8],
   litFinish: Finish = [0.0, 0.72];
 const finishOf = (hex: number, lit: boolean): Finish =>
@@ -42,10 +53,19 @@ function paint(g: T.BufferGeometry, hex: number, lit: boolean, eye = -1) {
     c = new T.Color(hex);
   const rgb = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) c.toArray(rgb, i * 3);
+  // Sombra de cavidade opcional (carne deformada): escurece vincos e dobras.
+  const shade = g.getAttribute("shade");
+  if (shade) {
+    for (let i = 0; i < n * 3; i++) rgb[i] *= shade.getX(Math.floor(i / 3));
+    g.deleteAttribute("shade");
+  }
   g.setAttribute("color", new T.BufferAttribute(rgb, 3));
   g.setAttribute(
     "channel",
-    new T.BufferAttribute(new Float32Array(n).fill(lit ? eye + 1 : -1), 1),
+    new T.BufferAttribute(
+      new Float32Array(n).fill(lit ? eye + 1 : fleshy.has(hex) ? -2 : -1),
+      1,
+    ),
   );
   const finish = finishOf(hex, lit),
     alloy = new Float32Array(2 * n);
@@ -71,7 +91,7 @@ function alloy(
       "attribute float channel; attribute vec2 finish;\n" +
       "#ifdef USE_INSTANCING\nattribute vec2 pinFinish; attribute float pinChannel;\n#endif\n" +
       "uniform float powerLevel[7];\n" +
-      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow;\n";
+      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow; varying vec3 npObj;\n";
     shader.vertexShader =
       vertexHead +
       shader.vertexShader.replace(
@@ -86,11 +106,12 @@ function alloy(
  #endif
  npChannel = npCh;
  npGlow = npCh < 0. ? 0. : (npCh < 0.5 ? 0.1 : powerLevel[int(npCh) - 1]);
- npUV = uv;`,
+ npUV = uv;
+ npObj = position;`,
       );
     const fragmentHead =
       "uniform vec3 signal;\n" +
-      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow;\n" +
+      "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow; varying vec3 npObj;\n" +
       "float npHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n" +
       "float npNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(npHash(i),npHash(i+vec2(1.,0.)),f.x),mix(npHash(i+vec2(0.,1.)),npHash(i+vec2(1.,1.)),f.x),f.y);}\n";
     shader.fragmentShader =
@@ -102,7 +123,21 @@ function alloy(
  float npGrain = 0.5;
  float npSeam = 0.;
  float npRust = 0.;
- if (npChannel < -0.5) {
+ float npWet = 1.;
+ if (npChannel < -1.5) {
+  // Carne: manchas, veias escuras, coágulos e gordura amarelada. Onde há
+  // sangue ou tecido aberto ela fica molhada e brilha sob a lanterna.
+  vec3 npQ = npObj * 9.;
+  float npM = npNoise(npQ.xy + npQ.z * .7) * .6 + npNoise(npQ.yz * 2.3 + 4.1) * .4;
+  float npClot = smoothstep(.56, .8, npNoise(npQ.zx * 1.7 + 9.2));
+  float npVein = 1. - smoothstep(.0, .028, abs(npNoise(npQ.xz * 1.4 + npQ.y * .8) - .5));
+  vec3 npC = diffuseColor.rgb * (.62 + .7 * npM);
+  npC = mix(npC, vec3(.05, .018, .035), npVein * .5);
+  npC = mix(npC, vec3(.05, .004, .003), npClot * .55);
+  npC = mix(npC, npC * vec3(1.35, 1.2, .55), smoothstep(.7, .9, npM) * .4);
+  diffuseColor.rgb = npC;
+  npWet = mix(.86, .22, max(npClot, smoothstep(.78, .98, npM) * .5));
+ } else if (npChannel < -0.5) {
   vec2 npGrid = floor(npUV * vec2(180., 420.));
   vec3 npH = fract(npGrid.xyx * .1031);
   npH += dot(npH, npH.yzx + 33.33);
@@ -123,11 +158,11 @@ function alloy(
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          `float roughnessFactor = clamp(npFinish.y + (npGrain - .5) * .24 - .08 * npSeam + npRust * .2, .08, 1.);`,
+          `float roughnessFactor = npChannel < -1.5 ? npWet : clamp(npFinish.y + (npGrain - .5) * .24 - .08 * npSeam + npRust * .2, .08, 1.);`,
         )
         .replace(
           "#include <metalnessmap_fragment>",
-          `float metalnessFactor = npChannel < -0.5 ? clamp((npFinish.x + (npGrain - .5) * .09) * (1. - .42 * npRust), 0., 1.) : 0.;`,
+          `float metalnessFactor = npChannel < -0.5 && npChannel > -1.5 ? clamp((npFinish.x + (npGrain - .5) * .09) * (1. - .42 * npRust), 0., 1.) : 0.;`,
         )
         .replace(
           "#include <emissivemap_fragment>",
@@ -160,6 +195,8 @@ function alloy(
           `float npRim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.6);
  outgoingLight += signal * npRim * (npChannel < -0.5 ? .022 : .05);
  if(npChannel < -.5) outgoingLight += diffuseColor.rgb * vec3(.022,.025,.033);
+ // Carne deixa a luz entrar um pouco: borda avermelhada, quente e úmida.
+ if(npChannel < -1.5) outgoingLight += diffuseColor.rgb * vec3(.5,.09,.06) * npRim + vec3(.012,.0,.0) * (1. - npWet);
  #include <opaque_fragment>`,
         );
   };
@@ -323,7 +360,7 @@ export class Forge {
       m: axis(a, b, r),
       c: new T.Color(c),
       f: finishOf(c, lit),
-      ch: lit ? eye + 1 : -1,
+      ch: lit ? eye + 1 : fleshy.has(c) ? -2 : -1,
     });
   }
   finish(body: T.Group, accent: number) {

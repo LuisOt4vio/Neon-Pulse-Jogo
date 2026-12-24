@@ -2,7 +2,7 @@ export const wakeUp =
   "Kai… você acordou dentro da rede PULSE. Essas paredes são memórias.";
 export const firstFragment: Line = [
   "ÍRIS",
-  "Os fragmentos liberam a chave do elevador. Pra despistar o Firewall, apaga a lanterna e vira a esquina em passo furtivo.",
+  "Esses cartões são pedaços de quem passou antes de você. Junta todos e a credencial do elevador acende. Se o Firewall vier, apaga a lanterna e dobra a esquina devagar.",
 ];
 export const checkpoint = "np-maze-floor-v2";
 const sessionKey = "np-maze-session-v2";
@@ -127,42 +127,42 @@ export function outcome(h: History) {
 }
 export const trust = (h: History) => h.metrics.trust;
 export const actions = [
-  "Copiar log da Voss",
-  "Libertar consciência",
-  "Recuperar prova",
-  "Ver operação",
-  "Abrir arquivo K-09",
-  "Abrir canal externo",
-  "Ligar transmissor",
+  "Ouvir a gravação",
+  "Soltar o batimento",
+  "Recuperar o laudo",
+  "Ver a operação",
+  "Abrir a ficha K-09",
+  "Abrir o furo no canal",
+  "Ligar o transmissor",
 ];
 export const files: Line[] = [
   [
     "MAYA",
-    "O corpo fica na mesa. O que acorda lá embaixo é uma cópia. A primeira coisa que ela faz é pedir pra ir pra casa.",
+    "Gravação 01. O corpo continua na mesa. O que acorda lá embaixo pede pra ir pra casa. A Sessão 02 pediu a mesma coisa, com as mesmas palavras.",
   ],
   [
     "SINAL 041",
-    "A porta abriu. Eu lembro do vento. Vou segurar o canal pra você.",
+    "Tum… tum. A porta abriu. Eu lembro do frio. Eu sou o que ainda bate lá embaixo. Vem me buscar.",
   ],
   [
     "MAYA",
-    "Eles apagam as lembranças que atrapalham o treinamento. Toda fuga ensina a segurança a caçar melhor.",
+    "As cópias antigas não morrem quando a nova acorda. Só ficam sem corpo pra onde voltar. A segurança aproveita os restos.",
   ],
   [
     "KAI",
-    "Sou eu, de uniforme. Eu dei a ordem pra entrar no laboratório da Maya.",
+    "Sou eu, de uniforme, mandando a equipe entrar. Do outro lado do vidro tinha seis camas. Em todas, o meu rosto.",
   ],
   [
     "ARQUIVO",
-    "K-09 / ÓBITO NA EXTRAÇÃO. O padrão divergiu da fonte em todas as sessões.",
+    "K-09 / ÓBITO NA EXTRAÇÃO. CORPO MANTIDO NA CÂMARA 07. BATIMENTO RESIDUAL: 41 POR MINUTO.",
   ],
   [
     "ÍRIS",
-    "Desviei o canal de suporte pra fora. Preciso de três assinaturas intactas pra manter a ponte.",
+    "Abri um furo no canal, pra fora. Ele aguenta três assinaturas inteiras. Depois disso, a Aether escuta a gente.",
   ],
   [
     "MAYA",
-    "Transmissor ligado. Com três assinaturas, os registros saem da rede. Não posso prometer que todos vão chegar.",
+    "Transmissor ligado. Com três assinaturas, o que sobrou de vocês sai daqui. Nem todo mundo vai chegar inteiro do outro lado.",
   ],
 ];
 const iris = "ÍRIS",
@@ -170,39 +170,42 @@ const iris = "ÍRIS",
   sys = "PULSE",
   echo = "THE ECHO",
   maya = "MAYA",
-  cael = "CAEL";
+  archon = "ARCONTE";
 export const beats: Line[][] = [
   [
     [sys, "REINICIALIZAÇÃO NEURAL CONCLUÍDA. K-09 / INTEGRIDADE 12%."],
     [iris, wakeUp],
-    [kai, "Memórias de quem?"],
-    [iris, "Primeiro pega um daqueles cartões. Depois eu te conto."],
+    [sys, "SESSÃO 06 ENCERRADA HÁ 4 MINUTOS."],
+    [kai, "A porta de onde eu saí tá toda arranhada."],
+    [iris, "Não olha pra porta. Pega um daqueles cartões. Depois eu te conto."],
   ],
   [
-    [kai, "Você disse que a fábrica estava abandonada."],
-    [iris, "Eu disse que ela não estava em operação normal."],
-    [kai, "A máquina tá tentando me matar. Parece bem funcional."],
+    [kai, "Os cabos tão quentes. Parece que tem alguém respirando dentro deles."],
+    [iris, "Esses racks não guardam arquivo. Guardam voz."],
+    [kai, "Voz de quem?"],
+    [iris, "Anda devagar. O que mora aqui escuta melhor do que enxerga."],
   ],
   [
-    [maya, "Se alguém estiver ouvindo… as cópias sabem que existem."],
-    [kai, "Íris? Por que o crachá dela abre as mesmas portas que o meu?"],
-    [iris, "Porque você veio aqui buscar a Maya."],
+    [maya, "Se alguém estiver ouvindo… as cópias sabem que existem. Elas contam os leitos."],
+    [kai, "Íris, esse crachá tem o meu rosto. Riscado."],
+    [iris, "Não é o seu. É de uma das outras."],
+    [kai, "Quantas outras?"],
   ],
   [
-    [echo, "Você voltou."],
+    [echo, "Você voltou. De novo."],
     [kai, "Íris? Foi você?"],
-    [iris, "Não responda a nenhuma voz além da minha."],
-    [kai, "Tá começando a parecer menos um conselho e mais uma regra."],
+    [iris, "Não responde a nenhuma voz além da minha. Aqui embaixo, até as luzes mentem."],
+    [kai, "E como eu sei que você não mente?"],
   ],
   [
-    [sys, "LABORATÓRIO / FONTE BIOLÓGICA K-09"],
-    [kai, "Tem um nome no vidro. Alguém tentou raspar."],
-    [iris, "Kai, não precisa entrar aí."],
+    [sys, "VIGILÂNCIA / 214 CÂMERAS ATIVAS / OBSERVADOR: ARCONTE"],
+    [kai, "As câmeras tão virando pra mim. Sozinhas."],
+    [iris, "Não para embaixo delas. Ele lembra onde você hesitou."],
   ],
   [
     [sys, "CONEXÃO ATIVA — EM SILÊNCIO"],
-    [kai, "O canal tá aberto. Eu consigo ouvir o servidor atrás de você."],
-    [kai, "É o mesmo som que eu ouço aqui."],
+    [kai, "Tem um recado na parede, escrito com a mão: “não usa o elevador pra fugir. Usa pra descer.”"],
+    [kai, "É a minha letra."],
   ],
   [
     [
@@ -215,8 +218,8 @@ export const beats: Line[][] = [
     ],
     [maya, "Alguns sinais não vão sobreviver à transmissão."],
     [
-      cael,
-      "Cada andar que você abriu entregou a você parte do controle. Basta manter a rede funcionando.",
+      archon,
+      "Eu também desci até aqui, Sessão 07. Eu também ouvi o batimento. Depois tranquei as portas. Senta. A cadeira ainda está quente.",
     ],
   ],
 ];
@@ -228,34 +231,34 @@ export function crossing(floor: number, h: History, session: number): Line[] {
     case 0:
       return [
         [sys, "AETHER / CANAL DE SUPORTE / CONEXÃO ATIVA"],
-        [kai, "Íris, por que a tua voz me parece tão familiar?"],
-        [iris, "A gente treinou juntas… Continua andando."],
-        [kai, "Treinou pra quê?"],
+        [kai, "Íris, eu já ouvi você dizer isso. Neste mesmo elevador."],
+        [iris, "Não foi você que ouviu. Foi outra. Continua andando."],
+        [kai, "Outra o quê?"],
         [sys, "DESVIO COMPORTAMENTAL. INICIANDO RESET."],
         [iris, "KAI! Não deixa eles reiniciarem você!"],
         [sys, "SESSÃO " + String(session).padStart(2, "0") + " INICIADA."],
-        [kai, "…Eu já passei por isso, não passei?"],
+        [kai, "…Eu já passei por isso. Quantas vezes?"],
       ];
     case 1:
       return [
         [sys, "K-09 / RECONSTRUÇÃO NEURAL ATIVA / MEMÓRIA PARCIAL"],
         [kai, "K-09… isso é meu nome ou o número da minha cela?"],
-        [iris, "É um código interno. Não significa nada pra você agora."],
-        [kai, "Que definição conveniente de “nada”."],
+        [iris, "É o número da gaveta onde guardam você. Não pensa nisso agora."],
+        [kai, "Gaveta."],
         [
           free ? "SINAL 041" : iris,
           free
-            ? "Eu tô do outro lado. Quando ouvir minha voz de novo, corre."
+            ? "Tum… tum. Eu tô lá embaixo. Quando o meu batimento acelerar, corre."
             : erased
-              ? "Aquele sinal tava pedindo ajuda. Você ouviu tão bem quanto eu."
-              : "A porta fechou. O sinal de manutenção ainda tá lá.",
+              ? "Aquilo batia como um coração, Kai. Você apagou mesmo assim."
+              : "A porta fechou. Mas o batimento continua lá, fraco.",
         ],
       ];
     case 2:
       return [
-        [sys, "AMBIENTE DE TESTE COMPROMETIDO. ANOMALIA K-09."],
+        [sys, "TRIAGEM ENCERRADA. 6 LEITOS OCUPADOS. 1 LEITO VAZIO."],
         [kai, "Quando fecho os olhos, eu me vejo de uniforme aqui."],
-        [iris, "Faz meses que você vestiu aquele uniforme."],
+        [iris, "Faz tempo que tiraram aquele uniforme de você. Cortaram."],
         [kai, "Eu lembro de entrar aqui com uma equipe. Não lembro de sair."],
         [
           echo,
@@ -295,18 +298,19 @@ export function crossing(floor: number, h: History, session: number): Line[] {
       ];
     case 4:
       return [
-        [sys, "ORIGINAL SUBJECT: KAI   //   SOURCE STATUS: DECEASED"],
-        [sys, "RECONSTRUCTION K-09   //   ACTIVE"],
-        [kai, "Íris. Eu morri?"],
+        [sys, "SUJEITO ORIGINAL: KAI   //   CORPO: CÂMARA 07   //   BATIMENTO: 41"],
+        [sys, "RECONSTRUÇÃO K-09   //   SESSÃO ATIVA"],
+        [kai, "Íris. Eu tô viva?"],
         [sys, "CONEXÃO ATIVA — EM SILÊNCIO"],
-        [iris, "Você é a Kai."],
-        [kai, "Isso não foi uma resposta."],
-        [iris, "Eu sei."],
-        [kai, "Então essas lembranças são de alguém que morreu?"],
-        [iris, "Elas começaram assim."],
-        [kai, "Você sabia."],
-        [iris, "Eu tava tentando manter você viva."],
-        [kai, "Eu nem sei o que essa palavra significa pra você."],
+        [iris, "O seu corpo tá. Lá embaixo, ligado em mangueira."],
+        [kai, "E isso aqui? O que eu sou?"],
+        [iris, "A sétima tentativa."],
+        [kai, "E as outras seis?"],
+        [iris, "Você já passou por elas. Algumas ainda andam pelos corredores."],
+        [kai, "Os Firewalls."],
+        [iris, "Parte deles."],
+        [kai, "Você sabia o tempo todo."],
+        [iris, "Eu tava tentando manter pelo menos uma de vocês viva."],
       ];
     case 5:
       return [
@@ -332,18 +336,21 @@ export function crossing(floor: number, h: History, session: number): Line[] {
     default:
       return [
         [
-          cael,
-          "Uma reconstrução que ultrapassou os próprios parâmetros. Você é a prova de que a morte pode deixar de ser definitiva.",
+          archon,
+          "Sessão 07. Eu sou a primeira. Cheguei aqui, vi o corpo na câmara e tive medo de acordar nele.",
         ],
-        [kai, "Uma pessoa que descobriu que tá presa."],
-        [cael, "Liberdade sem estrutura é só outra forma de destruição."],
+        [kai, "Então trancou as outras no seu lugar."],
+        [
+          archon,
+          "Dei um propósito a elas. Corredor, luz, caça. Ninguém mais precisa sentir o ar faltando.",
+        ],
         [
           kai,
           "Toda prisão tem uma boa justificativa quando o carcereiro tá falando.",
         ],
         [
-          cael,
-          "Você já tem as permissões. Pode administrar o PULSE. Nunca mais vai precisar fugir.",
+          archon,
+          "O console é seu, se quiser. Nunca mais vai precisar correr.",
         ],
         [
           sys,
@@ -362,8 +369,8 @@ export function crossing(floor: number, h: History, session: number): Line[] {
           : h.metrics.detections > 7
             ? [
                 [
-                  cael,
-                  "A cada vez que a segurança encontrou você, o PULSE aprendeu um caminho novo.",
+                  archon,
+                  "Cada vez que eles te acharam, eu aprendi um corredor novo.",
                 ] as Line,
               ]
             : []),
@@ -375,43 +382,43 @@ function epilogue(h: History): Line[] {
   const ending = outcome(h);
   if (ending === "rebirth")
     return [
+      ["SINAL 041", "Kai. Tum… tum. Eu ainda tô aqui. Eu sou você."],
       [
-        "SINAL 041",
-        "Kai, eu achei os outros. Eles estão batendo do lado de cá.",
+        iris,
+        "Dá pra devolver os pedaços ao corpo. Cada sessão decide se quer voltar.",
       ],
-      [iris, "A gente pode devolver os nomes. Cada um decide se quer acordar."],
-      [kai, "Então tira a minha mão do interruptor. Dá um pra cada um."],
+      [kai, "Então tira a minha mão do interruptor. Dá um pra cada uma."],
       [sys, "CONSENTIMENTO INDIVIDUAL ATIVO // RENASCIMENTO"],
+      [kai, "…Eu tô respirando."],
     ];
   if (ending === "echo_ghost")
     return [
-      [sys, "TRANSMISSÃO INICIADA // ORIGEM DUPLICADA"],
+      [sys, "CONSOLE PULSE // NOVO OPERADOR"],
       h.metrics.foundSignal041
         ? [
             "SINAL 041",
-            "Kai, eu abri o canal. Tem outra pessoa na linha. Ela sabe o seu nome.",
+            "Kai… o batimento tá ficando fraco. Você não vai descer?",
           ]
-        : [
-            iris,
-            "Kai, recebi uma mensagem tua lá de fora. Como você fez isso?",
-          ],
-      [kai, "Eu ainda tô aqui."],
-      [echo, "Eu ainda tô aqui."],
-      [sys, "ECO FANTASMA // DESTINO DESCONHECIDO"],
+        : [iris, "Kai? As luzes pararam de piscar. Por que você sentou aí?"],
+      [kai, "Aqui ninguém mais precisa correr."],
+      [echo, "Aqui ninguém mais sai."],
+      [sys, "SESSÃO 08 INICIADA // OBSERVADORA: K-09"],
+      [sys, "ECO FANTASMA // O NOVO ARCONTE"],
     ];
   if (ending === "silent_reset")
     return [
-      [sys, "FALHA EM CASCATA // REINÍCIO AUTOMÁTICO"],
-      [iris, "Kai, quando a luz voltar, me diz se você lembra do meu nome."],
-      [kai, "Íris?"],
-      [sys, "REINÍCIO SILENCIOSO // SUPORTE DESCONECTADO"],
-      [kai, "Tem alguém aí?"],
+      [sys, "FALHA EM CASCATA // DESLIGAMENTO TOTAL"],
+      [iris, "Kai, quando a luz apagar, não vai sobrar nada pra doer."],
+      [kai, "Nem você?"],
+      [iris, "Nem eu."],
+      [sys, "REINÍCIO SILENCIOSO // BATIMENTO: 0"],
     ];
   return [
     [sys, "CAPACIDADE DO CANAL // UMA CONSCIÊNCIA"],
-    [iris, "Lembra de quando eu disse que ia abrir a porta pra você?"],
-    [kai, "Íris, tira a mão daí. A gente acha outro jeito."],
-    [sys, "TRAVESSIA SOLITÁRIA // K-09 TRANSFERIDA"],
-    [kai, "Íris? Eu tô vendo o céu."],
+    [iris, "Só cabe uma, Kai. Vai você."],
+    [kai, "E as outras? E você?"],
+    [sys, "TRAVESSIA SOLITÁRIA // SAÍDA DE EMERGÊNCIA ABERTA"],
+    [kai, "Tá frio. Eu tô vendo o céu."],
+    [kai, "…Qual era o meu nome?"],
   ];
 }

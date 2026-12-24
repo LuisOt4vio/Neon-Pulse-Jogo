@@ -1,9 +1,13 @@
 import {
   audioFiles,
+  laughPools,
   level,
+  monsterVoices,
   prepareClips,
+  voiceMix,
   type Asset,
   type Clip,
+  type Growl,
 } from "./audioAssets";
 import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
@@ -13,6 +17,14 @@ import type { ApparitionKind } from "./horror";
 
 type Ambience = "room" | "hunt" | "escape";
 type PlayingClip = { source: AudioBufferSourceNode; gain: GainNode };
+// Voz de um Firewall em andamento: filtro, pan e volume seguem o monstro.
+type VoiceBus = {
+  filter: BiquadFilterNode;
+  panner: StereoPannerNode;
+  level: GainNode;
+  kind: Growl;
+  until: number;
+};
 export type RoomSound = {
   cell: number;
   zone: number;
@@ -250,6 +262,9 @@ export class AudioEngine {
       "metal",
       "escape",
       "breath",
+      "child",
+      "laugh",
+      "monster",
     ];
     // Duas decodificações assíncronas por vez. Só os recortes úteis ficam na memória.
     const decoder = new OfflineAudioContext(2, 1, 24000);
@@ -568,6 +583,46 @@ export class AudioEngine {
     this.tone(308, 109, 0.47, 0.13, "sawtooth", 0.12);
     this.tone(112, 48, 0.24, 0.41, "sine", 0.57);
   }
+  /** Faísca do painel de fios: estalo seco e chiado alto. */
+  spark() {
+    this.hiss(5200, 0.16, 0.5);
+    this.hiss(1800, 0.34, 0.24, 0.03);
+    this.tone(130, 58, 0.3, 0.26, "square");
+    this.tone(2600, 800, 0.08, 0.07, "sawtooth", 0.02);
+  }
+  /** Painel do elevador: bipe grave duplo (certo) ou zumbido (errado). */
+  keypad(ok: boolean) {
+    if (ok) {
+      this.tone(196, 196, 0.12, 0.2, "square");
+      this.tone(147, 147, 0.2, 0.2, "square", 0.15);
+    } else {
+      this.tone(92, 86, 0.5, 0.24, "sawtooth");
+      this.hiss(820, 0.34, 0.12);
+    }
+  }
+  /** Lâmpada do sequenciador: um tom por cor. */
+  lamp(i: number) {
+    const f = [262, 330, 392, 494][i % 4];
+    this.tone(f, f, 0.32, 0.16, "triangle");
+    this.tone(f * 2, f * 2, 0.18, 0.04, "sine", 0.01);
+  }
+  /** Tique da válvula, subindo com a pressão. */
+  pressure(level: number) {
+    const f = 240 + level * 95;
+    this.tone(f, f * 0.94, 0.05, 0.08, "square");
+    this.hiss(900 + level * 300, 0.06, 0.05);
+  }
+  /** Chiado da memória fora de sintonia. */
+  staticBurst() {
+    this.hiss(2400, 0.7, 0.32);
+    this.hiss(700, 0.5, 0.18, 0.05);
+    this.tone(60, 52, 0.5, 0.12, "sawtooth");
+  }
+  /** Batida grave enquanto a memória trava. */
+  lockPulse() {
+    this.tone(74, 48, 0.26, 0.3, "sine");
+    this.tone(148, 96, 0.12, 0.06, "triangle", 0.01);
+  }
   click() {
     this.hiss(2900, 0.065, 0.4);
     this.tone(392, 173, 0.05, 0.13, "square", 0.03);
@@ -693,6 +748,22 @@ export class AudioEngine {
           this.tone(180, 90, 0.06, 0.09, "sine", delay, pan);
         }
       }
+      const voice = this.assets.get("child")?.[0];
+      if (voice) {
+        // Voz real da criança atravessando junto com ela.
+        this.playClip(
+          voice,
+          0.9,
+          1.04 + Math.random() * 0.1,
+          0.06,
+          pan,
+          0,
+          Infinity,
+          [0.02, 0.3],
+        );
+        this.hiss(2600, 0.5, 0.04, 0.12, pan);
+        return;
+      }
       const chirps = 6 + Math.floor(Math.random() * 3);
       for (let i = 0; i < chirps; i++) {
         const f = 820 + Math.random() * 520;
@@ -720,13 +791,165 @@ export class AudioEngine {
       this.tone(74, 30, 0.3, gain, "sine", delay, pan);
       this.burst(260, 60, 0.26, gain * 0.6, delay, pan);
     }
+    const laughs = this.assets.get("laugh");
     const metal = this.assets.get("metal")?.[0];
-    if (metal) this.playClip(metal, 0.42, 0.66, duration * 0.18, pan);
+    if (laughs?.length) {
+      // Vulto: risada rebaixada, como se viesse de dentro da parede.
+      const clip = laughs[this.laugh("short")];
+      this.playClip(
+        clip,
+        1.1,
+        0.78 + Math.random() * 0.08,
+        0.05,
+        pan,
+        0,
+        Infinity,
+        [0.03, 0.12],
+      );
+    } else if (metal) this.playClip(metal, 0.42, 0.66, duration * 0.18, pan);
     else this.hiss(430, 0.7, 0.13, duration * 0.18, pan);
     this.hiss(1700, 0.5, 0.055, duration * 0.3, pan);
   }
+  // Aparição parada que inclina a cabeça: um sussurro baixo vindo dela.
+  whisper(kind: ApparitionKind, side: number) {
+    if (this.c.state === "closed") return;
+    const pool = this.assets.get(kind === "child" ? "child" : "laugh");
+    if (!pool?.length) return;
+    const clip = pool[kind === "child" ? 0 : this.laugh("short")];
+    const rate = kind === "child" ? 0.92 : 0.72;
+    const out = this.spatial(
+      Math.max(-1, Math.min(1, side)),
+      2400,
+      clip.buffer.duration / rate,
+    );
+    this.playClip(clip, 0.55, rate, 0, out, 0, Infinity, [0.05, 0.12]);
+  }
+  private laughIndex = Math.floor(Math.random() * 6);
+  /** Alterna as risadas de um grupo (curtas nas aparições, longas ao longe). */
+  private laugh(group: keyof typeof laughPools) {
+    const pool = laughPools[group];
+    return pool[this.laughIndex++ % pool.length];
+  }
+  private growlIndex = 0;
+  private voices: (VoiceBus | undefined)[] = [];
+  private readonly mix = { gain: 0, cutoff: 0, pan: 0 };
+  private nextLaugh = 0;
+  // Saída temporária com pan e filtro (paredes abafam o agudo); some sozinha.
+  private spatial(pan: number, cutoff: number, life: number) {
+    const c = this.c,
+      filter = c.createBiquadFilter(),
+      panner = c.createStereoPanner();
+    filter.type = "lowpass";
+    filter.frequency.value = cutoff;
+    filter.Q.value = 0.4;
+    panner.pan.value = pan;
+    filter.connect(panner).connect(this.sceneMix);
+    panner.connect(this.space);
+    this.later(
+      () => {
+        filter.disconnect();
+        panner.disconnect();
+      },
+      (life + 0.6) * 1000,
+    );
+    return filter;
+  }
+  // Voz do Firewall: cada andar tem o seu conjunto de grunhidos, rosnados e
+  // rugidos. O som sai de um barramento próprio de cada Firewall (slot) que
+  // follow() move junto com ele enquanto a fala toca.
+  monster(
+    slot: number,
+    k: number,
+    kind: Growl,
+    distance: number,
+    pan: number,
+    blocked: boolean,
+  ) {
+    const clips = this.assets.get("monster");
+    if (!clips?.length || this.c.state === "closed") return 0;
+    const t = this.c.currentTime;
+    // Uma voz por vez: o rugido de descoberta é o único que pode atropelar.
+    if (kind !== "roar" && this.voices.some((v) => v && v.until > t)) return 0;
+    const mix = voiceMix(kind, distance, pan, blocked, this.mix);
+    if (!mix.gain) return 0;
+    const voice =
+      monsterVoices[Math.max(0, Math.min(monsterVoices.length - 1, k))];
+    const pool = voice[kind];
+    // Sorteia sem repetir o último trecho.
+    const pick =
+      pool.length > 1
+        ? (this.growlIndex +
+            1 +
+            Math.floor(Math.random() * (pool.length - 1))) %
+          pool.length
+        : 0;
+    this.growlIndex = pick;
+    const clip = clips[pool[pick] % clips.length];
+    const rate = voice.rate * (0.95 + Math.random() * 0.1);
+    const length = Math.min(6.5, clip.buffer.duration / rate);
+    const c = this.c,
+      filter = c.createBiquadFilter(),
+      panner = c.createStereoPanner(),
+      gain = c.createGain();
+    filter.type = "lowpass";
+    filter.Q.value = 0.4;
+    filter.frequency.value = mix.cutoff;
+    panner.pan.value = mix.pan;
+    gain.gain.value = mix.gain;
+    filter.connect(panner).connect(gain).connect(this.sceneMix);
+    gain.connect(this.space);
+    const old = this.voices[slot];
+    const bus: VoiceBus = {
+      filter,
+      panner,
+      level: gain,
+      kind,
+      until: t + length,
+    };
+    this.voices[slot] = bus;
+    this.later(
+      () => {
+        filter.disconnect();
+        panner.disconnect();
+        gain.disconnect();
+        if (this.voices[slot] === bus) this.voices[slot] = undefined;
+      },
+      (length + 0.6) * 1000,
+    );
+    if (old && old.until > t) old.level.gain.setTargetAtTime(0, t, 0.05);
+    const played = this.playClip(
+      clip,
+      1,
+      rate,
+      0,
+      filter,
+      0,
+      length,
+      [0.02, 0.12],
+    );
+    return played ? length : 0;
+  }
+  /** Corta a fala de um Firewall com um fade curto. */
+  hush(slot: number) {
+    const bus = this.voices[slot];
+    const t = this.c.currentTime;
+    if (!bus || bus.until <= t) return;
+    bus.until = t;
+    bus.level.gain.setTargetAtTime(0, t, 0.05);
+  }
+  /** Chamado a cada quadro enquanto o Firewall fala: a voz anda com ele. */
+  follow(slot: number, distance: number, pan: number, blocked: boolean) {
+    const bus = this.voices[slot];
+    const t = this.c.currentTime;
+    if (!bus || bus.until <= t) return;
+    const mix = voiceMix(bus.kind, distance, pan, blocked, this.mix);
+    bus.panner.pan.setTargetAtTime(mix.pan, t, 0.035);
+    bus.filter.frequency.setTargetAtTime(mix.cutoff, t, 0.08);
+    bus.level.gain.setTargetAtTime(mix.gain, t, 0.08);
+  }
   private quietLoops() {
     this.mixLoop("breath", 0, 0.13);
+    this.dragNodes?.gain.gain.setTargetAtTime(0, this.c.currentTime, 0.06);
   }
 
   private stopAtmosphere() {
@@ -842,6 +1065,7 @@ export class AudioEngine {
   }
 
   resetRoomAudio() {
+    this.quietLoops();
     this.stopScore();
     this.heardRooms.clear();
     this.roomReady = 0;
@@ -982,6 +1206,58 @@ export class AudioEngine {
       this.hiss(3800, 0.46, 0.6);
     }
   }
+  // Marreta arrastando: ruído em loop por um passa-faixa metálico que oscila
+  // (o ferro pula nas juntas do piso) e um grave de pedra raspando. O volume
+  // segue a distância e a parede no meio.
+  private dragNodes?: {
+    gain: GainNode;
+    band: BiquadFilterNode;
+    pan: StereoPannerNode;
+    low: GainNode;
+  };
+  drag(amount: number, distance: number, pan: number, blocked: boolean) {
+    const t = this.c.currentTime;
+    if (!this.dragNodes) {
+      if (amount <= 0) return;
+      const src = this.c.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const band = this.c.createBiquadFilter();
+      band.type = "bandpass";
+      band.frequency.value = 620;
+      band.Q.value = 1.4;
+      // Sem o apito agudo: ferro raspando grave, por baixo das vozes.
+      const ring = this.c.createBiquadFilter();
+      ring.type = "lowpass";
+      ring.frequency.value = 1400;
+      const lowpass = this.c.createBiquadFilter();
+      lowpass.type = "lowpass";
+      lowpass.frequency.value = 260;
+      const low = this.c.createGain();
+      low.gain.value = 0.6;
+      const gain = this.c.createGain();
+      gain.gain.value = 0;
+      const panner = this.c.createStereoPanner();
+      src.connect(band).connect(ring).connect(gain);
+      src.connect(lowpass).connect(low).connect(gain);
+      gain.connect(panner).connect(this.sceneMix);
+      src.start();
+      this.dragNodes = { gain, band, pan: panner, low };
+    }
+    const n = this.dragNodes;
+    const near = Math.max(0, 1 - distance / 18) ** 1.6 * (blocked ? 0.3 : 1);
+    // Trepida: a cada fração de segundo o ferro bate numa junta.
+    const chatter =
+      0.55 + 0.45 * Math.abs(Math.sin(t * 17.3) * Math.sin(t * 5.1));
+    n.gain.gain.setTargetAtTime(amount * near * chatter * 0.11, t, 0.05);
+    n.band.frequency.setTargetAtTime(
+      (blocked ? 380 : 620) + 180 * Math.sin(t * 7.7) * Math.sin(t * 2.3),
+      t,
+      0.04,
+    );
+    n.low.gain.setTargetAtTime(blocked ? 0.9 : 0.55, t, 0.1);
+    n.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.08);
+  }
   rush(pan: number) {
     this.pan.pan.setTargetAtTime(pan, this.c.currentTime, 0.035);
     this.tone(183, 37, 0.48, 0.42, "triangle", 0, this.pan);
@@ -1006,6 +1282,29 @@ export class AudioEngine {
     const escape = act === 2;
     const chase = !escape && t < this.chaseUntil;
     const near = Math.max(0, 1 - distance / 11) * (blocked ? 0.18 : 1);
+    // De vez em quando, longe do Firewall, uma risada distante pelo prédio.
+    if (!this.nextLaugh) this.nextLaugh = t + 50 + Math.random() * 40;
+    if (t >= this.nextLaugh) {
+      this.nextLaugh = t + 60 + Math.random() * 70;
+      const laughs = this.assets.get("laugh");
+      if (
+        laughs?.length &&
+        !chase &&
+        !escape &&
+        !this.speaking &&
+        distance > 14
+      )
+        this.playClip(
+          laughs[this.laugh("far")],
+          0.32,
+          0.84 + Math.random() * 0.14,
+          0,
+          this.spatial(Math.random() * 1.6 - 0.8, 900, 6.5),
+          0,
+          Infinity,
+          [0.4, 0.3],
+        );
+    }
 
     this.scheduleAtmosphere(
       escape ? "escape" : chase ? "hunt" : "room",

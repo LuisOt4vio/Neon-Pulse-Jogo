@@ -413,3 +413,11 @@ test("Caminho e previsão andam só por células abertas e vizinhas", () => {
     assert.ok(steps(i, predicted) <= 4);
   }
 });
+
+test("A face +z da célula inicial é parede em todo andar (porta de chegada)", () => {
+  for (let level = 0; level < levels.length; level++) {
+    loadFloor(level);
+    assert.equal(open(start + N), false, `andar ${level}`);
+  }
+  loadFloor(0);
+});

@@ -1,10 +1,12 @@
 import Settings, { useSettings } from "./Settings";
 import { keyName } from "./game/settings";
-import { codes } from "./game/puzzles";
+import MemoryTuner from "./MemoryTuner";
+import { RELAY_GOAL } from "./game/taskRun";
 import { menuArrows } from "./menuKeyboard";
 import Cabin from "./Cabin";
 import type { Dialogue } from "./game/dialogue";
 import Intro from "./Intro";
+import TaskPanel from "./TaskPanel";
 import MainMenu from "./MainMenu";
 import Final from "./Final";
 import {
@@ -18,6 +20,7 @@ import { chapters, sectors } from "./game/maze";
 import { readArchive } from "./game/memories";
 import {
   useSyncExternalStore,
+  useCallback,
   useRef,
   useState,
   useEffect,
@@ -52,6 +55,7 @@ const speakers: Record<string, string> = {
   PULSE: "pulse",
   MAYA: "maya",
   CAEL: "cael",
+  ARCONTE: "cael",
   KAI: "kai",
   "SINAL 041": "signal",
   ARQUIVO: "archive",
@@ -142,6 +146,8 @@ export default function App() {
   const fieldMap = useRef<HTMLCanvasElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     game = useRef<GameScene | null>(null);
+  // Leitura estável dos valores contínuos do painel (pressão, botões da sintonia).
+  const taskLive = useCallback(() => game.current?.taskLive() ?? null, []);
   const [ui, set] = useState(initial),
     [n, setN] = useState(readSession),
     [ready, setReady] = useState(false),
@@ -263,17 +269,36 @@ export default function App() {
         <section className="control-gate" aria-labelledby="control-gate-title">
           <div>
             <p className="control-gate-label">NEON // PULSE · CONTROLES</p>
-            <h1 id="control-gate-title">{ui.controlGate === "waiting" ? "Preparando o teclado" : "Ctrl precisa de captura"}</h1>
+            <h1 id="control-gate-title">
+              {ui.controlGate === "waiting"
+                ? "Preparando o teclado"
+                : "Ctrl precisa de captura"}
+            </h1>
             <p role="status">
               {ui.controlGate === "waiting"
                 ? "Autorize a captura do teclado na solicitação do navegador. A partida aguarda aqui."
                 : "O navegador não liberou a captura do teclado. Sem ela, Ctrl+W fecha a guia. Você pode tentar novamente em tela cheia ou usar uma tecla alternativa livre, indicada nos Ajustes."}
             </p>
-            {ui.controlGate === "blocked" && <div className="stop-actions">
-              <button autoFocus className="ui-button primary" onClick={() => game.current?.retryControls()}>Ativar captura e jogar</button>
-              <button className="ui-button" onClick={() => game.current?.safeControls()}>Usar controle sem Ctrl</button>
-            </div>}
-            <button className="ui-button" onClick={() => game.current?.menu()}>Voltar ao menu</button>
+            {ui.controlGate === "blocked" && (
+              <div className="stop-actions">
+                <button
+                  autoFocus
+                  className="ui-button primary"
+                  onClick={() => game.current?.retryControls()}
+                >
+                  Ativar captura e jogar
+                </button>
+                <button
+                  className="ui-button"
+                  onClick={() => game.current?.safeControls()}
+                >
+                  Usar controle sem Ctrl
+                </button>
+              </div>
+            )}
+            <button className="ui-button" onClick={() => game.current?.menu()}>
+              Voltar ao menu
+            </button>
           </div>
         </section>
       ) : menu ? (
@@ -315,121 +340,134 @@ export default function App() {
             className="hud pointer-events-none absolute inset-0"
             data-scramble={ui.scramble}
           >
-          <div className="absolute stats">
-            <small>
-              0{ui.floor + 1} / {level.name}
-              {ui.reinforced ? " ×2" : ""}
-            </small>
+            <div className="absolute stats">
+              <small>
+                0{ui.floor + 1} / {level.name}
+                {ui.reinforced ? " ×2" : ""}
+              </small>
 
-            <div className="memory-count">
-              <ScanLine size={26} strokeWidth={2.2} />
-              <strong>
-                {String(count).padStart(2, "0")}{" "}
-                <span className="opacity-55">/ {level.quota}</span>
-              </strong>
-            </div>
-            <div className="goal">
-              {ui.stunned
-                ? ui.reinforced
-                  ? "FIREWALLS SUSPENSOS"
-                  : "FIREWALL SUSPENSO"
-                : ui.drained
-                  ? "SONDA • −24 ENERGIA"
-                  : ui.nearGate
-                    ? ui.objective === "gate"
-                      ? "ENTRE NA PORTA"
-                      : "PORTA TRANCADA"
-                    : ui.objective === "gate"
-                      ? "CHAVE OBTIDA  •  PORTA CENTRAL"
-                      : ui.objective === "key"
-                        ? "RECOLHA A CHAVE"
-                        : "MEMÓRIAS"}
-            </div>
-          </div>
-          <div className="telemetry absolute right-[4%] top-[5%] text-right">
-            <small>
-              {chapters[ui.floor]}　/　SESSÃO {String(n).padStart(2, "0")}
-            </small>
-            <div className="tint mt-2 flex justify-end gap-4">
-              {ui.torch ? (
-                <Flashlight size={19} />
-              ) : (
-                <span className="stealth" data-trace={ui.trace}>
-                  <FlashlightOff size={19} />
-                  {ui.trace === "detected"
-                    ? "DETECTADA"
-                    : ui.trace === "search"
-                      ? "EM BUSCA"
-                      : "FURTIVO"}
-                </span>
+              <div className="memory-count">
+                <ScanLine size={26} strokeWidth={2.2} />
+                <strong>
+                  {String(count).padStart(2, "0")}{" "}
+                  <span className="opacity-55">/ {level.quota}</span>
+                </strong>
+              </div>
+              <div className="goal">
+                {ui.stunned
+                  ? ui.reinforced
+                    ? "FIREWALLS SUSPENSOS"
+                    : "FIREWALL SUSPENSO"
+                  : ui.drained
+                    ? "SONDA • −24 ENERGIA"
+                    : ui.nearGate
+                      ? ui.objective === "gate"
+                        ? "ENTRE NO ELEVADOR"
+                        : "ELEVADOR TRANCADO"
+                      : ui.objective === "gate"
+                        ? "ELEVADOR CENTRAL"
+                        : ui.objective === "key"
+                          ? ui.taskGoal || "RELIGUE O PAINEL"
+                          : "MEMÓRIAS"}
+              </div>
+              {ui.liftCode && (
+                <div className="lift-code">
+                  CÓDIGO ▸ {ui.liftCode.split("").join(" ")}
+                </div>
               )}
-              {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
             </div>
-            {ui.performance && <div className="fps">{ui.performance}</div>}
-          </div>
-          {act === 2 && <div className="clock">FUGA　{timer.toFixed(2)}</div>}
-          {ui.warning && (
-            <div className="alarm">
-              {ui.reinforced ? "SEGUNDO FIREWALL ATIVO" : "FIREWALL ATIVO"}
-              {ui.torch && " · APAGUE A LANTERNA"}
-            </div>
-          )}
-          <div className="intel">
-            {ui.quiet
-              ? "PASSO FURTIVO　"
-              : !ui.torch
-                ? "[" + keyName(prefs.keys.KeyC) + "] PASSO FURTIVO　"
-                : ""}
-            {ui.hack > 0 && "FIREWALL LIMITADO " + ui.hack + "s　"}
-            {ui.marked ? "RASTREADA" : ui.pulse ? "PULSO • NÃO SE MOVA" : ""}
-          </div>
-          {ui.nearGate && ui.objective === "gate" && (
-            <div className="rip">[{interact}] ENTRAR NO ELEVADOR</div>
-          )}
-          {ui.note && !ui.terminal && (
-            <div className="rip">[{interact}] LER LOG</div>
-          )}
-          {ui.terminal && (
-            <div className="keypad">
-              <article
-                role="dialog"
-                aria-modal="true"
-                data-denied={ui.denied}
-                aria-label={
-                  ui.terminal === "note"
-                    ? "Log de manutenção"
-                    : "Painel âmbar de acesso"
-                }
-              >
-                <small>AETHER　/　LOG–0{ui.floor + 1}</small>
-                {ui.terminal === "note" ? (
-                  <>
-                    <h2>MANUTENÇÃO</h2>
-                    <b>{codes[ui.floor].split("").join(" · ")}</b>
-                    <p>Use este código no painel âmbar deste andar.</p>
-                    <div className="keypad-keys single">
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => game.current?.terminalPress("Enter")}
-                      >
-                        FECHAR [ENTER]
-                      </button>
-                    </div>
-                  </>
+            <div className="telemetry absolute right-[4%] top-[5%] text-right">
+              <small>
+                {chapters[ui.floor]}　/　SESSÃO {String(n).padStart(2, "0")}
+              </small>
+              <div className="tint mt-2 flex justify-end gap-4">
+                {ui.torch ? (
+                  <Flashlight size={19} />
                 ) : (
+                  <span className="stealth" data-trace={ui.trace}>
+                    <FlashlightOff size={19} />
+                    {ui.trace === "detected"
+                      ? "DETECTADA"
+                      : ui.trace === "search"
+                        ? "EM BUSCA"
+                        : "FURTIVO"}
+                  </span>
+                )}
+                {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
+              </div>
+              {ui.performance && <div className="fps">{ui.performance}</div>}
+            </div>
+            {act === 2 && <div className="clock">FUGA　{timer.toFixed(2)}</div>}
+            {ui.warning && (
+              <div className="alarm">
+                {ui.reinforced ? "SEGUNDO FIREWALL ATIVO" : "FIREWALL ATIVO"}
+                {ui.torch && " · APAGUE A LANTERNA"}
+              </div>
+            )}
+            <div className="intel">
+              {ui.quiet
+                ? "PASSO FURTIVO　"
+                : !ui.torch
+                  ? "[" + keyName(prefs.keys.KeyC) + "] PASSO FURTIVO　"
+                  : ""}
+              {ui.hack > 0 && "FIREWALL LIMITADO " + ui.hack + "s　"}
+              {ui.marked ? "RASTREADA" : ui.pulse ? "PULSO • NÃO SE MOVA" : ""}
+            </div>
+            {ui.nearGate && ui.objective === "gate" && (
+              <div className="rip">[{interact}] ENTRAR NO ELEVADOR</div>
+            )}
+            {ui.nearKeypad && !ui.terminal && (
+              <div className="rip">[{interact}] DIGITAR CÓDIGO</div>
+            )}
+            {ui.nearTask && !ui.task && (
+              <div className="rip">[{interact}] ABRIR PAINEL</div>
+            )}
+            {ui.task === "board" && ui.panel && (
+              <TaskPanel
+                view={ui.panel}
+                code={ui.liftCode}
+                denied={ui.denied}
+                floor={ui.floor}
+                relay={ui.taskGoal === RELAY_GOAL}
+                onInput={(i, side) => game.current?.taskInput(i, side)}
+                onHold={(on) => game.current?.taskHold("pump", on)}
+                live={taskLive}
+              />
+            )}
+            {ui.task === "tune" && ui.tune && (
+              <MemoryTuner
+                view={ui.tune}
+                denied={ui.denied}
+                floor={ui.floor}
+                action={actions[ui.floor]}
+                onHold={(control, on) => game.current?.taskHold(control, on)}
+                onNudge={(control, steps) =>
+                  game.current?.taskNudge(control, steps)
+                }
+                live={taskLive}
+              />
+            )}
+            {ui.terminal && (
+              <div className="keypad" data-kind={ui.terminal}>
+                <article
+                  role="dialog"
+                  aria-modal={false}
+                  data-denied={ui.denied}
+                  aria-label="Painel do elevador"
+                >
+                  <small>AETHER　/　ELEVADOR CENTRAL</small>
                   <>
-                    <h2>ACESSO RESTRITO</h2>
+                    <h2>CÓDIGO DO ELEVADOR</h2>
                     <b
                       className="pin-display"
-                      aria-label={`PIN ${ui.pin.length} de 3`}
+                      aria-label={`PIN ${ui.pin.length} de 4`}
                     >
-                      {ui.pin.padEnd(3, "_").split("").join(" ")}
+                      {ui.pin.padEnd(4, "_").split("").join(" ")}
                     </b>
                     <p role="status">
                       {ui.denied
-                        ? "ACESSO NEGADO"
-                        : "Encontre o LOG de manutenção nos corredores."}
+                        ? "CÓDIGO ERRADO • O ZUMBIDO ATRAI O FIREWALL"
+                        : "Digite o código do painel de manutenção."}
                     </p>
                     <div
                       className="keypad-keys"
@@ -479,75 +517,75 @@ export default function App() {
                       NAVEGAR
                     </small>
                   </>
+                  <p>[Esc] Voltar</p>
+                </article>
+              </div>
+            )}
+            {ui.scan >= 0 && !ui.terminal && !ui.task && (
+              <div className="rip">
+                {ui.floor === 3 && ui.evidence & 8 ? (
+                  "[SEGURAR R] COMPARTILHAR COM ÍRIS"
+                ) : (
+                  <>
+                    <b>
+                      [{interact}] {actions[ui.floor].toUpperCase()}
+                      {ui.floor >= 5 && <span> • CANAL CRÍTICO</span>}
+                    </b>
+                    <br />
+                    [SEGURAR X] SOBRECARGA • +2 SINAIS • RUÍDO •{" "}
+                    {ui.burned ? "RISCO DE COLAPSO" : "APAGA O REGISTRO"}
+                  </>
                 )}
-                <p>[Esc] Voltar</p>
-              </article>
-            </div>
-          )}
-          {ui.scan >= 0 && !ui.terminal && (
-            <div className="rip">
-              {ui.floor === 3 && ui.evidence & 8 ? (
-                "[SEGURAR R] COMPARTILHAR COM ÍRIS"
-              ) : (
-                <>
-                  <b>
-                    [{interact}] {actions[ui.floor].toUpperCase()}
-                    {ui.floor >= 5 && <span> • CANAL CRÍTICO</span>}
-                  </b>
-                  <br />
-                  [SEGURAR X] SOBRECARGA • +2 SINAIS • RUÍDO •{" "}
-                  {ui.burned ? "RISCO DE COLAPSO" : "APAGA O REGISTRO"}
-                </>
-              )}
+                <div
+                  style={{
+                    background: ui.purging ? "#ff3355" : "#00f0ff",
+                    width: ui.scan * 100 + "%",
+                  }}
+                />
+              </div>
+            )}
+            <i className="reticle" />
+            {ui.bearing !== null && (
               <div
+                className="needle"
                 style={{
-                  background: ui.purging ? "#ff3355" : "#00f0ff",
-                  width: ui.scan * 100 + "%",
+                  transform:
+                    "translate(-50%,-50%) rotate(" + ui.bearing + "rad)",
                 }}
-              />
-            </div>
-          )}
-          <i className="reticle" />
-          {ui.bearing !== null && (
-            <div
-              className="needle"
-              style={{
-                transform: "translate(-50%,-50%) rotate(" + ui.bearing + "rad)",
-              }}
-            >
-              ▲
-            </div>
-          )}
+              >
+                ▲
+              </div>
+            )}
 
-          {msg && active && (
+            {msg && active && (
+              <div
+                className={`msg speaker-${speakers[ui.speaker] ?? "pulse"}`}
+                data-sync={ui.speaker === "ÍRIS" ? irisSync(ui) : undefined}
+              >
+                <AudioLines size={21} />
+                <b>{ui.speaker}</b>
+                <LiveLine key={msg} dialogue={active.dialogue} text={msg} />
+              </div>
+            )}
             <div
-              className={`msg speaker-${speakers[ui.speaker] ?? "pulse"}`}
-              data-sync={ui.speaker === "ÍRIS" ? irisSync(ui) : undefined}
+              className="stamina absolute bottom-[5%] left-[4%]"
+              data-rested={energy >= 99 && act === 0}
             >
-              <AudioLines size={21} />
-              <b>{ui.speaker}</b>
-              <LiveLine key={msg} dialogue={active.dialogue} text={msg} />
+              <small className="energy">
+                FÔLEGO <b>{Math.ceil(energy)}%</b>
+              </small>
+              <div className={"bar" + (energy < READY_AT ? " exhausted" : "")}>
+                <div style={{ transform: `scaleX(${energy / 100})` }} />
+              </div>
             </div>
-          )}
-          <div
-            className="stamina absolute bottom-[5%] left-[4%]"
-            data-rested={energy >= 99 && act === 0}
-          >
-            <small className="energy">
-              FÔLEGO <b>{Math.ceil(energy)}%</b>
-            </small>
-            <div className={"bar" + (energy < READY_AT ? " exhausted" : "")}>
-              <div style={{ transform: `scaleX(${energy / 100})` }} />
-            </div>
-          </div>
-          {!ui.locked && (
-            <small className="aim-hint absolute bottom-[5%] right-[4%]">
-              Clique para mirar
-            </small>
-          )}
-          {ui.flash > 0 && (
-            <div className="flash" style={{ opacity: ui.flash * 0.28 }} />
-          )}
+            {!ui.locked && !ui.task && !ui.terminal && (
+              <small className="aim-hint absolute bottom-[5%] right-[4%]">
+                Clique para mirar
+              </small>
+            )}
+            {ui.flash > 0 && (
+              <div className="flash" style={{ opacity: ui.flash * 0.28 }} />
+            )}
           </div>
           {ui.scare &&
             (() => {

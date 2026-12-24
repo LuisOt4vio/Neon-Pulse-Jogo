@@ -21,10 +21,14 @@ export const spawnNode = (level: number) => patrol[level === 1 ? 0 : 2];
 export function hunterStart(level: number, previous = -1) {
   const walk = distances(start);
   const clue = clueSite(level);
-  const candidates = cells.filter((id) =>
-    walk[id] >= 12 &&
-    id !== center && id !== records[level].id && id !== clue &&
-    !orbs.has(id) && neighbors[id].length >= 2,
+  const candidates = cells.filter(
+    (id) =>
+      walk[id] >= 12 &&
+      id !== center &&
+      id !== records[level].id &&
+      id !== clue &&
+      !orbs.has(id) &&
+      neighbors[id].length >= 2,
   );
   const fresh = candidates.filter((id) => id !== previous);
   return sample(fresh) ?? sample(candidates) ?? spawnNode(level);
@@ -56,7 +60,9 @@ export const levels = [
     reinforcementAt: 8,
     speed: 5.66,
     tint: 0xff1638,
-    intro: "Primeiro andar. O Sentinel segue seu rastro.",
+    intro:
+      "Despertar. O Sentinel ainda acha que está te protegendo. Ele segue o seu rastro.",
+    caught: "“Volte para a cama. Você está segura.”",
   },
   {
     name: "Interceptor",
@@ -64,7 +70,9 @@ export const levels = [
     reinforcementAt: 9,
     speed: 5.98,
     tint: 0xff640b,
-    intro: "Ouviu o apito? O Interceptor vai disparar. Dobra a esquina.",
+    intro:
+      "Servidores. O Interceptor ouve o seu pânico antes dos passos. Ouviu o apito? Dobra a esquina.",
+    caught: "ouviu você respirar",
   },
   {
     name: "Warden",
@@ -72,7 +80,9 @@ export const levels = [
     reinforcementAt: 10,
     speed: 6.13,
     tint: 0xb02fff,
-    intro: "O Warden manda um pulso. Fica imóvel quando o anel passar.",
+    intro:
+      "Triagem. A luz do Warden procura quem ainda sente medo. Quando o anel passar, fica imóvel.",
+    caught: "encontrou o seu medo",
   },
   {
     name: "Mímico",
@@ -80,7 +90,9 @@ export const levels = [
     reinforcementAt: 11,
     speed: 6.32,
     tint: 0x13ecbb,
-    intro: "O Mímico aprendeu o som do meu rádio. Não segue o chiado.",
+    intro:
+      "Arquivo. O Mímico copia as vozes em que você confia. Até a minha. Não segue o chiado.",
+    caught: "falou com a sua voz",
   },
   {
     name: "Vigia",
@@ -88,7 +100,9 @@ export const levels = [
     reinforcementAt: 12,
     speed: 6.43,
     tint: 0x619aff,
-    intro: "A luz trava o Vigia. Mira a lanterna nele.",
+    intro:
+      "Vigilância. O Vigia não pisca, mas a luz trava ele. Mira a lanterna nele.",
+    caught: "não esqueceu onde você hesitou",
   },
   {
     name: "Ceifador",
@@ -96,7 +110,9 @@ export const levels = [
     reinforcementAt: 12,
     speed: 6.03,
     tint: 0xff386e,
-    intro: "O Ceifador tenta te cercar. Se a tela falhar, muda de direção.",
+    intro:
+      "Núcleo. O Ceifador espera você se sentir segura e fecha o cerco. Se a tela falhar, muda de direção.",
+    caught: "esperou você se sentir segura",
   },
   {
     name: "Arconte",
@@ -105,7 +121,8 @@ export const levels = [
     speed: 6.35,
     tint: 0xffbb54,
     intro:
-      "O Arconte alterna o pulso e a arrancada. O silêncio faz parte da caçada.",
+      "Coração. O Arconte foi a primeira de nós. Ele alterna o pulso e a arrancada; o silêncio faz parte da caçada.",
+    caught: "fechou a porta mais uma vez",
   },
 ];
 export const chapters = [
@@ -119,12 +136,12 @@ export const chapters = [
 ];
 export const sectors = [
   "Despertar",
-  "Linha de montagem",
-  "Transporte de carga",
-  "A operação",
-  "Laboratório K-09",
-  "Canal de suporte",
-  "Núcleo PULSE",
+  "Servidores",
+  "Triagem",
+  "Arquivo",
+  "Vigilância",
+  "Núcleo",
+  "Coração",
 ];
 const grids = [
   [1, 4, 8, 12, 15],
@@ -287,6 +304,8 @@ function expand(level: number) {
       carve(8, -i);
       carve(-i, 8);
     }
+  // A face +z da célula inicial guarda a porta de chegada em todo andar.
+  grid[Math.floor(start / N) + 1][start % N] = "#";
   return grid.map((row) => row.join(""));
 }
 export let matrix = expand(0);
@@ -406,10 +425,7 @@ export function keyLocation(
   );
   const fallback = cells.filter(
     (q) =>
-      q !== center &&
-      q !== site &&
-      q !== blocked &&
-      q !== records[level].id,
+      q !== center && q !== site && q !== blocked && q !== records[level].id,
   );
   return (
     sample(preferred) ??
@@ -527,10 +543,7 @@ export function signSites(level: number) {
   const choose = (c: SignCandidate | undefined) => {
     if (c) chosen.push(c);
   };
-  const nearest = (
-    value: (c: SignCandidate) => number,
-    limit: number,
-  ) => {
+  const nearest = (value: (c: SignCandidate) => number, limit: number) => {
     let best: SignCandidate | undefined;
     for (const c of candidates) {
       if (value(c) > limit || !free(c, 4)) continue;
@@ -549,9 +562,7 @@ export function signSites(level: number) {
     .sort((a, b) => Math.abs(a.dS - 2) - Math.abs(b.dS - 2) || a.dS - b.dS);
   choose(
     startOptions[0] ??
-      candidates
-        .filter((c) => c.dS >= 1)
-        .sort((a, b) => a.dS - b.dS)[0],
+      candidates.filter((c) => c.dS >= 1).sort((a, b) => a.dS - b.dS)[0],
   );
   // Chegada do elevador: confirma a direção nos últimos corredores.
   const doorOptions = candidates
@@ -602,14 +613,10 @@ export function reinforcement(
     other = distances(lead),
     gate = distances(center);
   const valid = (q: number) =>
-    steps[q] >= 9 &&
-    other[q] >= 6 &&
-    gate[q] >= 4 &&
-    q !== records[level].id;
+    steps[q] >= 9 && other[q] >= 6 && gate[q] >= 4 && q !== records[level].id;
   const sites = cells.filter((q) => valid(q) && hidden(q));
   const reserve = cells.filter(valid);
-  const near = (list: number[]) =>
-    list.filter((q) => steps[q] <= 15);
+  const near = (list: number[]) => list.filter((q) => steps[q] <= 15);
   return (
     sample(near(sites)) ??
     sample(sites) ??
@@ -667,12 +674,7 @@ export function loadFloor(level: number) {
   spacing.fill(999);
   orbs.clear();
   const quota = levels[level].quota,
-    forbidden = new Set([
-      start,
-      center,
-      records[level].id,
-      spawnNode(level),
-    ]),
+    forbidden = new Set([start, center, records[level].id, spawnNode(level)]),
     fromStart = distances(start),
     fromDoor = distances(center);
   const pool = cells.filter(
@@ -698,8 +700,7 @@ export function loadFloor(level: number) {
     return [];
   };
   let chosen = pack(clearance.memory, 48);
-  if (chosen.length < quota)
-    chosen = pack(clearance.memory - 1, 48);
+  if (chosen.length < quota) chosen = pack(clearance.memory - 1, 48);
   if (chosen.length < quota) chosen = pack(clearance.key, 48);
   if (chosen.length < quota) {
     // Último recurso determinístico: completa a cota sem ficar preso a uma
@@ -789,8 +790,7 @@ export function predict(i: number, vx: number, vz: number) {
       row = Math.floor(i / N);
     for (const q of neighbors[i]) {
       if (q === previous) continue;
-      const score =
-        ((q % N) - column) * vx + (Math.floor(q / N) - row) * vz;
+      const score = ((q % N) - column) * vx + (Math.floor(q / N) - row) * vz;
       if (score > bestScore) {
         bestScore = score;
         best = q;

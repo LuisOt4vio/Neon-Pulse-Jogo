@@ -1,5 +1,9 @@
 import type { outcome } from "./story";
 import type { ScareView } from "./horror";
+import type { PanelView } from "./taskRun";
+
+/** Painel de sintonia da memória: só o que muda de vez em quando. */
+export type TuneView = { speaker: string; text: string; done: boolean };
 
 type Status = "capture" | "menu" | "play" | "pause" | "dead" | "win";
 export type HUD = {
@@ -17,8 +21,7 @@ export type HUD = {
   drained: boolean;
   purging: boolean;
   evidence: number;
-  note: boolean;
-  terminal: "" | "note" | "code";
+  terminal: "" | "lift";
   pin: string;
   denied: boolean;
   quiet: boolean;
@@ -31,6 +34,13 @@ export type HUD = {
   floor: number;
   objective: "memory" | "key" | "gate";
   nearGate: boolean;
+  task: "" | "board" | "tune";
+  panel: PanelView | null;
+  tune: TuneView | null;
+  taskGoal: string;
+  liftCode: string;
+  nearTask: boolean;
+  nearKeypad: boolean;
   boarding: number;
   opening: boolean;
   status: Status;
@@ -66,7 +76,6 @@ export const initial: HUD = {
   drained: false,
   purging: false,
   evidence: 0,
-  note: false,
   terminal: "",
   pin: "",
   denied: false,
@@ -80,6 +89,13 @@ export const initial: HUD = {
   floor: 0,
   objective: "memory",
   nearGate: false,
+  task: "",
+  panel: null,
+  tune: null,
+  taskGoal: "",
+  liftCode: "",
+  nearTask: false,
+  nearKeypad: false,
   boarding: 0,
   opening: false,
   status: "menu",

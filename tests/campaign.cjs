@@ -5,13 +5,19 @@ const assert = require("node:assert/strict");
 async function campaign(expected) {
   const g = window.testGame;
   const m = await import(window.mazeURL);
-  const { codes } = await import("/src/game/pin.ts");
+  const { affected } = await import("/src/game/breakers.ts");
+  const { RELAY_GOAL } = await import("/src/game/taskRun.ts");
   const check = (ok, what) => {
     if (!ok) throw Error(expected + " / andar " + (g.floor + 1) + " / " + what);
   };
   g.newCampaign();
   g.ui.opening = false;
   const key = (code) => g.down(new KeyboardEvent("keydown", { code }));
+  const up = (code) => g.up(new KeyboardEvent("keyup", { code }));
+  const press = (code) => {
+    key(code);
+    up(code);
+  };
   // A rota exercita colisões e coleta. Congelamos os perseguidores para isolar a progressão.
   function tick(dt) {
     for (const f of g.hunters) f.wait = 100;
@@ -36,6 +42,106 @@ async function campaign(expected) {
       check(m.index(g.pos.x, g.pos.z) === id, "colisão");
     }
     g.keys.clear();
+  }
+  // Dentro da célula atual: anda até um ponto fixo (caixa, teclado, porta).
+  function approach(spot, near = 0.3) {
+    g.keys.add("KeyW");
+    for (let i = 0; i < 80; i++) {
+      const x = spot.x - g.pos.x,
+        z = spot.z - g.pos.z;
+      const d = Math.hypot(x, z);
+      if (d < near) break;
+      g.yaw = Math.atan2(-x, -z);
+      tick(Math.min(0.05, d / 4.65));
+    }
+    g.keys.clear();
+  }
+  // Painéis abertos não deixam andar: espera o fechamento automático.
+  function waitClose(what) {
+    for (let j = 0; j < 80 && g.ui.task; j++) tick(0.05);
+    check(!g.ui.task, what + " fecha sozinho");
+  }
+  // Sintoniza só com o teclado: segura FREQ/FASE na direção do alvo.
+  function tune(n) {
+    const held = new Set();
+    const hold = (code, on) => {
+      if (on === held.has(code)) return;
+      if (on) key(code);
+      else up(code);
+      held[on ? "add" : "delete"](code);
+    };
+    for (let j = 0; j < 60 * 30 && !(g.log.saved & (1 << n)); j++) {
+      const l = g.taskLive();
+      hold("KeyD", l.ta - l.a > 0.01);
+      hold("KeyA", l.a - l.ta > 0.01);
+      hold("KeyW", l.tb - l.b > 0.01);
+      hold("KeyS", l.b - l.tb > 0.01);
+      tick(1 / 60);
+    }
+    for (const code of [...held]) hold(code, false);
+  }
+  function solveBoard() {
+    const board = () => g.ui.panel.board;
+    for (let guard = 0; guard < 40; guard++) {
+      if (g.ui.liftCode || g.ui.task !== "board") return;
+      if (g.ui.taskGoal === RELAY_GOAL) return;
+      const b = board();
+      if (b.kind === "wires") {
+        const w = b.wires;
+        for (let i = 0; i < w.colors.length; i++) {
+          press("Digit" + (i + 1));
+          press("Digit" + (w.order[i] + 1));
+        }
+      } else if (b.kind === "breakers") {
+        const on = b.breakers.on,
+          count = on.length;
+        for (let mask = 0; mask < 1 << count; mask++) {
+          const t = on.slice();
+          for (let i = 0; i < count; i++)
+            if (mask & (1 << i))
+              for (const j of affected(count, i)) t[j] = !t[j];
+          if (!t.every(Boolean)) continue;
+          for (let i = 0; i < count; i++)
+            if (mask & (1 << i)) press("Digit" + (i + 1));
+          break;
+        }
+      } else if (b.kind === "sequence") {
+        for (let j = 0; j < 400 && board().sequence?.phase === "show"; j++)
+          tick(1 / 60);
+        const s = board().sequence;
+        if (s?.phase !== "input") continue;
+        for (let j = 0; j < s.rounds[s.round]; j++)
+          press("Digit" + (s.pattern[j] + 1));
+      } else if (b.kind === "valve") {
+        const v = b.valve;
+        key("Space");
+        for (
+          let j = 0;
+          j < 2000 && g.taskLive().pressure < v.bands[v.gauge];
+          j++
+        )
+          tick(1 / 240);
+        up("Space");
+        tick(1 / 240);
+      }
+    }
+  }
+  // Caixa(s) do andar até sair o código do elevador.
+  function floorTask() {
+    for (let box = 0; box < 2 && !g.ui.liftCode; box++) {
+      if (g.ui.task) waitClose("painel da caixa A");
+      walk(g.target);
+      approach(g.stations[g.run.station].spot);
+      check(g.ui.nearTask, "perto da caixa " + "AB"[box]);
+      key("KeyE");
+      check(g.ui.task === "board" && g.ui.panel, "painel da caixa");
+      solveBoard();
+    }
+    check(
+      /^\d{4}$/.test(g.ui.liftCode) && g.ui.objective === "gate",
+      "código do elevador",
+    );
+    waitClose("painel resolvido");
   }
   for (let n = 0; n < m.levels.length; n++) {
     check(g.floor === n && !g.ui.reinforced && g.hunters[1].next < 0, "início");
@@ -65,26 +171,21 @@ async function campaign(expected) {
       expected === "rebirth" ||
       (expected === "echo_ghost" && [0, 2, 5].includes(n))
     ) {
-      walk(g.clueId);
-      key("KeyE");
-      check(g.ui.terminal === "note", "LOG");
-      key("NumpadEnter");
-      check(!g.ui.terminal, "saída do LOG");
       walk(m.records[n].id);
+      check(g.ui.scan >= 0, "prompt da memória");
       key("KeyE");
-      check(g.ui.terminal === "code", "terminal");
-      key("Numpad0");
-      key("NumpadDecimal");
-      key("NumpadEnter");
-      check(g.ui.denied && !g.ui.pin, "erro de PIN");
-      for (const digit of codes[n]) key("Numpad" + digit);
-      key("NumpadEnter");
+      check(g.ui.task === "tune" && g.ui.tune?.speaker, "sintonia aberta");
+      tune(n);
       check(
-        !g.ui.terminal &&
+        g.log.saved & (1 << n) &&
+          g.log.hacked & (1 << n) &&
           g.hackUntil === g.time + 25 &&
-          g.log.hacked & (1 << n),
-        "PIN",
+          g.ui.tune.done,
+        "memória salva por sintonia",
       );
+      waitClose("sintonia");
+      key("KeyE");
+      check(!g.ui.task, "memória salva não reabre");
     } else if (expected === "silent_reset" && n < 2) {
       walk(m.records[n].id);
       g.keys.add("KeyX");
@@ -94,13 +195,31 @@ async function campaign(expected) {
     }
     for (const id of [...g.remaining]) if (g.remaining.has(id)) walk(id);
     check(
-      g.ui.reinforced && g.hunters[1].next >= 0 && g.ui.objective === "key",
-      "reforço e chave",
+      g.ui.reinforced &&
+        g.hunters[1].next >= 0 &&
+        g.ui.objective === "key" &&
+        g.stations[0].group.visible,
+      "reforço e caixa da task",
     );
     g.render();
-    walk(g.target);
-    check(g.ui.objective === "gate", "coleta da chave");
+    floorTask();
+    check(n < m.levels.length - 1 || g.ui.act === 2, "ato 2 no último andar");
     walk(m.center);
+    for (let j = 0; j < 10; j++) tick(0.05);
+    check(!g.access.isOpen(g.time), "porta fechada sem o código");
+    approach(g.access.keypad.spot);
+    check(g.ui.nearKeypad, "perto do teclado do elevador");
+    key("KeyE");
+    check(g.ui.terminal === "lift", "teclado do elevador");
+    const wrong = String((Number(g.ui.liftCode) + 1) % 10000).padStart(4, "0");
+    for (const digit of wrong) key("Numpad" + digit);
+    key("NumpadEnter");
+    tick(0.1);
+    check(g.ui.denied && !g.ui.pin && g.ui.terminal, "código errado");
+    for (const digit of g.ui.liftCode) key("Digit" + digit);
+    key("Enter");
+    check(!g.ui.terminal && !g.ui.denied, "código aceito");
+    approach(m.at(m.center));
     for (let j = 0; j < 25 && !g.access.isOpen(g.time); j++) tick(0.05);
     check(g.access.isOpen(g.time), "porta do elevador aberta");
     g.yaw = -Math.PI / 2;
@@ -184,7 +303,12 @@ async function captureApproaches() {
     g.saveFloor(floor);
     for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
       g.setup();
-      Object.assign(g.ui, { status: "play", opening: false, torch: false, act: 1 });
+      Object.assign(g.ui, {
+        status: "play",
+        opening: false,
+        torch: false,
+        act: 1,
+      });
       const lead = g.hunters[0];
       g.spawn(lead, m.start);
       lead.root.position.z += 1.4;
@@ -224,14 +348,19 @@ async function keypad(page) {
     const m = await import(window.mazeURL);
     g.newCampaign();
     g.ui.opening = false;
-    g.pos = { ...m.at(m.records[0].id) };
+    // Task do andar já resolvida: só falta digitar o código no elevador.
+    Object.assign(g.ui, { objective: "gate", liftCode: "7391" });
+    const pad = g.access.keypad.spot;
+    g.pos = { ...m.at(m.center), x: pad.x, z: pad.z };
     g.move(0.01);
+    if (!g.ui.nearKeypad) throw Error("Fora do teclado do elevador");
   });
   await page.keyboard.press("e");
-  await page.waitForSelector(".keypad");
+  await page.waitForSelector('.keypad[data-kind="lift"]');
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
-  await page.getByText("ACESSO NEGADO", { exact: true }).waitFor();
+  await page.getByText("CÓDIGO ERRADO", { exact: false }).waitFor();
+  assert.equal(await page.evaluate(() => window.testGame.ui.pin), "");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   await page.keyboard.press("Tab");
@@ -284,7 +413,10 @@ async function pauseAndVideo(page) {
   );
   await page.keyboard.up("a");
   await page.keyboard.up("Control");
-  assert.equal(await page.evaluate(() => window.testGame.keys.has("KeyA")), false);
+  assert.equal(
+    await page.evaluate(() => window.testGame.keys.has("KeyA")),
+    false,
+  );
   assert.deepEqual(
     await page.evaluate(async () => {
       const url = performance
@@ -294,7 +426,9 @@ async function pauseAndVideo(page) {
       const keys = prefs().keys;
       save({ keys: { ...keys, KeyC: "ControlLeft" } });
       const press = (type, code, ctrlKey) =>
-        !window.dispatchEvent(new KeyboardEvent(type, { code, ctrlKey, cancelable: true }));
+        !window.dispatchEvent(
+          new KeyboardEvent(type, { code, ctrlKey, cancelable: true }),
+        );
       const g = window.testGame;
       try {
         press("keydown", "ControlRight", true);
@@ -579,7 +713,7 @@ async function frameClarity() {
 }
 async function audioAssets(page) {
   await page.waitForFunction(
-    () => window.testGame.audio.assets.size === 8,
+    () => window.testGame.audio.assets.size === 11,
     null,
     { timeout: 20000 },
   );
@@ -749,9 +883,11 @@ async function run() {
     await page.evaluate(pursuit);
     console.log("OK patrulha, reforço, captura e retry nos sete andares");
     await page.evaluate(captureApproaches);
-    console.log("OK captura pelos quatro ângulos nos sete andares e bloqueio pela quina");
+    console.log(
+      "OK captura pelos quatro ângulos nos sete andares e bloqueio pela quina",
+    );
     await keypad(page);
-    console.log("OK navegação no teclado virtual e erro de PIN");
+    console.log("OK teclado do elevador: Tab, código errado e Esc");
     const profiles = await page.evaluate(renderProfiles);
     assert.deepEqual(
       profiles.map((p) => p.size),

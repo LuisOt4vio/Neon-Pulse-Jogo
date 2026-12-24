@@ -4,7 +4,7 @@ import { surface } from "./textures";
 import { occluded, corridorHardware, nearby } from "./hardware";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cells, cell, center, N, open, signSites } from "./maze";
+import { at, cells, cell, center, N, open, signSites, start } from "./maze";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
   // Facho de lanterna de mão: miolo quente, borda suave e um halo largo e
@@ -229,6 +229,8 @@ export function architecture(
     const mask = [-N, 1, N, -1].map((d) => (open(i + d) ? 0 : 1));
     // O vão do elevador substitui a face leste da célula central.
     if (i === center) mask[1] = 0;
+    // A porta de chegada (arrival.ts) substitui a face +z da célula inicial.
+    if (i === start) mask[2] = 0;
     tile.setAttribute(
       "sides",
       new T.Float32BufferAttribute([...mask, ...mask, ...mask, ...mask], 4),
@@ -675,10 +677,7 @@ export function architecture(
         .multiplyScalar(0.72 + 0.3 * hash01(i * 3.1));
       mix.toArray(colors, i * 3);
     }
-    cableGeometry.setAttribute(
-      "color",
-      new T.BufferAttribute(colors, 3),
-    );
+    cableGeometry.setAttribute("color", new T.BufferAttribute(colors, 3));
   }
   const cableMesh = new T.InstancedMesh(
     cableGeometry,

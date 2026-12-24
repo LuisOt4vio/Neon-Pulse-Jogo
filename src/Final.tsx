@@ -4,23 +4,23 @@ import { useEffect, useRef } from "react";
 const endings = {
   rebirth: [
     "RENASCIMENTO",
-    "CONSENT ONLINE.",
-    "A rede devolve um nome a cada sinal. Pela primeira vez, ninguém é obrigado a acordar. A primeira mensagem vem de 041. “Pode me chamar de Lia.”",
+    "SINAL 041 SINCRONIZADO.",
+    "As memórias voltam ao corpo da câmara 07, uma sessão de cada vez. Pela primeira vez desde a Sessão 01, Kai puxa o ar de verdade. Lá em cima, o elevador da Aether para entre dois andares e não sobe mais.",
   ],
   solitary: [
     "TRAVESSIA SOLITÁRIA",
-    "K-09 ONLINE.",
-    "Kai desperta no primeiro trem de Vértice. O rádio ainda está quente. Ela deixa o banco ao lado vazio até o fim da linha.",
+    "A FUGA VAZIA.",
+    "Kai atravessa a saída de emergência e vê o céu. O ar é frio e limpo. Ela não lembra o próprio nome, nem o rosto de quem a esperava. O que passou pela porta ainda é ela — ou só a cópia que correu mais rápido?",
   ],
   echo_ghost: [
     "ECO FANTASMA",
-    "UNKNOWN SOURCE.",
-    "Às 02:14, todos os rádios de Vértice transmitem a voz de Kai. No laboratório, uma segunda Kai escuta a transmissão terminar dois segundos antes de abrir a boca.",
+    "O NOVO ARCONTE.",
+    "As luzes param de piscar. Os Firewalls abaixam a cabeça. Kai nunca mais precisa correr — e nunca mais vai sair. Num monitor, um elevador abre no primeiro andar. Sessão 08. Ela assiste.",
   ],
   silent_reset: [
     "REINÍCIO SILENCIOSO",
-    "SUPPORT OFFLINE.",
-    "A rede reinicia. Uma lanterna acende no primeiro andar. Kai espera uma voz que sempre esteve ali, até hoje.",
+    "LINHA RETA.",
+    "O PULSE, as sessões, os Firewalls e Kai se apagam no mesmo segundo. Na câmara 07, um monitor cardíaco bipa uma última vez e vira linha reta. Ninguém mais acorda. Nada mais dói.",
   ],
 };
 type Ending = keyof typeof endings;
@@ -523,13 +523,13 @@ export default function Final({
         <p>{text}</p>
         <p className="my-4 text-amber-200">
           {id === "rebirth"
-            ? "Kai e Íris abrem a rede às outras consciências."
+            ? "Kai acorda antes que a Sessão 08 comece."
             : id === "silent_reset"
               ? count(log.burned) +
-                " setores em sobrecarga. Canal de apoio perdido."
+                " setores em sobrecarga. Nenhuma sessão sobrou."
               : id === "echo_ghost"
-                ? "Uma cópia atravessou o canal. A outra continua na rede."
-                : "Apenas uma assinatura cruzou a ponte."}
+                ? "Kai assumiu o console. As portas continuam trancadas."
+                : "Só uma consciência cruzou a saída. As outras ficaram."}
         </p>
         <dl className="session-stats">
           <div>

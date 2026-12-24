@@ -250,7 +250,7 @@ export default function Intro({
           [{keyName(prefs().keys.KeyF)}] Lanterna　 [
           {keyName(prefs().keys.ShiftLeft)}] Correr　 [Segure Tab] Croqui
         </strong>
-        Recolha os cartões de memória.
+        Você acordou de novo. Não faça barulho. Desça até o Sinal 041.
       </div>
       <div className="skip-intro">
         CLIQUE PARA AVANÇAR　·　SEGURE ESPAÇO PARA PULAR
