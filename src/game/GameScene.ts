@@ -116,6 +116,23 @@ function readFloor() {
     return undefined;
   }
 }
+// Semente da planta desta campanha. Fica fora dos saves antigos: quem já
+// tinha uma partida guardada só ganha uma planta nova.
+const mapKey = "neon-pulse-map";
+const newSeed = () => Math.floor(Math.random() * 0xffffffff) + 1;
+function writeSeed(seed: number) {
+  try {
+    localStorage.setItem(mapKey, String(seed));
+  } catch {}
+  return seed;
+}
+function readSeed() {
+  try {
+    const n = Number(localStorage.getItem(mapKey));
+    if (readFloor() !== undefined && Number.isInteger(n) && n > 0) return n;
+  } catch {}
+  return writeSeed(newSeed());
+}
 type TaskControl = "pump" | "a-" | "a+" | "b-" | "b+";
 /** Tecla física → controle de segurar do painel aberto. */
 function taskControl(code: string, key: string): TaskControl | "" {
@@ -194,6 +211,10 @@ export class GameScene {
 
   private sprint = false;
   private savedFloor = readFloor();
+  private mapSeed = readSeed();
+  private builtSeed = 0;
+  /** A planta atual já foi jogada; a próxima campanha sorteia outra. */
+  private mapUsed = false;
   private floor = this.savedFloor ?? 0;
   private suspended = false;
   private log = history();
@@ -280,6 +301,7 @@ export class GameScene {
       this.walls.traverse((o) => {
         if (o instanceof T.Mesh) o.material.needsUpdate = true;
       });
+      if (this.scenery) this.warmScenery();
       // Ligar sombras depois do setup muda o programa PBR dos Firewalls;
       // aquece a variante com sombra para evitar engasgo na primeira aparição.
       if (!shadowsWereEnabled && this.renderer.shadowMap.enabled)
@@ -364,6 +386,20 @@ export class GameScene {
   private hunters: ReturnType<GameScene["makeHunter"]>[] = [];
   private warmTarget?: T.WebGLRenderTarget;
   private warmView = new T.PerspectiveCamera(62, 1, 0.045, 16);
+  // O corredor é desenhado num alvo linear (FrameClarity) e, sem o filtro,
+  // direto no canvas: são programas diferentes. Compila os dois e espera o
+  // link aqui, atrás do menu, e não no primeiro quadro depois da abertura.
+  private warmScenery() {
+    const target = (this.warmTarget ??= new T.WebGLRenderTarget(8, 8)),
+      previous = this.renderer.getRenderTarget();
+    for (const output of [target, null]) {
+      this.renderer.setRenderTarget(output);
+      this.renderer.compile(this.scene, this.view);
+    }
+    this.renderer.setRenderTarget(previous);
+    for (const program of this.renderer.info.programs ?? [])
+      program.getUniforms();
+  }
   // Um desenho mínimo com o modelo visível força upload de geometria,
   // instâncias, óptica e variantes de shader/sombra antes de entrar em cena.
   private warmHunter(hunter: GameScene["hunters"][number]) {
@@ -654,8 +690,8 @@ export class GameScene {
     this.studioRim.color
       .setHex(levels[this.floor].tint)
       .lerp(new T.Color(0xeaf2ff), 0.3);
-    if (this.floor !== this.built) {
-      loadFloor(this.floor);
+    if (this.floor !== this.built || this.mapSeed !== this.builtSeed) {
+      loadFloor(this.floor, this.mapSeed);
       if (this.built >= 0) {
         const old = this.foes[this.built];
         if (old) this.disposeHunter(old);
@@ -678,15 +714,18 @@ export class GameScene {
           o.material.dispose();
         }
       this.walls.clear();
+      this.scenery?.dispose();
       this.scenery = architecture(
         this.walls,
         this.neon,
         this.floor,
         Math.max(1, this.renderer.capabilities.getMaxAnisotropy()),
         this.video.textures,
+        this.mapSeed,
       );
       this.built = this.floor;
-      this.renderer.compile(this.scene, this.view);
+      this.builtSeed = this.mapSeed;
+      this.warmScenery();
       // Prepara ambos os Firewalls (ativo e reforço) fora do quadro de jogo.
       for (const f of this.hunters) this.warmHunter(f);
     }
@@ -1252,9 +1291,10 @@ export class GameScene {
   private resetCampaign() {
     this.suspended = false;
     this.floor = 0;
-    // Uma nova campanha no mesmo andar já construído precisa sortear novas
-    // memórias; a arquitetura do andar continua reaproveitada.
-    if (this.built === 0) loadFloor(0);
+    // Cada campanha tem a sua planta. A que está pronta atrás do menu serve
+    // para a primeira; depois de jogada, a próxima sorteia outra.
+    if (this.mapUsed) this.mapSeed = writeSeed(newSeed());
+    this.mapUsed = false;
     this.savedFloor = undefined;
     try {
       localStorage.removeItem(checkpoint);
@@ -1311,6 +1351,7 @@ export class GameScene {
     if (!paused) {
       this.saveFloor(this.floor);
       this.setup();
+      this.mapUsed = true;
     }
     if (
       !this.audio &&
@@ -2941,7 +2982,7 @@ export class GameScene {
           ? 1
           : Math.max(pressure, threatNear),
     );
-    this.fog.density = u.torch ? 0.05 : 0.21;
+    this.fog.density = u.torch ? 0.05 : 0.12;
     // Névoa com um brilho mínimo: o fundo do corredor vira uma bruma escura e
     // o Firewall aparece primeiro como silhueta contra ela, não some no preto.
     this.fog.color.copy(this.neon).multiplyScalar(0.0026).add(this.haze);

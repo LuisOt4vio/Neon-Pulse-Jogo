@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cell, N, open } from "./maze";
+import { at, cell, isSealed, N, open } from "./maze";
 import { wirePalette } from "./tasks";
 import { lampPalette } from "./sequence";
 import type { TaskKind } from "./taskRun";
@@ -416,7 +416,10 @@ export function taskStation() {
       kind = as;
       for (const [k, f] of Object.entries(faces)) f.visible = k === kind;
       const c = at(id);
-      const wall = dirs.find(([d]) => !open(id + d));
+      // Um corredor lacrado também é parede, mas a porta soldada fica livre.
+      const wall =
+        dirs.find(([d]) => !open(id + d) && !isSealed(id, d)) ??
+        dirs.find(([d]) => !open(id + d));
       if (wall) {
         const [, dx, dz] = wall;
         const r = cell / 2 - OFFSET;

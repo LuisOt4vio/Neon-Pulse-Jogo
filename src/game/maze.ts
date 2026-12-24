@@ -1,3 +1,4 @@
+import { mixSeed, seeded, vary, type Mouth } from "./variation.ts";
 const baseSize = 17,
   margin = 3;
 export const N = baseSize + 2 * margin,
@@ -260,7 +261,7 @@ const wings = [
     [15, 1, 18, 15],
   ],
 ];
-function expand(level: number) {
+function expand(level: number, room = true) {
   const grid = Array.from({ length: N }, () => Array<string>(N).fill("#"));
   function carve(x: number, z: number) {
     grid[z + margin][x + margin] = ".";
@@ -281,7 +282,7 @@ function expand(level: number) {
     }
   }
   // Travessas e salas abertas mudam as linhas de visão e permitem atalhos.
-  if (level >= 2) {
+  if (room && level >= 2) {
     const [cx, cz] = [
       [0, 0],
       [0, 0],
@@ -633,6 +634,7 @@ export const records = [
   { id: node(12, 9), code: "IRIS-00" },
   { id: node(11, 13), code: "UPLINK" },
 ];
+const authoredRecords = records.map((r) => r.id);
 export const orbs = new Set<number>();
 // Distâncias mínimas em passos de corredor. Memórias nunca nascem perto do
 // início, da porta central, do registro, do spawn dos Firewalls ou entre si;
@@ -656,21 +658,142 @@ function updateSpacing(last: number) {
       }
   }
 }
-function shuffle(list: number[]) {
+function shuffle(list: number[], random: () => number) {
   for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     const swap = list[i];
     list[i] = list[j];
     list[j] = swap;
   }
   return list;
 }
-export function loadFloor(level: number) {
-  matrix = expand(level);
+/** Corredores lacrados e atalhos abertos nesta partida (vazio sem semente). */
+export let seals: Mouth[] = [];
+export let passages: Mouth[] = [];
+export const isSealed = (id: number, step: number) =>
+  seals.some((m) => m.cell === id && m.step === step);
+function install(grid: string[]) {
+  matrix = grid;
   cells = Array.from({ length: N * N }, (_, i) => i).filter(open);
   neighbors = Array.from({ length: N * N }, (_, i) =>
     [i - N, i + 1, i + N, i - 1].filter(open),
   );
+}
+/**
+ * Monta o andar. Sem semente usa a planta desenhada; com semente, uma
+ * variação dela (espelho, salas, atalhos e corredores lacrados) que respeita
+ * as mesmas distâncias de jogo. A mesma semente devolve sempre o mesmo andar.
+ */
+export function loadFloor(level: number, seed?: number) {
+  seals = [];
+  passages = [];
+  records[level].id = authoredRecords[level];
+  if (seed !== undefined) {
+    install(expand(level));
+    const reference = distance(start, center);
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const random = seeded(mixSeed(seed, level, attempt));
+      const plan = vary(
+        expand(level, false),
+        {
+          size: N,
+          start,
+          center,
+          keep: [
+            ...patrol,
+            node(15, 15),
+            node(1, 14),
+            node(2, 15),
+            ...Array.from({ length: 5 }, (_, i) => node(1 + i, 8)),
+          ],
+          solid: [],
+          rooms: level < 2 ? 1 : 2,
+          closures: level < 2 ? 1 : level < 5 ? 2 : 3,
+          shortcuts: level < 2 ? 1 : 2,
+        },
+        random,
+      );
+      install(plan.grid);
+      seals = plan.seals;
+      passages = plan.passages;
+      const way = distance(start, center);
+      if (way < reference - 2 || way > reference + 8) continue;
+      const site = recordSite(level, random);
+      if (site === undefined) continue;
+      records[level].id = site;
+      if (scatter(level, random) && playable(level)) return;
+    }
+    // Rede de segurança: a planta desenhada sempre funciona.
+    seals = [];
+    passages = [];
+    records[level].id = authoredRecords[level];
+  }
+  install(expand(level));
+  scatter(level, Math.random);
+}
+/** O painel fica na parede leste de uma célula longe do início e da porta. */
+function recordSite(level: number, random: () => number) {
+  const fromStart = distances(start),
+    fromDoor = distances(center);
+  const taken = new Set([
+    start,
+    center,
+    spawnNode(level),
+    ...[...seals, ...passages].map((m) => m.cell),
+  ]);
+  const options = cells.filter(
+    (i) =>
+      !taken.has(i) &&
+      !open(i + 1) &&
+      i + 1 !== center + 1 &&
+      neighbors[i].length >= 2 &&
+      fromStart[i] >= 8 &&
+      fromStart[i] <= 22 &&
+      fromDoor[i] >= 3,
+  );
+  return options[Math.floor(random() * options.length)];
+}
+function playable(level: number) {
+  if (!seals.length || !passages.length) return false;
+  if (cells.some((i) => neighbors[i].length < 2)) return false;
+  const record = records[level].id,
+    fromStart = distances(start);
+  const clue = clueSite(level);
+  if (fromStart[clue] < 3 || fromStart[clue] > 10) return false;
+  if (distance(clue, record) < 5) return false;
+  if (signSites(level).length < 4) return false;
+  const gate = distances(center),
+    lead = distances(spawnNode(level));
+  for (const player of orbs) {
+    const walk = distances(player);
+    let room = false;
+    const spots = cells.filter(
+      (q) =>
+        walk[q] >= 8 + level &&
+        gate[q] >= 4 &&
+        lead[q] >= 3 &&
+        q !== record &&
+        q !== clue &&
+        neighbors[q].length >= 2 &&
+        spacing[q] >= clearance.key,
+    );
+    // Dois pontos afastados: o reforço nunca bloqueia os dois.
+    if (spots.length > 1) {
+      const from = distances(spots[0]);
+      room = spots.some((q) => from[q] >= 6);
+    }
+    if (!room) return false;
+    if (
+      !cells.some(
+        (q) => walk[q] >= 9 && lead[q] >= 6 && gate[q] >= 4 && q !== record,
+      )
+    )
+      return false;
+  }
+  return true;
+}
+/** Espalha as memórias. Devolve falso quando precisou apertar a distância. */
+function scatter(level: number, random: () => number) {
   spacing.fill(999);
   orbs.clear();
   const quota = levels[level].quota,
@@ -690,7 +813,7 @@ export function loadFloor(level: number) {
     for (let attempt = 0; attempt < attempts; attempt++) {
       const chosen: number[] = [];
       spacing.fill(999);
-      for (const i of shuffle(pool.slice())) {
+      for (const i of shuffle(pool.slice(), random)) {
         if (spacing[i] < gap) continue;
         chosen.push(i);
         updateSpacing(i);
@@ -700,6 +823,7 @@ export function loadFloor(level: number) {
     return [];
   };
   let chosen = pack(clearance.memory, 48);
+  const roomy = chosen.length === quota;
   if (chosen.length < quota) chosen = pack(clearance.memory - 1, 48);
   if (chosen.length < quota) chosen = pack(clearance.key, 48);
   if (chosen.length < quota) {
@@ -719,6 +843,7 @@ export function loadFloor(level: number) {
     orbs.add(i);
     updateSpacing(i);
   }
+  return roomy;
 }
 loadFloor(0);
 const adjacent = [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1];

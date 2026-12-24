@@ -4,14 +4,26 @@ import { surface } from "./textures";
 import { occluded, corridorHardware, nearby } from "./hardware";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cells, cell, center, N, open, signSites, start } from "./maze";
+import {
+  at,
+  cells,
+  cell,
+  center,
+  isSealed,
+  N,
+  open,
+  signSites,
+  start,
+} from "./maze";
+import { bakeLamps, lampPlan, lampPower, lampSize } from "./lamps";
+import { dressing, lampTilt } from "./dressing";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
   // Facho de lanterna de mão: miolo quente, borda suave e um halo largo e
   // fraco em volta (o "spill" do refletor), em vez de um disco recortado.
   angle: 0.3,
   penumbra: 0.6,
-  spill: 0.68,
+  spill: 0.78,
   range: 24,
   intensity: 68,
 };
@@ -31,7 +43,7 @@ float torchCone(vec3 pos){
  // Imperfeições do refletor: ponto quente no centro e anéis tênues.
  float hot=1.+.5*(1.-smoothstep(0.,${glsl(Math.tan(torchOptics.angle * 0.28) ** 2)},angle2));
  float rings=.9+.1*sin(sqrt(angle2)*58.);
- return step(.01,-pos.z)*(core*hot*rings*.82+spill*.085);
+ return step(.01,-pos.z)*(core*hot*rings*.82+spill*.2);
 }
 // Faixas de neon com defeito: trechos mortos, trechos piscando e brilho
 // irregular. Perto do Firewall elas gaguejam: um aviso antes de ele aparecer.
@@ -52,6 +64,34 @@ float npNeon(vec3 w){
  float tr=npHash(floor(neonClock*24.+h*50.)+7.);
  on*=mix(1.,mix(step(.5,tr)*.95+.05,.45,neonCalm),near);
  return mix((.5+.5*h2)*on,.025,dead);
+}
+// Lâmpadas do andar, já calculadas num mapa. Com o Firewall por perto elas
+// se apagam em volta dele: a escuridão que anda pelo corredor é o aviso.
+uniform sampler2D lampMap;
+uniform vec4 lampPower;
+uniform vec3 lampTint;
+float npDread(vec3 w){
+ float near=neonThreat.z*(1.-smoothstep(3.,14.,distance(w.xz,neonThreat.xy)));
+ float tr=npHash(floor(neonClock*17.)+3.);
+ return 1.-near*mix(.94-.5*step(.74,tr),.6,neonCalm);
+}
+vec3 npLamp(vec3 w){
+ vec4 m=texture2D(lampMap,(w.xz/${glsl(cell)}+.5)/${glsl(N)});
+ return (lampTint*dot(m.rgb,lampPower.rgb)*2.5+vec3(2.3,.1,.06)*m.a*lampPower.a)*npDread(w);
+}
+// Ruído de volume para sujar peças sem gastar textura.
+float npGrain(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ float n=dot(i,vec3(1.,57.,113.));
+ return mix(mix(mix(npHash(n),npHash(n+1.),f.x),mix(npHash(n+57.),npHash(n+58.),f.x),f.y),
+  mix(mix(npHash(n+113.),npHash(n+114.),f.x),mix(npHash(n+170.),npHash(n+171.),f.x),f.y),f.z);
+}
+// Chiado de tela: grão fino, linhas e uma faixa que rola.
+float npStatic(vec3 w){
+ float x=floor((w.x+w.z)*70.),y=floor(w.y*70.),t=floor(neonClock*mix(14.,2.,neonCalm));
+ float grain=npHash(x*1.7+y*37.1+t*5.3);
+ float roll=smoothstep(.25,0.,abs(fract(w.y*.9+neonClock*.21)-.5));
+ return (.08+.92*grain*grain*grain)*(.45+.55*step(.5,fract(y*.5)))+.3*roll;
 }
 float flashlight(float r2,float cone){
  float range=max(0.,1.-r2/${rangeSquared}.);
@@ -209,7 +249,20 @@ export function architecture(
   level: number,
   anisotropy: number,
   quality: Quality,
+  seed = 0,
 ) {
+  const lamps = lampPlan(level, seed);
+  const lampMap = new T.DataTexture(bakeLamps(lamps), lampSize, lampSize);
+  lampMap.magFilter = lampMap.minFilter = T.LinearFilter;
+  lampMap.needsUpdate = true;
+  const power = new T.Vector4(),
+    powerNow = [0, 0, 0, 0];
+  // Cada setor tem a sua luz doente.
+  const lampTint = new T.Color(
+    [0xb4dcc4, 0xe2b06a, 0xa8b4d0, 0xb6cc8c, 0x86b2dc, 0xd07a58, 0xe29a48][
+      level
+    ],
+  );
   const faces: number[] = [];
   const faceAngles: number[] = [];
   const alarm = new T.Vector2(1, 0);
@@ -220,7 +273,7 @@ export function architecture(
   const walls: T.BufferGeometry[] = [],
     floors: T.BufferGeometry[] = [],
     edges: T.BufferGeometry[] = [];
-  const mounts: T.Matrix4[] = [];
+  const mounts: (T.Matrix4 | null)[] = [];
   const wallPlane = new T.PlaneGeometry(cell, H);
   const line = new T.EdgesGeometry(new T.PlaneGeometry(cell, H - 0.39));
   for (const i of cells) {
@@ -258,10 +311,13 @@ export function architecture(
         dz = Math.cos(angle);
       faces.push(i);
       faceAngles.push(angle);
+      // Corredor lacrado: a porta soldada toma o lugar dos racks.
       mounts.push(
-        new T.Matrix4()
-          .makeRotationY(angle)
-          .setPosition(x - (dx * cell) / 2, H / 2, z - (dz * cell) / 2),
+        isSealed(i, [-N, 1, N, -1][k])
+          ? null
+          : new T.Matrix4()
+              .makeRotationY(angle)
+              .setPosition(x - (dx * cell) / 2, H / 2, z - (dz * cell) / 2),
       );
       walls.push(
         wallPlane
@@ -286,38 +342,61 @@ export function architecture(
   // Andares mais profundos têm mais faixas mortas: a rede está se desfazendo.
   const neonUniforms = {
     torchSpace,
-    neonDecay: { value: 0.2 + level * 0.045 },
+    neonDecay: { value: 0.34 + level * 0.06 },
     neonThreat: { value: threat },
     neonCalm: calmUniform,
     neonClock: clock,
+    lampMap: { value: lampMap },
+    lampPower: { value: power },
+    lampTint: { value: lampTint },
   };
-  function corridorMetal(vertexColors: boolean) {
+  function corridorMetal(vertexColors: boolean, props = false, grimy = props) {
     const material = new T.MeshBasicMaterial({ vertexColors });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.beam = beam;
       Object.assign(shader.uniforms, neonUniforms);
       shader.vertexShader =
-        "varying vec4 hardwareEye;\n" +
+        "varying vec4 hardwareEye;varying vec3 npWorld;varying float npFace;\n" +
+        (props ? "attribute float glow;varying float npGlow;\n" : "") +
         shader.vertexShader.replace(
           "#include <project_vertex>",
           `#include <project_vertex>
       vec3 facing=normalize(normalMatrix*normal);
-      hardwareEye=vec4(mvPosition.xyz,max(0.,-dot(mvPosition.xyz,facing)));`,
+      hardwareEye=vec4(mvPosition.xyz,max(0.,-dot(mvPosition.xyz,facing)));
+      npWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+      vec3 wn=normalize(mat3(modelMatrix)*normal);
+      npFace=.42+.4*max(0.,wn.y)+.2*abs(wn.x);
+      ${props ? "npGlow=glow;" : ""}`,
         );
       shader.fragmentShader =
         torchGLSL +
-        "\nvarying vec4 hardwareEye;\n" +
+        "\nvarying vec4 hardwareEye;varying vec3 npWorld;varying float npFace;\n" +
+        (props ? "varying float npGlow;\n" : "") +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
-          `vec3 tp=torchPos(hardwareEye.xyz);
+          `${
+            grimy
+              ? `// Sujeira grossa, grão fino e, no que é carne, um brilho molhado.
+      float dirt=npGrain(npWorld*5.3)*.62+npGrain(npWorld*19.)*.38;
+      float raw=smoothstep(.012,.05,outgoingLight.r-outgoingLight.g*1.9);
+      float crease=smoothstep(.2,.72,dirt);
+      outgoingLight*=mix(.5+.55*crease,.1+1.2*crease*crease,raw);
+      outgoingLight*=.55+.45*smoothstep(0.,.55,npWorld.y+dirt*.3);
+      float slick=raw*smoothstep(.66,.86,npGrain(npWorld*31.))*.045;`
+              : ""
+          }
+      vec3 tp=torchPos(hardwareEye.xyz);
       float r2=max(.04,dot(tp,tp));
       float hit=flashlight(r2,torchCone(tp))*hardwareEye.w*1.65;
       hit/=1.+hit*.8;
-      outgoingLight*=vec3(.003,.004,.006)+hit*vec3(.4,.47,.52);
+      outgoingLight*=vec3(.004,.005,.007)+hit*${props ? "vec3(.62,.61,.56)" : "vec3(.4,.47,.52)"}+npLamp(npWorld)*npFace*${props ? ".5" : ".34"}${props ? "+npGlow*npStatic(npWorld)*npDread(npWorld)" : ""};
+      ${grimy ? "outgoingLight+=slick*(hit*vec3(.8,.72,.66)+npLamp(npWorld));" : ""}
 
       #include <opaque_fragment>`,
         );
     };
+    material.customProgramCacheKey = () =>
+      (props ? "floor-props" : "corridor-metal") + (grimy ? "-grime" : "");
     return material;
   }
   const updateHardware = corridorHardware(scene, corridorMetal(true), H);
@@ -415,6 +494,7 @@ export function architecture(
             ? ""
             : `
         light*=(.25+.75*min(1.,eye.w*inversesqrt(r2)));
+        light+=.34*flashlight(r2,cone)*sqrt(r2);
         if(wire>.5){
           // Cabos usam UV neutro (0.5,0.5); sem essa cor fixa o texel claro
           // do atlas virava uma faixa cinza que parecia um vão na parede.
@@ -454,9 +534,11 @@ export function architecture(
         float tick=fract(clock*.7+floor(vMapUv.y*47.)*.618+floor(vMapUv.x*24.)*.43);
         outgoingLight+=albedo*(alarm.x*(led*(.019+(.085+.17*alarm.y)*step(.67,mix(tick,fract(tick*3.),alarm.y)))+warmth*.075));
         #endif
-        outgoingLight+=neon*(diffuseColor.a*.40*strip+led*.016*alarm.x);
+        outgoingLight+=neon*(diffuseColor.a*.24*strip+led*.016*alarm.x);
         `
         }
+        outgoingLight+=albedo*npLamp(npWorld)*${floor ? ".42" : "(.16+.4*smoothstep(0.,3.4,npWorld.y))"}${backing ? "*.4" : ""};
+        ${floor ? "outgoingLight+=diffuseColor.a*npLamp(npWorld)*.02;" : ""}
         outgoingLight+=vec3(.00010,.00014,.00020);
         #include <opaque_fragment>
       `,
@@ -500,6 +582,76 @@ export function architecture(
     ),
   ];
   const visible = new Uint8Array(N * N);
+  // Objetos e pinturas do setor: duas malhas, recortadas por célula.
+  const decor = dressing(level, seed, lamps, quality === "low");
+  const props = new T.Mesh(decor.solid, corridorMetal(true, true));
+  props.name = "floor-props";
+  const paintings = corridorMetal(true, true, false);
+  paintings.map = decor.map;
+  paintings.transparent = true;
+  paintings.depthWrite = false;
+  paintings.polygonOffset = true;
+  paintings.polygonOffsetFactor = paintings.polygonOffsetUnits = -2;
+  const decals = new T.Mesh(decor.decals, paintings);
+  decals.name = "floor-paintings";
+  decals.renderOrder = 1;
+  updates.push(decor.update);
+  scene.add(props, decals);
+  // Tubos acesos e o feixe de poeira embaixo de cada um.
+  function lampMesh(geometry: T.BufferGeometry, shaft: boolean) {
+    const masks = new Float32Array(lamps.length * 4);
+    lamps.forEach((lamp, i) => (masks[i * 4 + lamp.group] = 1));
+    geometry.setAttribute("mask", new T.InstancedBufferAttribute(masks, 4));
+    const material = new T.MeshBasicMaterial(
+      shaft
+        ? { transparent: true, depthWrite: false, blending: T.AdditiveBlending }
+        : {},
+    );
+    material.customProgramCacheKey = () => (shaft ? "lamp-shaft" : "lamp-tube");
+    material.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, neonUniforms, { beam });
+      s.vertexShader =
+        "attribute vec4 mask;varying vec4 npMask;varying vec3 npWorld;varying vec2 npShaft;\n" +
+        s.vertexShader.replace(
+          "#include <project_vertex>",
+          `#include <project_vertex>
+        npMask=mask;
+        npWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+        vec3 vn=normalize(normalMatrix*mat3(instanceMatrix)*normal);
+        npShaft=vec2(uv.y,abs(dot(vn,normalize(mvPosition.xyz))));`,
+        );
+      s.fragmentShader =
+        torchGLSL +
+        "varying vec4 npMask;varying vec3 npWorld;varying vec2 npShaft;\n" +
+        s.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `float on=dot(npMask,lampPower)*npDread(npWorld);
+        outgoingLight=mix(lampTint,vec3(1.,.07,.04),npMask.a)*on;
+        ${shaft ? "outgoingLight*=.085*npShaft.x*npShaft.x*npShaft.y*npShaft.y;" : "outgoingLight=outgoingLight*1.1+.004;"}
+        #include <opaque_fragment>`,
+        );
+    };
+    const mesh = new T.InstancedMesh(geometry, material, lamps.length);
+    const pose = new T.Object3D();
+    lamps.forEach((lamp, i) => {
+      const along = open(lamp.cell + 1) || open(lamp.cell - 1);
+      pose.position.set(lamp.x, shaft ? (H - 0.72) / 2 : H - 0.715, lamp.z);
+      pose.rotation.set(0, along ? 0 : Math.PI / 2, shaft ? 0 : lampTilt(lamp));
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
+    });
+    mesh.frustumCulled = false;
+    mesh.name = shaft ? "lamp-shafts" : "lamp-tubes";
+    mesh.renderOrder = shaft ? 3 : 0;
+    scene.add(mesh);
+    return mesh;
+  }
+  lampMesh(new T.BoxGeometry(1.36, 0.045, 0.13), false);
+  const shafts = lampMesh(
+    new T.CylinderGeometry(0.55, 1.75, H - 0.72, 20, 1, true),
+    true,
+  );
+  shafts.visible = quality !== "low";
 
   const trim = new T.LineSegments(edge, border);
   const wallMesh = new T.Mesh(wall, metal(false, true));
@@ -705,6 +857,8 @@ export function architecture(
     scale: number;
   }[] = [];
   function sway(time: number) {
+    lampPower(time, calmUniform.value > 0.5, powerNow);
+    power.fromArray(powerNow).multiplyScalar(Math.min(1, alarm.x));
     const count = cableList.length,
       calm = calmUniform.value,
       motion = 1 - 0.78 * calm;
@@ -732,6 +886,10 @@ export function architecture(
     threat,
     sway,
     beam: beam.value,
+    dispose() {
+      lampMap.dispose();
+      decor.map.dispose();
+    },
     textures(q: Quality) {
       if ((quality === "low") !== (q === "low")) {
         const old = relief.geometry;
@@ -739,6 +897,7 @@ export function architecture(
         old.dispose();
       }
       quality = q;
+      shafts.visible = q !== "low";
       last = -1;
       for (const configure of variants) configure(q);
     },
@@ -872,8 +1031,9 @@ export function architecture(
         if (!visible[id]) continue;
         const dx = (id % N) - (here % N),
           dz = Math.floor(id / N) - Math.floor(here / N);
-        if (dx * dx + dz * dz <= (quality === "high" ? 49 : 36))
-          local.push(mounts[i]);
+        const mount = mounts[i];
+        if (mount && dx * dx + dz * dz <= (quality === "high" ? 49 : 36))
+          local.push(mount);
       }
       updateHardware(hardwareVisible);
       for (const update of updates) update(visible);
