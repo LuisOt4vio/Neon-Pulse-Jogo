@@ -1,6 +1,6 @@
 import { menuArrows } from "./menuKeyboard";
 import { count, type History } from "./game/story";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 const endings = {
   rebirth: [
     "RENASCIMENTO",
@@ -25,9 +25,8 @@ const endings = {
 };
 type Ending = keyof typeof endings;
 
-// Arte de reserva enquanto o PNG do final não existe em public/endings.
-// Segue a composição da tela: peso visual à direita, área escura à esquerda.
-function EndingFallback({ id }: { id: Ending }) {
+// Arte procedural do final, com peso visual à direita e área escura à esquerda.
+function EndingArt({ id }: { id: Ending }) {
   if (id === "solitary")
     return (
       <svg
@@ -479,17 +478,6 @@ export default function Final({
   menu: () => void;
 }) {
   const [name, signal, text] = endings[id];
-  const [art, setArt] = useState(0);
-  const sources =
-    id === "rebirth"
-      ? ["/endings/free.png", "/memories/02.jpg"]
-      : [
-          "/endings/" +
-            { solitary: "control", silent_reset: "zero", echo_ghost: "echo" }[
-              id
-            ] +
-            ".png",
-        ];
   const primary = useRef<HTMLButtonElement>(null);
   const settled = useRef(false);
   const actions = useRef({ restart, menu });
@@ -524,20 +512,7 @@ export default function Final({
       onKeyDown={menuArrows}
     >
       <div className="ending-art" aria-hidden="true">
-        {art < sources.length ? (
-          <>
-            <EndingFallback id={id} />
-            <img
-              key={sources[art]}
-              alt=""
-              src={sources[art]}
-              onLoad={(e) => e.currentTarget.classList.add("loaded")}
-              onError={() => setArt(art + 1)}
-            />
-          </>
-        ) : (
-          <EndingFallback id={id} />
-        )}
+        <EndingArt id={id} />
       </div>
       <header>
         <span className="tint">AETHER / {signal}</span>

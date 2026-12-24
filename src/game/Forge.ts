@@ -312,7 +312,7 @@ export class Forge {
       ch: lit ? eye + 1 : -1,
     });
   }
-  finish(body: T.Group, accent: number, _beam: T.Vector3) {
+  finish(body: T.Group, accent: number) {
     const flex: (() => void)[] = [];
     for (const [pivot, list] of this.chunks) {
       const merged = mergeGeometries(list);

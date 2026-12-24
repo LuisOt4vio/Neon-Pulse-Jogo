@@ -47,7 +47,7 @@ function ceilingPanels(p: CanvasRenderingContext2D) {
         }
     }
 }
-export type Surface = {
+type Surface = {
   map: T.DataTexture;
   roughnessMap: T.DataTexture | null;
   bumpMap: T.DataTexture | null;

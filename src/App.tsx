@@ -1,7 +1,6 @@
 import Settings, { useSettings } from "./Settings";
 import { keyName } from "./game/settings";
 import { codes } from "./game/puzzles";
-import "./extras.css";
 import { menuArrows } from "./menuKeyboard";
 import Cabin from "./Cabin";
 import type { Dialogue } from "./game/dialogue";
@@ -41,7 +40,10 @@ import {
   VolumeX,
   ScanLine,
 } from "lucide-react";
-import { GameScene, initial, type HUD } from "./game/GameScene";
+import { initial, type HUD } from "./game/hud";
+import { prepareScareArt, scareFaceSrc } from "./game/horrorArt";
+import { READY_AT } from "./game/stamina";
+import type { GameScene } from "./game/GameScene";
 import { levels } from "./game/maze";
 import { CAPTURE, captureImpact, capturePulse } from "./game/capture";
 const speakers: Record<string, string> = {
@@ -142,8 +144,11 @@ export default function App() {
     game = useRef<GameScene | null>(null);
   const [ui, set] = useState(initial),
     [n, setN] = useState(readSession),
+    [ready, setReady] = useState(false),
     [error, fail] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    let scene: GameScene | null = null;
     let previous = initial.status;
     let current = readSession();
     function updateSession(reset = false) {
@@ -159,19 +164,34 @@ export default function App() {
       previous = next.status;
       set(next);
     }
-    try {
-      game.current = new GameScene(
-        canvas.current!,
-        fieldMap.current!,
-        sync,
-        updateSession,
-        () => setConfig("video"),
-      );
-    } catch (e) {
-      console.error(e);
-      fail(true);
-    }
-    return () => game.current?.dispose();
+    void (async () => {
+      try {
+        const [{ GameScene }, { prepareSurfaces }] = await Promise.all([
+          import("./game/GameScene"),
+          import("./game/textures"),
+        ]);
+        await prepareSurfaces();
+        prepareScareArt();
+        if (cancelled) return;
+        scene = new GameScene(
+          canvas.current!,
+          fieldMap.current!,
+          sync,
+          updateSession,
+          () => setConfig("video"),
+        );
+        game.current = scene;
+        setReady(true);
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) fail(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      scene?.dispose();
+      game.current = null;
+    };
   }, []);
   const { status, act, count, energy, timer, msg, muted } = ui;
   const stopPrimary = useRef<HTMLButtonElement>(null);
@@ -179,6 +199,7 @@ export default function App() {
     if ((status === "pause" || status === "dead") && !config)
       stopPrimary.current?.focus({ preventScroll: true });
   }, [status, config]);
+  const active = game.current;
   const level = levels[ui.floor];
   const menu = status === "menu",
     playing = status === "play";
@@ -225,7 +246,14 @@ export default function App() {
           <span>Solte Tab para fechar</span>
         </div>
       </aside>
-      {error ? (
+      {!ready && !error ? (
+        <section className="boot-screen" aria-busy="true">
+          <span className="boot-brand">
+            NEON<span>//</span>PULSE
+          </span>
+          <p role="status">Inicializando o núcleo…</p>
+        </section>
+      ) : error ? (
         <section>
           WebGL 2 indisponível. Ative a aceleração gráfica do navegador para
           abrir o labirinto.
@@ -255,10 +283,10 @@ export default function App() {
           resume={() => game.current?.startGame()}
           restart={() => game.current?.newCampaign()}
         />
-      ) : status === "win" ? (
+      ) : status === "win" && active ? (
         <Final
           id={ui.ending!}
-          log={game.current!.campaign}
+          log={active.campaign}
           menu={() => game.current?.menu()}
           restart={() => game.current?.startGame()}
         />
@@ -276,19 +304,16 @@ export default function App() {
           <i className="breach-cut" />
           <i className="breach-blackout" />
         </div>
-      ) : playing && ui.opening ? (
-        <Intro
-          dialogue={game.current!.dialogue}
-          clock={game.current!.intro}
-          session={n}
-        />
-      ) : playing && ui.scene ? (
-        <Elevator dialogue={game.current!.dialogue} ui={ui} />
+      ) : playing && ui.opening && active ? (
+        <Intro dialogue={active.dialogue} clock={active.intro} session={n} />
+      ) : playing && ui.scene && active ? (
+        <Elevator dialogue={active.dialogue} ui={ui} />
       ) : playing ? (
-        <div
-          className="hud pointer-events-none absolute inset-0"
-          data-scramble={ui.scramble}
-        >
+        <>
+          <div
+            className="hud pointer-events-none absolute inset-0"
+            data-scramble={ui.scramble}
+          >
           <div className="absolute stats">
             <small>
               0{ui.floor + 1} / {level.name}
@@ -493,18 +518,14 @@ export default function App() {
             </div>
           )}
 
-          {msg && (
+          {msg && active && (
             <div
               className={`msg speaker-${speakers[ui.speaker] ?? "pulse"}`}
               data-sync={ui.speaker === "ÍRIS" ? irisSync(ui) : undefined}
             >
               <AudioLines size={21} />
               <b>{ui.speaker}</b>
-              <LiveLine
-                key={msg}
-                dialogue={game.current!.dialogue}
-                text={msg}
-              />
+              <LiveLine key={msg} dialogue={active.dialogue} text={msg} />
             </div>
           )}
           <div
@@ -514,7 +535,7 @@ export default function App() {
             <small className="energy">
               FÔLEGO <b>{Math.ceil(energy)}%</b>
             </small>
-            <div className={"bar" + (energy < 20 ? " exhausted" : "")}>
+            <div className={"bar" + (energy < READY_AT ? " exhausted" : "")}>
               <div style={{ transform: `scaleX(${energy / 100})` }} />
             </div>
           </div>
@@ -526,7 +547,55 @@ export default function App() {
           {ui.flash > 0 && (
             <div className="flash" style={{ opacity: ui.flash * 0.28 }} />
           )}
-        </div>
+          </div>
+          {ui.scare &&
+            (() => {
+              const face = scareFaceSrc(ui.scare.kind);
+              const mask = {
+                WebkitMaskImage: `url(${face})`,
+                maskImage: `url(${face})`,
+              };
+              return (
+                <div
+                  key={ui.scare.id}
+                  className="scare"
+                  aria-hidden="true"
+                  data-kind={ui.scare.kind}
+                  style={
+                    {
+                      "--sd": ui.scare.duration + "s",
+                      "--sx": ui.scare.x + "vw",
+                      "--sy": ui.scare.y + "vh",
+                      "--ss": ui.scare.size,
+                      "--sr": ui.scare.rotate + "deg",
+                      "--sf": ui.scare.flip ? -1 : 1,
+                    } as CSSProperties
+                  }
+                >
+                  <i className="scare-glow" />
+                  <i
+                    className="scare-echo echo-red"
+                    style={mask}
+                    aria-hidden="true"
+                  />
+                  <i
+                    className="scare-echo echo-cyan"
+                    style={mask}
+                    aria-hidden="true"
+                  />
+                  <img
+                    className="scare-face"
+                    src={face}
+                    alt=""
+                    draggable={false}
+                  />
+                  <i className="scare-tear" />
+                  <i className="scare-static" />
+                  <i className="scare-scan" />
+                </div>
+              );
+            })()}
+        </>
       ) : (
         <section
           className={status + " stop-screen"}

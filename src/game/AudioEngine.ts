@@ -9,6 +9,7 @@ import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
 import { shots } from "./prologue";
+import type { ApparitionKind } from "./horror";
 
 type Ambience = "room" | "hunt" | "escape";
 type PlayingClip = { source: AudioBufferSourceNode; gain: GainNode };
@@ -524,7 +525,10 @@ export class AudioEngine {
   }
 
   breathing(running: boolean, fatigue: number, dt: number) {
-    const target = running ? 0.27 + fatigue * 0.73 : 0;
+    // Depois de correr, a respiração pesada continua enquanto o fôlego volta.
+    const target = running
+      ? 0.27 + fatigue * 0.73
+      : Math.max(0, fatigue - 0.3) * 0.62;
     this.effort +=
       (target - this.effort) * (1 - Math.exp(-dt / (running ? 0.66 : 3.1)));
     const t = this.c.currentTime;
@@ -585,6 +589,141 @@ export class AudioEngine {
     this.tone(89, 26, 0.82, 0.65, "triangle");
     this.tone(254, 701, 0.6, 0.12, "sawtooth");
     this.hiss(1400, 0.55, 0.32);
+  }
+  // Prenúncio do clarão: um sopro grave subindo, sussurro agudo e uma batida
+  // surda no fim. Constrói a tensão sem entregar o susto; vai direto ao master.
+  scareCue(duration = 0.65) {
+    if (this.c.state === "closed") return;
+    const d = Math.max(0.25, Math.min(1.2, duration));
+    this.tone(44, 72, d, 0.2, "sine", 0, this.master);
+    this.burst(420, 90, d * 0.95, 0.14, 0, this.master);
+    const f = 210 + Math.random() * 60;
+    this.tone(f, f * 0.82, d * 0.9, 0.032, "sawtooth", 0, this.master);
+    this.hiss(3300, d * 0.88, 0.055, 0, this.master);
+    this.tone(64, 30, 0.2, 0.19, "sine", Math.max(0, d - 0.14), this.master);
+  }
+  // Susto rápido e não letal: corta o grito em menos de meio segundo, com peso
+  // grave e ruído por cima. Vai direto ao master (respeita mudo/volume) e não
+  // interrompe a trilha nem a ambiência.
+  jumpscare(variant = 0) {
+    if (this.c.state === "closed") return;
+    const c = this.c;
+    const clips = this.assets.get("scare");
+    const clip = clips?.length ? clips[variant % clips.length] : undefined;
+    const rate = 0.88 + Math.random() * 0.26;
+    const cents = (Math.random() - 0.5) * 220;
+    const length = 0.4 + Math.random() * 0.2;
+    if (clip) {
+      const grit = c.createWaveShaper(),
+        send = c.createGain();
+      const amount = 1.8;
+      grit.curve = Float32Array.from(
+        { length: 257 },
+        (_, i) => Math.tanh((i / 128 - 1) * amount) / Math.tanh(amount),
+      );
+      send.gain.value = 0.82;
+      grit.connect(send).connect(this.master);
+      this.playClip(clip, 0.76, rate, 0, grit, cents, length, [0.006, 0.14]);
+      this.later(
+        () => {
+          grit.disconnect();
+          send.disconnect();
+        },
+        (length + 0.35) * 1000,
+      );
+    } else {
+      let buffer = this.shrieks.get(variant);
+      if (!buffer) {
+        buffer = scream(c, variant);
+        this.shrieks.set(variant, buffer);
+      }
+      this.playClip(
+        { buffer, gain: 0.62 },
+        1,
+        rate,
+        0,
+        this.master,
+        0,
+        length,
+        [0.006, 0.16],
+      );
+    }
+    this.tone(
+      132 + (variant % 4) * 11,
+      32,
+      0.34,
+      0.32,
+      "triangle",
+      0,
+      this.master,
+    );
+    this.burst(2500, 160, 0.24, 0.22, 0, this.master);
+    this.hiss(3100, 0.1, 0.16, 0, this.master);
+  }
+  // Passagem de criança ou vulto: o som atravessa o estéreo junto com a figura.
+  apparition(kind: ApparitionKind, side: number, duration = 1.1) {
+    if (this.c.state === "closed") return;
+    const c = this.c,
+      t = c.currentTime;
+    const start = Math.max(-1, Math.min(1, side)),
+      end = -start;
+    const pan = c.createStereoPanner(),
+      bus = c.createGain();
+    pan.pan.setValueAtTime(start, t);
+    pan.pan.linearRampToValueAtTime(end, t + Math.max(0.2, duration));
+    bus.gain.value = 0.9;
+    pan.connect(bus).connect(this.sceneMix);
+    this.later(
+      () => {
+        pan.disconnect();
+        bus.disconnect();
+      },
+      (duration + 0.9) * 1000,
+    );
+    if (kind === "child") {
+      const steps = this.assets.get("steps");
+      const split = steps?.length ? Math.max(1, steps.length - 5) : 0;
+      for (let i = 0; i < 8; i++) {
+        const delay = i * 0.105 + Math.random() * 0.025;
+        if (steps?.length) {
+          const clip = steps[this.stepIndex++ % split];
+          this.playClip(clip, 0.34, 1.42 + Math.random() * 0.24, delay, pan);
+        } else {
+          this.hiss(720, 0.06, 0.1, delay, pan);
+          this.tone(180, 90, 0.06, 0.09, "sine", delay, pan);
+        }
+      }
+      const chirps = 6 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < chirps; i++) {
+        const f = 820 + Math.random() * 520;
+        this.tone(
+          f,
+          f * (Math.random() < 0.5 ? 1.28 : 0.74),
+          0.055,
+          0.036 + Math.random() * 0.02,
+          i % 2 ? "triangle" : "sine",
+          0.2 + i * 0.052,
+          pan,
+        );
+      }
+      this.hiss(2600, 0.6, 0.075, 0.12, pan);
+      this.hiss(3400, 0.34, 0.045, 0.42, pan);
+      return;
+    }
+    this.burst(880, 55, duration, 0.46, 0, pan);
+    this.tone(58, 26, duration, 0.4, "sine", 0, pan);
+    this.tone(41, 22, duration + 0.2, 0.3, "triangle", 0.08, pan);
+    for (const [delay, gain] of [
+      [0.14, 0.32],
+      [duration * 0.62, 0.24],
+    ] as const) {
+      this.tone(74, 30, 0.3, gain, "sine", delay, pan);
+      this.burst(260, 60, 0.26, gain * 0.6, delay, pan);
+    }
+    const metal = this.assets.get("metal")?.[0];
+    if (metal) this.playClip(metal, 0.42, 0.66, duration * 0.18, pan);
+    else this.hiss(430, 0.7, 0.13, duration * 0.18, pan);
+    this.hiss(1700, 0.5, 0.055, duration * 0.3, pan);
   }
   private quietLoops() {
     this.mixLoop("breath", 0, 0.13);
@@ -855,6 +994,9 @@ export class AudioEngine {
     blocked: boolean,
     detected = false,
     roomProbe?: RoomProbe,
+    // Distância real do Firewall mais próximo para o coração: durante o silêncio
+    // do andar 6 o resto da ambiência cala, mas o peito continua batendo.
+    heartDistance = distance,
   ) {
     const t = this.c.currentTime;
     // O ato indica progressão. A música de caça precisa de detecção real.
@@ -897,39 +1039,49 @@ export class AudioEngine {
     );
     this.hum.frequency.setTargetAtTime(43 + 23 * near, t, 0.12);
 
-    const fear = !escape && !blocked && distance < (chase ? 7 : 4.8) ? near : 0;
-    const pulse = Math.max(fear, this.effort);
-    if (!this.speaking && pulse > 0.08 && t >= this.nextPulse) {
-      const interval = 1.77 - pulse * 1.19;
+    // Coração: dispara com o Firewall por perto mesmo atrás de uma parede ou
+    // de quina (mais abafado), acelera e cresce conforme a distância encurta.
+    // O esforço físico também mantém o peito batendo enquanto o fôlego volta.
+    const fearNear = Math.max(0, 1 - heartDistance / 15);
+    const fear = escape ? 0 : fearNear * (blocked ? 0.46 : 1);
+    const pulse = Math.min(1, Math.max(fear, this.effort * 0.86));
+    if (!this.speaking && pulse > 0.06 && t >= this.nextPulse) {
+      const interval = Math.max(0.38, 1.46 - pulse * 1.04);
       this.nextPulse = t + interval;
       const hearts = this.assets.get("heart");
       if (hearts?.length) {
         this.playClip(
           hearts[this.heartIndex++ % hearts.length],
-          0.07 + pulse * 0.57,
-          0.77 + pulse * 0.49,
+          0.1 + pulse * 0.68,
+          0.8 + pulse * 0.42,
           0,
           this.atmosphere,
         );
       } else {
         this.tone(
-          87,
+          96,
           34,
-          0.21,
-          0.055 + pulse * 0.16,
+          0.22,
+          0.06 + pulse * 0.22,
           "sine",
           0,
           this.atmosphere,
         );
         this.tone(
-          71,
-          32,
-          0.17,
-          0.035 + pulse * 0.12,
+          72,
+          31,
+          0.18,
+          0.04 + pulse * 0.17,
           "sine",
-          0.14,
+          0.15,
           this.atmosphere,
         );
+      }
+      if (pulse > 0.32) {
+        // Reforço grave para o coração bater no peito quando o Firewall cola.
+        const weight = (pulse - 0.32) * 0.62;
+        this.tone(58 + pulse * 12, 30, 0.2, weight, "sine", 0, this.atmosphere);
+        this.tone(48, 27, 0.16, weight * 0.58, "sine", 0.16, this.atmosphere);
       }
     }
   }

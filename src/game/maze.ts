@@ -468,6 +468,130 @@ export function distance(from: number, to: number) {
   for (let i = 0; i < end; i++) scratch[queue[i]] = -1;
   return found;
 }
+// Índice de parede igual ao usado pela geometria: 0 norte, 1 leste, 2 sul,
+// 3 oeste. `signArrows` é o passo para onde a seta esquerda da placa aponta.
+const signWalls = [-N, 1, N, -1],
+  signArrows = [-1, -N, 1, N];
+function signNoise(n: number) {
+  const s = Math.sin(n) * 43758.5453;
+  return s - Math.floor(s);
+}
+type SignCandidate = {
+  cell: number;
+  wall: number;
+  dS: number;
+  dC: number;
+  dR: number;
+  dClue: number;
+  deg: number;
+  nextDeg: number;
+  turnAhead: boolean;
+  onRoute: boolean;
+};
+// As placas de emergência não seguem mais cada célula do corredor: ficam
+// apenas em pontos de orientação (saída do início, painel de memória,
+// console de pista e chegada do elevador) e, nos andares maiores, num ponto
+// extra bem afastado dos demais. A seta aponta para o próximo passo de uma
+// rota real até a porta, por isso toda placa ajuda de fato.
+export function signSites(level: number) {
+  const target = cells.length > 140 ? 5 : 4;
+  const fromStart = distances(start),
+    fromCenter = distances(center),
+    fromRecord = distances(records[level].id),
+    fromClue = distances(clueSite(level)),
+    route = fromStart[center];
+  const candidates: SignCandidate[] = [];
+  for (const id of cells) {
+    if (id === center) continue;
+    const next = nextStep(id, center);
+    if (next < 0) continue;
+    const wall = signArrows.indexOf(next - id);
+    if (wall < 0 || open(id + signWalls[wall])) continue;
+    const after = next === center ? -1 : nextStep(next, center);
+    candidates.push({
+      cell: id,
+      wall,
+      dS: fromStart[id],
+      dC: fromCenter[id],
+      dR: fromRecord[id],
+      dClue: fromClue[id],
+      deg: neighbors[id].length,
+      nextDeg: neighbors[next].length,
+      turnAhead: after >= 0 && after - next !== next - id,
+      onRoute: fromStart[id] + fromCenter[id] === route,
+    });
+  }
+  const chosen: SignCandidate[] = [];
+  const free = (c: SignCandidate, gap: number) =>
+    chosen.every((other) => distance(c.cell, other.cell) >= gap);
+  const choose = (c: SignCandidate | undefined) => {
+    if (c) chosen.push(c);
+  };
+  const nearest = (
+    value: (c: SignCandidate) => number,
+    limit: number,
+  ) => {
+    let best: SignCandidate | undefined;
+    for (const c of candidates) {
+      if (value(c) > limit || !free(c, 4)) continue;
+      if (
+        !best ||
+        value(c) < value(best) ||
+        (value(c) === value(best) && c.onRoute && !best.onRoute)
+      )
+        best = c;
+    }
+    choose(best);
+  };
+  // Saída do início: uma placa à frente, já na rota principal.
+  const startOptions = candidates
+    .filter((c) => c.dS >= 1 && c.dS <= 4 && c.onRoute)
+    .sort((a, b) => Math.abs(a.dS - 2) - Math.abs(b.dS - 2) || a.dS - b.dS);
+  choose(
+    startOptions[0] ??
+      candidates
+        .filter((c) => c.dS >= 1)
+        .sort((a, b) => a.dS - b.dS)[0],
+  );
+  // Chegada do elevador: confirma a direção nos últimos corredores.
+  const doorOptions = candidates
+    .filter((c) => c.dC >= 1 && c.dC <= 3 && c.onRoute && free(c, 4))
+    .sort((a, b) => a.dC - b.dC || a.dS - b.dS);
+  choose(
+    doorOptions[0] ??
+      candidates
+        .filter((c) => c.dC >= 1 && c.dC <= 3 && free(c, 4))
+        .sort((a, b) => a.dC - b.dC || a.dS - b.dS)[0],
+  );
+  // Objetivos do andar: painel de memória e console de pista.
+  nearest((c) => c.dR, 2);
+  nearest((c) => c.dClue, 2);
+  // Andares maiores ganham um ponto extra bem afastado, de preferência
+  // junto a curvas e cruzamentos que ainda não têm placa.
+  while (chosen.length < target) {
+    let best: SignCandidate | undefined,
+      bestScore = -Infinity;
+    for (const c of candidates) {
+      if (!free(c, 5)) continue;
+      const spread = Math.min(
+        ...chosen.map((other) => distance(c.cell, other.cell)),
+      );
+      let score = 0.45 * Math.min(spread, 10);
+      if (c.turnAhead) score += 1.2;
+      if (c.deg >= 3) score += 1.5;
+      if (c.nextDeg >= 3) score += 1.1;
+      if (c.onRoute) score += 0.5;
+      score += signNoise(c.cell * 3.71 + level * 11.3) * 0.7;
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  return chosen.map(({ cell, wall }) => ({ cell, wall }));
+}
 export function reinforcement(
   level: number,
   player: number,

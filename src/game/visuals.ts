@@ -4,7 +4,7 @@ import { surface } from "./textures";
 import { occluded, corridorHardware, nearby } from "./hardware";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { at, cells, cell, center, N, open, nextStep } from "./maze";
+import { at, cells, cell, center, N, open, signSites } from "./maze";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
   // Facho centralizado com queda suave nas bordas.
@@ -14,7 +14,7 @@ export const torchOptics = {
   intensity: 68,
 };
 const rangeSquared = torchOptics.range ** 2;
-export const torchGLSL = `
+const torchGLSL = `
 uniform vec3 beam;
 float torchCone(vec3 pos){
  float angle2=dot(pos.xy,pos.xy)/max(.001,pos.z*pos.z);
@@ -502,43 +502,25 @@ export function architecture(
   scene.add(ceiling, wallMesh, ground, trim);
   // Placas de emergência com falha elétrica. Os racks avançam ~0,2 m da
   // parede; cada placa fica sobre uma caixa metálica à frente de todo o
-  // relevo, nunca afundada nos armários ou atrás dos cabos.
-  const signData: {
-    x: number;
-    z: number;
-    hx: number;
-    hz: number;
-    y: number;
-    angle: number;
-  }[] = [];
-  const signedCells = new Set<number>();
-  for (let i = 0; i < faces.length; i++) {
-    const id = faces[i];
-    if (signedCells.has(id) || id === center) continue;
-    const next = nextStep(id, center);
-    if (next < 0) continue;
-    const from = at(id), destination = at(next);
-    // A seta aponta para a esquerda local, seguindo uma rota real até a porta.
-    const along = (destination.x - from.x) * Math.cos(faceAngles[i]) -
-      (destination.z - from.z) * Math.sin(faceAngles[i]);
-    if (along > -cell * 0.9) continue;
-    signedCells.add(id);
-    const angle = faceAngles[i],
-      m = mounts[i].elements,
-      shift = 0,
+  // relevo, nunca afundada nos armários ou atrás dos cabos. São poucas e
+  // escolhidas em pontos estratégicos do andar; a seta aponta para o
+  // próximo passo de uma rota real até o elevador.
+  const signData = signSites(level).map(({ cell: id, wall }) => {
+    const angle = (-wall * Math.PI) / 2,
       nx = Math.sin(angle),
       nz = Math.cos(angle),
-      tx = Math.cos(angle),
-      tz = -Math.sin(angle);
-    signData.push({
-      x: m[12] + nx * 0.268 + tx * shift,
-      z: m[14] + nz * 0.268 + tz * shift,
-      hx: m[12] + nx * 0.205 + tx * shift,
-      hz: m[14] + nz * 0.205 + tz * shift,
+      { x, z } = at(id),
+      fx = x - (nx * cell) / 2,
+      fz = z - (nz * cell) / 2;
+    return {
+      x: fx + nx * 0.268,
+      z: fz + nz * 0.268,
+      hx: fx + nx * 0.205,
+      hz: fz + nz * 0.205,
       y: 2.85,
       angle,
-    });
-  }
+    };
+  });
   const signGeometry = new T.PlaneGeometry(0.98, 0.276);
   const signSeeds = new Float32Array(Math.max(1, signData.length));
   signData.forEach((_, i) => (signSeeds[i] = hash01(i * 17.13 + level * 5.7)));

@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import "./extras.css";
+import "./cabin.css";
 import "./style.css";
 import "./screens.css";
-import { prepareSurfaces } from "./game/textures";
+import App from "./App";
 
 const root = createRoot(document.getElementById("root")!);
-void prepareSurfaces().then(() => root.render(<App />));
+root.render(<App />);

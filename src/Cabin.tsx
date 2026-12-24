@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Radio } from "lucide-react";
 import { memories, unlocked } from "./game/memories";
-import type { HUD } from "./game/GameScene";
-import "./cabin.css";
+import type { HUD } from "./game/hud";
 
 export default function Cabin({ ui }: { ui: HUD }) {
   const floor = ui.floor,

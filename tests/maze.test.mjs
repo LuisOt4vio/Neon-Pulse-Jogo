@@ -14,6 +14,7 @@ import {
   distance,
   nextStep,
   clueSite,
+  signSites,
   keyLocation,
   reinforcement,
   records,
@@ -314,6 +315,73 @@ test("Colisão do elevador fecha o vão e libera apenas a cabine", () => {
       Math.abs(side.z - c.z) > lift.halfWidth,
     "a fachada fora do vão precisa bloquear a passagem",
   );
+});
+
+test("Placas de emergência são poucas, espaçadas e apontam para o elevador", () => {
+  const arrow = [-1, -N, 1, N];
+  const side = [-N, 1, N, -1];
+  for (let level = 0; level < 7; level++) {
+    for (const seed of [7, 19, 43]) {
+      const original = Math.random;
+      let state = (seed * 131 + level) >>> 0;
+      Math.random = () => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+      try {
+        loadFloor(level);
+        const sites = signSites(level);
+        assert.ok(
+          sites.length >= 4 && sites.length <= 5,
+          `andar ${level}: ${sites.length} placas`,
+        );
+        for (const site of sites) {
+          assert.ok(open(site.cell), `andar ${level}: placa em célula aberta`);
+          assert.notEqual(site.cell, center);
+          assert.ok(site.wall >= 0 && site.wall < 4);
+          assert.ok(
+            !open(site.cell + side[site.wall]),
+            `andar ${level}: placa precisa ficar numa parede sólida`,
+          );
+          const next = site.cell + arrow[site.wall];
+          assert.equal(
+            next,
+            nextStep(site.cell, center),
+            `andar ${level}: seta precisa apontar para a rota`,
+          );
+          assert.equal(
+            distance(next, center),
+            distance(site.cell, center) - 1,
+            `andar ${level}: seta precisa aproximar do elevador`,
+          );
+        }
+        for (let a = 0; a < sites.length; a++)
+          for (let b = a + 1; b < sites.length; b++)
+            assert.ok(
+              distance(sites[a].cell, sites[b].cell) >= 4,
+              `andar ${level}: placas precisam ficar espaçadas`,
+            );
+        assert.ok(
+          sites.some((s) => distance(s.cell, start) <= 4),
+          `andar ${level}: placa perto do início`,
+        );
+        assert.ok(
+          sites.some((s) => distance(s.cell, center) <= 3),
+          `andar ${level}: placa perto do elevador`,
+        );
+        assert.ok(
+          sites.some((s) => distance(s.cell, records[level].id) <= 2),
+          `andar ${level}: placa perto da memória`,
+        );
+        assert.ok(
+          sites.some((s) => distance(s.cell, clueSite(level)) <= 2),
+          `andar ${level}: placa perto da pista`,
+        );
+      } finally {
+        Math.random = original;
+      }
+    }
+  }
 });
 
 test("Caminho e previsão andam só por células abertas e vizinhas", () => {

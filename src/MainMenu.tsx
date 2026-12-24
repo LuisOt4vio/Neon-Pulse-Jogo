@@ -14,7 +14,7 @@ import Settings from "./Settings";
 import { menuArrows } from "./menuKeyboard";
 import { levels, sectors } from "./game/maze";
 import { archivedCount, memories, unlocked } from "./game/memories";
-import type { HUD } from "./game/GameScene";
+import type { HUD } from "./game/hud";
 
 const creator = "Luís Otávio";
 type Page = "home" | "credits" | "controls" | "confirm" | "archive";

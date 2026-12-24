@@ -1,4 +1,4 @@
-export interface MemoryEntry {
+interface MemoryEntry {
   id: string;
   floor: number;
   title: string;

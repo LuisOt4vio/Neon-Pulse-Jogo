@@ -64,105 +64,24 @@ import {
 } from "./capture";
 import { disposeSurfaces } from "./textures";
 import { peripheral, architecture, haloTexture, torchOptics } from "./visuals";
+import { initial, type HUD } from "./hud";
+import { apparitionArt } from "./horrorArt";
+import {
+  APPARITION_KINDS,
+  MIN_HORROR_GAP,
+  SCARE_PRELUDE,
+  apparitionAllowed,
+  apparitionCrossing,
+  apparitionKind,
+  nextApparitionDelay,
+  nextScareDelay,
+  scareAllowed,
+  scareFlash,
+  type ApparitionKind,
+} from "./horror";
+import { canSprint, stepStamina } from "./stamina";
 const captureRadius = 1.52;
 const boardingDuration = 1;
-type Status = "capture" | "menu" | "play" | "pause" | "dead" | "win";
-export type HUD = {
-  controlGate: "" | "waiting" | "blocked";
-  canContinue: boolean;
-  burned: number;
-  shared: boolean;
-  scene: boolean;
-  transfer: number;
-  trace: "hidden" | "search" | "detected";
-  ending: ReturnType<typeof outcome> | null;
-  bond: number;
-  stunned: boolean;
-  drained: boolean;
-  purging: boolean;
-  evidence: number;
-  note: boolean;
-  terminal: "" | "note" | "code";
-  pin: string;
-  denied: boolean;
-  quiet: boolean;
-  hack: number;
-  marked: boolean;
-  pulse: boolean;
-  scramble: boolean;
-  scan: number;
-  speaker: string;
-  floor: number;
-  objective: "memory" | "key" | "gate";
-  nearGate: boolean;
-  boarding: number;
-  opening: boolean;
-  status: Status;
-  act: number;
-  count: number;
-  energy: number;
-  timer: number;
-  torch: boolean;
-  msg: string;
-  flash: number;
-  muted: boolean;
-  reason: string;
-  locked: boolean;
-  bearing: number | null;
-  captureLead: number;
-  threat: number;
-  warning: boolean;
-  reinforced: boolean;
-  performance: string;
-};
-export const initial: HUD = {
-  controlGate: "",
-  canContinue: false,
-  burned: 0,
-  shared: false,
-  scene: false,
-  transfer: 0,
-  trace: "hidden",
-  ending: null,
-  bond: 0,
-  stunned: false,
-  drained: false,
-  purging: false,
-  evidence: 0,
-  note: false,
-  terminal: "",
-  pin: "",
-  denied: false,
-  quiet: false,
-  hack: 0,
-  marked: false,
-  pulse: false,
-  scramble: false,
-  scan: -1,
-  speaker: "ÍRIS",
-  floor: 0,
-  objective: "memory",
-  nearGate: false,
-  boarding: 0,
-  opening: false,
-  status: "menu",
-  act: 0,
-  count: 0,
-  energy: 100,
-  timer: 30,
-  torch: true,
-  msg: "",
-  flash: 0,
-  muted: false,
-  reason: "",
-  locked: false,
-  bearing: null,
-  captureLead: 0,
-  threat: 0,
-  warning: false,
-  reinforced: false,
-  performance: "",
-};
 const palette = [0x00f0ff, 0xff00aa, 0x21ff81, 0xffdc00, 0xff1539].map(
   (n) => new T.Color(n),
 );
@@ -471,6 +390,29 @@ export class GameScene {
   private last = 0;
   private time = 0;
   private boardingAt = 0;
+  // Diretor dos sustos: horários absolutos em this.time e um fantasma por vez.
+  private scareAt = Infinity;
+  private apparitionAt = Infinity;
+  private nextHorror = 0;
+  private scareUntil = 0;
+  // Prenúncio curto (luzes + som) antes do clarão; 0 = nenhum em andamento.
+  private preScareUntil = 0;
+  private scareStrikeAt = 0;
+  private scareLast: { slot: number; kind: number } | null = null;
+  private scareId = 0;
+  private ghosts: Partial<Record<ApparitionKind, T.Sprite>> = {};
+  private ghost?: {
+    sprite: T.Sprite;
+    kind: ApparitionKind;
+    start: number;
+    duration: number;
+    side: -1 | 1;
+    amplitude: number;
+    x: number;
+    z: number;
+    rx: number;
+    rz: number;
+  };
   private frame = 0;
   private until = 0;
   private stamp = 0;
@@ -539,6 +481,29 @@ export class GameScene {
     this.scene.add(this.walls, this.access.gate, this.access.key, this.guide);
     this.scene.add(this.wave);
     this.scene.add(this.chips, this.probes.mesh, this.edge.mesh);
+    // Aparições: sprites sem iluminação e sem névoa para os rostos pálidos
+    // surgirem no escuro; a base fica no chão (center 0,5 / 0).
+    for (const kind of APPARITION_KINDS) {
+      const texture = new T.CanvasTexture(apparitionArt(kind));
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.minFilter = T.LinearFilter;
+      texture.magFilter = T.LinearFilter;
+      texture.generateMipmaps = false;
+      const sprite = new T.Sprite(
+        new T.SpriteMaterial({
+          map: texture,
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+          opacity: 0,
+        }),
+      );
+      sprite.center.set(0.5, 0);
+      sprite.renderOrder = 4;
+      sprite.visible = false;
+      this.ghosts[kind] = sprite;
+      this.scene.add(sprite);
+    }
     this.resize();
     this.setup();
     this.configure();
@@ -655,6 +620,7 @@ export class GameScene {
     this.access.reset();
     this.chips.count = 0;
     this.warningUntil = this.pressure = this.surgeAt = 0;
+    this.resetHorror();
     this.time =
       this.yaw =
       this.pitch =
@@ -729,6 +695,187 @@ export class GameScene {
     this.routePoints.clearUpdateRanges();
     this.routePoints.addUpdateRange(0, n * 3);
     this.routePoints.needsUpdate = true;
+  }
+  private resetHorror() {
+    this.scareUntil = 0;
+    this.preScareUntil = 0;
+    this.scareStrikeAt = 0;
+    this.ghost = undefined;
+    for (const kind of APPARITION_KINDS) {
+      const sprite = this.ghosts[kind];
+      if (!sprite) continue;
+      sprite.visible = false;
+      sprite.material.opacity = 0;
+    }
+    this.scareAt = nextScareDelay(this.floor, true);
+    this.apparitionAt = nextApparitionDelay(this.floor, true);
+    this.nextHorror = 0;
+  }
+  private clearScare() {
+    this.ui.scare = null;
+    this.scareUntil = 0;
+    this.preScareUntil = 0;
+    this.scareStrikeAt = 0;
+  }
+  // Interrompe o que estiver na tela sem reagendar: pausa, terminal, captura ou saída.
+  private cancelSusto() {
+    this.clearScare();
+    const g = this.ghost;
+    if (g) {
+      g.sprite.visible = false;
+      g.sprite.material.opacity = 0;
+      this.ghost = undefined;
+    }
+  }
+  // Diretor dos sustos: um evento por vez, com folga mínima e portões de tensão.
+  // A aparição só acontece em exploração calma; o clarão é armado com um breve
+  // prenúncio e só cai se o jogador não estiver sendo caçado nem com a pressão
+  // alta. Se a caçada começar no meio, o prenúncio é cancelado e o clarão espera.
+  private tickHorror() {
+    const t = this.time,
+      u = this.ui;
+    if (u.scare && t >= this.scareUntil) {
+      u.scare = null;
+      this.send();
+    }
+    if (u.scene || u.opening || this.boardingAt) {
+      // Diálogo ou viagem no meio do prenúncio: cancela e tenta mais tarde,
+      // para o clarão não cair colado no fim da fala.
+      if (this.scareStrikeAt) {
+        this.preScareUntil = 0;
+        this.scareStrikeAt = 0;
+        this.scareAt = Math.max(this.scareAt, t + 3.5);
+      }
+      return;
+    }
+    const detected = u.trace === "detected";
+    // Se o prenúncio já estava armado, ele manda: ou vira susto, ou é adiado.
+    if (this.scareStrikeAt) {
+      if (!scareAllowed(this.pressure, detected)) {
+        this.scareStrikeAt = 0;
+        this.preScareUntil = 0;
+        // A caçada passou por cima: o clarão espera o jogador respirar de novo.
+        this.scareAt = Math.max(this.scareAt, t + 3.5);
+        return;
+      }
+      if (t < this.scareStrikeAt) return;
+      this.fireScare();
+      return;
+    }
+    if (t < this.nextHorror) return;
+    if (
+      t >= this.apparitionAt &&
+      !this.ghost &&
+      apparitionAllowed(this.pressure, detected)
+    ) {
+      if (this.spawnApparition()) {
+        this.apparitionAt = t + nextApparitionDelay(this.floor, false);
+        this.nextHorror = t + MIN_HORROR_GAP;
+        return;
+      }
+      this.apparitionAt = t + 1.2;
+    }
+    if (
+      t >= this.scareAt &&
+      !u.scare &&
+      !this.ghost &&
+      scareAllowed(this.pressure, detected)
+    ) {
+      // Prenúncio: luzes falhando e sussurro ascendente antes do corte.
+      this.preScareUntil = t + SCARE_PRELUDE;
+      this.scareStrikeAt = this.preScareUntil;
+      this.audio?.scareCue(SCARE_PRELUDE);
+    }
+  }
+  private fireScare() {
+    const t = this.time;
+    const drop = scareFlash(this.scareLast);
+    this.scareLast = { slot: drop.slot, kind: drop.kind };
+    this.ui.scare = { ...drop, id: ++this.scareId };
+    this.scareUntil = t + drop.duration;
+    this.preScareUntil = 0;
+    this.scareStrikeAt = 0;
+    this.scareAt = t + nextScareDelay(this.floor, false);
+    this.nextHorror = t + MIN_HORROR_GAP;
+    this.audio?.jumpscare(drop.kind);
+    this.send();
+  }
+  private spawnApparition() {
+    const kind = apparitionKind(this.floor),
+      sprite = this.ghosts[kind];
+    if (!sprite) return false;
+    const sin = Math.sin(this.yaw),
+      cos = Math.cos(this.yaw);
+    const fx = -sin,
+      fz = -cos,
+      rx = cos,
+      rz = -sin;
+    let site = -1;
+    for (let attempt = 0; attempt < 28 && site < 0; attempt++) {
+      // Um pouco mais perto que antes: a silhueta precisa ler no escuro.
+      const depth = 5.8 + Math.random() * 5.2,
+        off = (Math.random() - 0.5) * 3.2;
+      const x = this.pos.x + fx * depth + rx * off,
+        z = this.pos.z + fz * depth + rz * off;
+      const id = index(x, z);
+      if (!open(id)) continue;
+      const c = at(id),
+        dx = c.x - this.pos.x,
+        dz = c.z - this.pos.z,
+        d = Math.hypot(dx, dz);
+      if (d < 5.4 || d > 11.5) continue;
+      const ahead = -dx * sin - dz * cos,
+        lateral = dx * cos - dz * sin;
+      if (ahead < 4.8 || Math.abs(lateral) > ahead * 0.62 + 0.9) continue;
+      if (!this.visible(dx, dz, 0.3)) continue;
+      site = id;
+    }
+    if (site < 0) return false;
+    const c = at(site),
+      crossing = apparitionCrossing(kind);
+    const height = kind === "child" ? 1.26 : 2.35 + Math.random() * 0.25;
+    sprite.scale.set(height * 0.5, height, 1);
+    sprite.position.set(c.x, 0, c.z);
+    sprite.material.opacity = 0;
+    sprite.material.rotation = 0;
+    sprite.visible = true;
+    this.ghost = {
+      sprite,
+      kind,
+      start: this.time,
+      duration: crossing.duration,
+      side: crossing.side,
+      amplitude: crossing.amplitude,
+      x: c.x,
+      z: c.z,
+      rx,
+      rz,
+    };
+    this.audio?.apparition(kind, crossing.side, crossing.duration);
+    return true;
+  }
+  // Atravessa o corredor de um lado ao outro; com movimento reduzido fica parada
+  // no centro e apenas surge e some.
+  private updateApparition(t: number) {
+    const g = this.ghost;
+    if (!g) return;
+    const p = (t - g.start) / g.duration;
+    if (p < 0 || p >= 1) {
+      g.sprite.visible = false;
+      g.sprite.material.opacity = 0;
+      this.ghost = undefined;
+      return;
+    }
+    const lateral = this.reduceMotion
+      ? 0
+      : g.side * g.amplitude * (1 - 2 * p);
+    g.sprite.position.set(g.x + g.rx * lateral, 0, g.z + g.rz * lateral);
+    const fadeIn = Math.min(1, p / 0.14);
+    const fadeOut = Math.min(1, Math.max(0, (1 - p) / 0.24));
+    g.sprite.material.opacity = 0.96 * Math.min(fadeIn, fadeOut);
+    g.sprite.material.rotation = this.reduceMotion
+      ? 0
+      : g.side * (g.kind === "child" ? 0.05 : 0.025) * Math.sin(p * Math.PI);
   }
   private send() {
     this.ui.bond = trust(this.log);
@@ -930,6 +1077,8 @@ export class GameScene {
     this.resumeOnEscUp = false;
     if (this.ui.status !== "play") return;
     this.keyboardCapture.release();
+    // O fantasma congela com o tempo e retoma de onde parou; o clarão some.
+    this.clearScare();
     this.ui.locked = false;
     this.ui.status = "pause";
     this.keys.clear();
@@ -1148,6 +1297,7 @@ export class GameScene {
         (this.ui.scan >= 0 && !(this.log.saved & (1 << this.floor))))
     ) {
       this.keys.clear();
+      this.cancelSusto();
       this.ui.terminal = this.ui.note ? "note" : "code";
       this.ui.pin = "";
       this.ui.denied = false;
@@ -1198,6 +1348,7 @@ export class GameScene {
   private capturedAt = 0;
   private capture() {
     this.audio?.voice();
+    this.cancelSusto();
     this.ui.status = "capture";
     this.capturedAt = performance.now();
     this.ui.captureLead = captureLead();
@@ -1235,7 +1386,7 @@ export class GameScene {
     let x = 0,
       y = 0,
       roll = 0,
-      depth = 1.53,
+      depth: number,
       tempo = a;
     switch (this.floor) {
       case 0: // Sentinel trava a mira e dá uma segunda mordida.
@@ -1318,6 +1469,7 @@ export class GameScene {
   }
   private end(win: boolean, reason: string) {
     this.keyboardCapture.release();
+    this.cancelSusto();
     this.audio?.voice();
     if (!win) this.track("deaths");
     this.ui.status = win ? "win" : "dead";
@@ -1455,6 +1607,7 @@ export class GameScene {
       this.pos.z = c.z;
     }
     this.boardingAt = Math.max(0.0001, this.time);
+    this.cancelSusto();
     this.ui.boarding = 0;
     this.keys.clear();
     this.fieldMap.expand(false);
@@ -1465,6 +1618,7 @@ export class GameScene {
   }
   private advance() {
     if (this.ui.scene) return;
+    this.cancelSusto();
     this.boardingAt = 0;
     this.ui.boarding = 0;
     this.ui.scene = true;
@@ -1551,6 +1705,8 @@ export class GameScene {
       for (let n = 0; n < 2 && this.remaining.size; n++)
         this.collect(this.remaining.values().next().value!);
       this.drainUntil = 0;
+      this.tired = false;
+      this.recoverAt = 0;
       u.energy = 100;
       line = [
         "PULSE",
@@ -1604,12 +1760,13 @@ export class GameScene {
     // Recuar é mais lento e não permite corrida: o fôlego só rende olhando
     // (e seguindo) para a frente, então recuar de costas é última saída.
     const back = f < 0;
-    const run =
+    const wantsRun =
       !u.quiet &&
       (keys.has("ShiftLeft") || keys.has("ShiftRight")) &&
-      !this.tired &&
       !back &&
       (f || s);
+    const run =
+      !!wantsRun && canSprint(u.energy, this.tired, this.sprint);
     const vx = s * Math.cos(this.yaw) - f * Math.sin(this.yaw),
       vz = -f * Math.cos(this.yaw) - s * Math.sin(this.yaw);
     const speed = run
@@ -1634,12 +1791,18 @@ export class GameScene {
       Math.floor(prev / Math.PI) !== Math.floor(this.stride / Math.PI)
     )
       this.audio?.step(u.quiet ? "sneak" : this.sprint ? "run" : "walk");
+    const stamina = stepStamina(
+      { energy: u.energy, tired: this.tired, recoverAt: this.recoverAt },
+      this.sprint,
+      this.walking,
+      this.time,
+      dt,
+    );
+    u.energy = stamina.energy;
+    this.tired = stamina.tired;
+    this.recoverAt = stamina.recoverAt;
+    // Respiro pesado acompanha a corrida e continua enquanto o fôlego volta.
     this.audio?.breathing(this.sprint, 1 - u.energy / 100, dt);
-    if (this.sprint) this.recoverAt = this.time + 0.5;
-    const rate = this.sprint ? -18 : this.time >= this.recoverAt ? 12 : 0;
-    u.energy = T.MathUtils.clamp(u.energy + dt * rate, 0, 100);
-    if (u.energy <= 0) this.tired = true;
-    if (u.energy >= 24) this.tired = false;
     const here = index(this.pos.x, this.pos.z),
       p = at(here);
     if (
@@ -1695,6 +1858,7 @@ export class GameScene {
     if (this.probes.step(dt, this.time, this.pos.x, this.pos.z, u.act > 0)) {
       u.energy = Math.max(0, u.energy - 24);
       if (u.energy === 0) this.tired = true;
+      this.recoverAt = Math.max(this.recoverAt, this.time + 0.45);
       this.drainUntil = this.time + 1.6;
       this.audio?.click();
     }
@@ -2003,6 +2167,7 @@ export class GameScene {
       blocked || this.ui.stunned,
       this.ui.trace === "detected" && !this.ui.stunned,
       this.roomSound,
+      closest,
     );
   }
 
@@ -2124,11 +2289,21 @@ export class GameScene {
     const u = this.ui,
       t = this.time;
     const calm = this.reduceMotion;
+    this.updateApparition(t);
     const pressure = u.act === 1 ? this.pressure : 0;
     // Falhas curtas e espaçadas. O painel e a chave permanecem legíveis.
     const cut = !calm && pressure > 0.65 && t % 2.37 < 0.084;
     const dip = !calm && t % 0.69 < 0.088 ? pressure * 0.76 : 0;
     let power = calm ? 1 : 1 - dip + pressure * 0.14 * Math.sin(t * 21);
+    // Prenúncio do clarão: as luzes falham em disparos cada vez mais próximos.
+    const omen =
+      !calm && this.preScareUntil > t
+        ? 1 - Math.max(0, (this.preScareUntil - t) / SCARE_PRELUDE)
+        : 0;
+    if (omen > 0) {
+      const blink = Math.sin(t * (38 + 34 * omen) + Math.sin(t * 17) * 2);
+      power *= 1 - (0.2 + 0.34 * omen) * (0.5 + 0.5 * blink);
+    }
     if (u.act === 2) {
       const phase = t * (calm ? 0.72 : 5.25),
         i = Math.floor(phase) % 5;
@@ -2284,27 +2459,36 @@ export class GameScene {
       }
     }
 
-    // Batimento cardíaco: dois golpes (sístole/diástole) que aceleram com a
-    // proximidade do Firewall e alimentam vinheta, tremor e luzes.
-    const beatCycle = 0.96 - 0.32 * threatNear,
+    // Batimento cardíaco: dois golpes (sístole/diástole) que ficam mais fortes
+    // e rápidos com a proximidade do Firewall e alimentam vinheta, tremor e luz.
+    const beatCycle = 1.08 - 0.56 * threatNear,
       beat = ((t % beatCycle) + beatCycle) % beatCycle / beatCycle;
     const heart = Math.min(
-      1.28,
-      Math.exp(-(((beat - 0.16) / 0.055) ** 2)) +
-        0.62 * Math.exp(-(((beat - 0.36) / 0.078) ** 2)),
+      1.5,
+      Math.exp(-(((beat - 0.14) / 0.05) ** 2)) +
+        0.66 * Math.exp(-(((beat - 0.32) / 0.07) ** 2)),
     );
+    const heartBeat = heart * (0.35 + 0.65 * threatNear);
     const j = this.reduceMotion ? 0 : 0.041 * u.flash * u.flash;
+    // Tremor curto do clarão: só câmera, nunca posição ou regras.
+    const jolt =
+      !this.reduceMotion && this.scareUntil > t
+        ? Math.min(1, (this.scareUntil - t) / 0.3)
+        : 0;
     const stress = this.reduceMotion ? 0 : threatNear ** 1.4;
-    const tension = this.reduceMotion ? 0 : threatNear * (0.32 + 0.68 * heart);
-    const tremor = stress * (0.45 + 0.32 * Math.sin(t * 11) + 0.5 * heart);
+    const tension = this.reduceMotion ? 0 : threatNear * (0.34 + 0.8 * heart);
+    const tremor = stress * (0.42 + 0.3 * Math.sin(t * 11) + 0.56 * heart);
+    const pulseShake =
+      !this.reduceMotion && omen > 0 ? 0.0035 * omen * Math.sin(t * 57) : 0;
     const bob = this.reduceMotion
       ? 0
       : 0.026 + (this.sprint ? 0.014 : 0) + 0.012 * stress;
     this.view.position.set(
-      this.pos.x,
+      this.pos.x + jolt * 0.034 * Math.sin(107 * t),
       (u.quiet ? 1.26 : 1.66) +
         Math.sin(this.stride * 2) * bob +
         j * Math.cos(84 * t) +
+        jolt * 0.024 * Math.cos(93 * t) +
         tremor * 0.05 * Math.sin(32 * t) +
         tension * 0.012 * Math.sin(17 * t),
       this.pos.z,
@@ -2312,15 +2496,19 @@ export class GameScene {
     this.view.rotation.set(
       this.pitch +
         j * Math.sin(118 * t) +
+        jolt * 0.018 * Math.sin(119 * t) +
         0.014 * tremor * Math.sin(35 * t) +
         0.006 * tension * Math.sin(19 * t),
       this.yaw +
         j * Math.cos(94 * t) +
+        jolt * 0.022 * Math.cos(101 * t) +
         0.009 * tremor * Math.sin(27 * t) +
-        0.004 * tension * Math.sin(23 * t),
+        0.004 * tension * Math.sin(23 * t) +
+        pulseShake,
       this.reduceMotion
         ? 0
         : Math.sin(this.stride) * 0.006 +
+            jolt * 0.016 * Math.sin(89 * t + 0.5) +
             stress * 0.029 * Math.sin(t * 8.7) +
             tension * 0.007 * Math.sin(21 * t),
       "YXZ",
@@ -2356,7 +2544,7 @@ export class GameScene {
         : 0;
     this.edge.danger.value =
       Math.sqrt(Math.max(u.threat, threatNear)) * (this.reduceMotion ? 0.7 : 1);
-    this.edge.pulse.value = this.reduceMotion ? 0 : heart;
+    this.edge.pulse.value = this.reduceMotion ? 0 : heartBeat;
     const beam = this.scenery!.beam.set(0, 0, this.light.intensity / Math.PI);
     for (const f of this.hunters)
       if (f.root.visible) f.beam.copy(beam);
@@ -2480,6 +2668,7 @@ export class GameScene {
     for (let rest = dt; rest > 0 && this.ui.status === "play"; rest -= 1 / 60)
       this.move(Math.min(rest, 1 / 60));
     if (this.capturedAt) return;
+    this.tickHorror();
     this.render();
     if (now - this.stamp > 32) {
       this.stamp = now;

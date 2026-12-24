@@ -1,8 +1,8 @@
 // Códigos e digitação do painel âmbar. Sem dependências para testar em Node.
 export const codes = ["386", "041", "742", "219", "509", "864", "137"];
 
-export type PinAction = "digit" | "erase" | "accept" | "deny" | "none";
-export interface PinResult {
+type PinAction = "digit" | "erase" | "accept" | "deny" | "none";
+interface PinResult {
   pin: string;
   action: PinAction;
 }

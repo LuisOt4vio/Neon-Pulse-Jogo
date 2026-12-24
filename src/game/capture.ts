@@ -9,7 +9,7 @@ export const CAPTURE = {
   maxLead: 1.43,
 } as const;
 
-export interface CapturePulse {
+interface CapturePulse {
   /** Instante do impacto como fração da janela visível (start → cut). */
   impact: number;
   /** Zoom de FOV no impacto, em graus. */

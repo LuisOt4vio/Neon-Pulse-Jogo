@@ -24,7 +24,7 @@ export function saveSession(value: number) {
 
 export type Line = [string, string];
 export const count = (bits: number) => bits.toString(2).split("1").length - 1;
-export interface CampaignMetrics {
+interface CampaignMetrics {
   trust: number;
   puzzlesSolved: number;
   echoesFound: number;

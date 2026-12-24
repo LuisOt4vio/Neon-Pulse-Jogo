@@ -77,7 +77,7 @@ Para verificar as rotas, os quebra-cabeças, a galeria e a migração de saves, 
 
 ## Arte e áudio
 
-O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de três falas da abertura e quatro dos elevadores. Kai usa pulsos curtos sincronizados com as legendas. Se o áudio não carregar, o rádio acompanha a legenda. Os efeitos de passo, respiração, ambientes, batimento, metal e susto vêm dos MP3 em `public/audio`, recortados em `src/game/audioAssets.ts`; sem esses arquivos, o motor sintetiza os efeitos. O ambiente do setor é disparado pela posição e pela parede que bloqueia o som, e a respiração acompanha o esforço da corrida. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
+O manifesto `assets.json` identifica os trabalhos do Higgsfield e as gerações e vozes do ElevenLabs. O jogo usa os arquivos locais sem solicitar créditos durante a partida. O menu antecipa o carregamento de três falas da abertura e quatro dos elevadores. Kai usa pulsos curtos sincronizados com as legendas. Se o áudio não carregar, o rádio acompanha a legenda. Os efeitos de passo, respiração, ambientes, batimento, metal e susto vêm dos MP3 em `public/audio`, já recortados nos trechos úteis e ajustados em `src/game/audioAssets.ts`; sem esses arquivos, o motor sintetiza os efeitos. O ambiente do setor é disparado pela posição e pela parede que bloqueia o som, e a respiração acompanha o esforço da corrida. As texturas JPG em `public/textures` são combinadas com os materiais procedurais antes de entrar no cache. Os monitores do elevador consultam as descobertas da campanha atual, mesmo quando a galeria já tem as sete imagens.
 
 ## Calibração
 
@@ -96,10 +96,12 @@ $env:NODE_PATH = Join-Path $qa 'node_modules'
 node tests/campaign.cjs
 ```
 
+O mesmo teste pode ser executado com `npm.cmd run test:e2e` depois de configurar `NODE_PATH` e com o servidor no ar.
+
 O teste verifica Esc, F2, atalhos com Ctrl e o remapeamento de Ctrl, e usa um perfil isolado com movimento reduzido. Percorre os sete andares para cada final, verifica o LOG, o PIN, a sobrecarga, a chave e o elevador. Os perseguidores aguardam durante essas rotas e as falas do elevador são avançadas automaticamente. Uma segunda etapa testa a patrulha, a entrada do reforço, a captura e a repetição nos sete andares, inclusive a captura pelos quatro ângulos e o bloqueio pela quina. Também confere o filtro de nitidez e a liberação do framebuffer, o ambiente sonoro por posição, a respiração e o grito sincronizado com a espera da captura. Para avaliar dificuldade e ritmo, jogue também em tempo real.
 
 ## Projeto
 
 O código fica em `src`, as imagens e falas em `public` e os testes em `tests`. A adaptação dos diálogos, a confiança de Íris e os finais ficam em `src/game/story.ts`.
 
-`npm run typecheck` verifica o TypeScript, `npm test` roda os testes de lógica pura e `npm run build` gera a versão de distribuição em `dist`. Use `npm run preview` para conferir a compilação localmente.
+`npm run typecheck` verifica o TypeScript, `npm run lint` roda o ESLint, `npm test` roda os testes de lógica pura e `npm run build` gera a versão de distribuição em `dist`. Use `npm run preview` para conferir a compilação localmente.

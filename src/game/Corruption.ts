@@ -1825,7 +1825,7 @@ export function corruption(k: number) {
     [0.307, 0.515, 0.133, 0.109, 0.108, 0.163, 0.257][k],
   );
   const emitterPart = k === 4 ? wheel : head;
-  const update = g.finish(body, tint, beam);
+  const update = g.finish(body, tint);
   const cycle = dog ? 2.18 : spider ? 2.06 : heavy ? 1.87 : 1.72;
   const state = {
     travel: 0,

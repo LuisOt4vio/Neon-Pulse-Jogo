@@ -168,36 +168,6 @@
   letter-spacing: 0.1em;
   text-shadow: 0 1px 3px black;
 }
-.tracking-frame {
-  position: absolute;
-  left: 49%;
-  top: 11%;
-  width: 22%;
-  height: 48%;
-  border: 2px solid #94fffcad;
-  clip-path: polygon(
-    0 0,
-    12% 0,
-    12% 5%,
-    88% 5%,
-    88% 0,
-    100% 0,
-    100% 16%,
-    95% 16%,
-    95% 84%,
-    100% 84%,
-    100% 100%,
-    88% 100%,
-    88% 95%,
-    12% 95%,
-    12% 100%,
-    0 100%,
-    0 84%,
-    5% 84%,
-    5% 16%,
-    0 16%
-  );
-}
 .scope {
   position: absolute;
   bottom: 3%;
@@ -266,9 +236,6 @@
   .lift-feed[data-cut="true"] img {
     animation: tear 0.42s steps(2);
   }
-  .tracking-frame {
-    animation: target 5s ease infinite alternate;
-  }
 }
 @keyframes enterLift {
   from {
@@ -308,11 +275,6 @@
   }
   50% {
     translate: -3% 0;
-  }
-}
-@keyframes target {
-  to {
-    transform: translateX(-28%) scale(0.85);
   }
 }
 @media (max-aspect-ratio: 6/5) {
