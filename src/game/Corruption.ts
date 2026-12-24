@@ -1,6 +1,7 @@
 import * as T from "three";
 import { Forge, type Point } from "./Forge";
 import { SLEDGE, sentinelGore, slobber } from "./carcass";
+import { REACH, sentinelHands } from "./hands";
 
 // Paleta de ferrugem, graxa e metal queimado: nada de plástico colorido.
 const steel = 0x5a5850,
@@ -687,7 +688,8 @@ export function corruption(k: number) {
         r * 1.272,
         shell,
       );
-      for (let i = -1; i <= 1; i++) {
+      // O Sentinel tem mãos de verdade (hands.ts).
+      for (let i = -1; i <= 1 && k !== 0; i++) {
         const x = s * 0.072 + i * r * 0.78;
         g.rod(
           forearm,
@@ -1848,6 +1850,7 @@ export function corruption(k: number) {
   const rotting =
     k === 0 ? sentinelGore({ g, body, head, jaw, arms, elbows, sway }) : null;
   const weapon = rotting ? rotting.weapon : null;
+  const hands = weapon ? sentinelHands(g, elbows, weapon.grip) : null;
   const beam = new T.Vector3(0, 0, -1);
   const emitter = new T.Vector3(
     [0, 0, 0, 0.154, 0, 0.108, 0][k],
@@ -1873,6 +1876,9 @@ export function corruption(k: number) {
   };
   // Vetores de trabalho da marreta (sem alocar por quadro).
   const handW = new T.Vector3(),
+    wristW = new T.Vector3(),
+    armW = new T.Vector3(),
+    palmW = new T.Vector3(),
     aim = new T.Vector3(),
     pose = new T.Vector3(),
     fwd = new T.Vector3(),
@@ -2089,15 +2095,19 @@ export function corruption(k: number) {
         // desce com tudo.
         arm.rotation.x += 0.2 - 2.3 * wind * (1 - snap) + 0.35 * snap;
         arm.rotation.z = 0.05 + 0.25 * wind;
-        elbows[i].rotation.x = -0.05 - 0.5 * wind * (1 - snap);
+        // Cotovelo dobrado: o punho não pode encostar no piso.
+        elbows[i].rotation.x =
+          -0.36 - 0.26 * hunt - 0.2 * wind * (1 - snap) + 0.12 * snap;
       }
     });
-    if (weapon) {
+    if (weapon && hands) {
       // Tudo no espaço do mundo: o piso é y = 0. A cabeça da marreta fica
       // sempre deitada (eixo longo na horizontal) e nunca desce abaixo do
       // chão: o ponto mais baixo dela fica a até 0,3 m do centro.
       root.updateMatrixWorld(true);
-      weapon.forearm.localToWorld(handW.copy(weapon.hand));
+      weapon.forearm.localToWorld(wristW.copy(hands.wrist));
+      armW.copy(hands.arm).transformDirection(weapon.forearm.matrixWorld);
+      handW.copy(wristW).addScaledVector(armW, REACH);
       const yaw = root.rotation.y,
         clear = 0.29;
       fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
@@ -2122,13 +2132,20 @@ export function corruption(k: number) {
       pose.set(0, -0.5, 0).addScaledVector(fwd, 1).addScaledVector(right, 0.05).normalize();
       aim.lerp(pose, snap).normalize();
       // Trava no piso: se a cabeça fosse descer abaixo do chão, sobe o ângulo.
-      const lowest = (clear - handW.y) / SLEDGE;
-      if (aim.y < lowest) {
-        const y = Math.max(-1, Math.min(1, lowest));
-        const flat = Math.hypot(aim.x, aim.z);
-        const k2 = flat > 1e-4 ? Math.sqrt(1 - y * y) / flat : 0;
-        aim.set(aim.x * k2, y, aim.z * k2);
-        if (flat <= 1e-4) aim.addScaledVector(fwd, Math.sqrt(1 - y * y));
+      // O punho fecha em volta do cabo: fica sempre de lado para ele, na
+      // direção em que o antebraço chega. A segunda volta acerta a altura.
+      for (let pass = 0; pass < 2; pass++) {
+        const lowest = (clear - handW.y) / SLEDGE;
+        if (aim.y < lowest) {
+          const y = Math.max(-1, Math.min(1, lowest));
+          const flat = Math.hypot(aim.x, aim.z);
+          const k2 = flat > 1e-4 ? Math.sqrt(1 - y * y) / flat : 0;
+          aim.set(aim.x * k2, y, aim.z * k2);
+          if (flat <= 1e-4) aim.addScaledVector(fwd, Math.sqrt(1 - y * y));
+        }
+        palmW.copy(armW).addScaledVector(fwd, 0.12);
+        palmW.addScaledVector(aim, -palmW.dot(aim)).normalize();
+        handW.copy(wristW).addScaledVector(palmW, REACH);
       }
       // Base: Y do cabo = -aim; Z (eixo longo da cabeça) na horizontal.
       upward.copy(aim).negate();
@@ -2141,6 +2158,20 @@ export function corruption(k: number) {
       body.getWorldQuaternion(bodyW);
       weapon.grip.quaternion.copy(bodyW.invert().multiply(turnW));
       body.worldToLocal(weapon.grip.position.copy(handW));
+      hands.fist.rotation.y = Math.atan2(-palmW.dot(across), -palmW.dot(side));
+      // A mão livre abre quando ele caça e crispa no golpe.
+      hands.curl(
+        T.MathUtils.clamp(
+          0.42 +
+            0.05 * Math.sin(t * 1.3) -
+            0.24 * hunt -
+            0.3 * wind +
+            0.45 * snap +
+            0.12 * twitch,
+          0,
+          1,
+        ),
+      );
       const touching = handW.y - clear < SLEDGE && !attacking ? 1 : 0;
       state.scrape = touching * Math.min(1, state.drive * 1.3);
     }

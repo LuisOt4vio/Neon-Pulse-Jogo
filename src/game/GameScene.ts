@@ -5,7 +5,8 @@ import { videoLimits, command, prefs, save, subscribe } from "./settings";
 import { memories, unlocked, remember } from "./memories";
 import { senses, mind, detect } from "./perception";
 import { Dialogue } from "./dialogue";
-import { shots, type IntroClock } from "./prologue";
+import { poseAt, shots, type IntroClock } from "./prologue";
+import { chaseTrack, onTrack, type FilmPose, type Track } from "./coldOpen";
 import { panel, FieldMap } from "./records";
 import { protocol, Probes } from "./protocols";
 import {
@@ -526,7 +527,16 @@ export class GameScene {
   private frame = 0;
   private until = 0;
   private stamp = 0;
-  readonly intro: IntroClock = { elapsed: 0, shot: -1, hold: 0 };
+  readonly intro: IntroClock = {
+    elapsed: 0,
+    shot: -1,
+    hold: 0,
+    black: 1,
+    lids: 0,
+  };
+  private track06?: Track;
+  private film?: FilmPose;
+  private filmAt = 0;
   private nextHint = 0;
   private guideUntil = 0;
   private waypoint = -1;
@@ -668,6 +678,7 @@ export class GameScene {
     this.view.updateProjectionMatrix();
   };
   private setup() {
+    this.film = undefined;
     this.audio?.voice();
     this.audio?.resetRoomAudio();
     this.access.setFloor(this.floor);
@@ -1370,7 +1381,15 @@ export class GameScene {
         this.say("Você voltou. " + levels[this.floor].intro);
       } else if (fresh) {
         this.ui.opening = true;
-        Object.assign(this.intro, { elapsed: 0, shot: -1, hold: 0 });
+        Object.assign(this.intro, {
+          elapsed: 0,
+          shot: -1,
+          hold: 0,
+          black: 1,
+          lids: 0,
+        });
+        this.track06 = chaseTrack();
+        this.filmAt = -1;
         this.ui.torch = false;
       } else this.arrive();
     }
@@ -2093,7 +2112,7 @@ export class GameScene {
 
   private arrive(seenIntro = false) {
     this.entry.open(this.time);
-    this.lines = [...beats[this.floor].slice(seenIntro ? 2 : 0)];
+    this.lines = [...beats[this.floor].slice(seenIntro ? 1 : 0)];
     if (this.floor !== 0) this.lines.push(["ÍRIS", levels[this.floor].intro]);
     if (this.floor === 2 && this.log.saved & 2)
       this.lines.unshift([
@@ -3018,7 +3037,7 @@ export class GameScene {
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
     // Desenhar primeiro os cartões distantes preserva a transparência do halo.
-    for (const i of this.remaining) {
+    for (const i of this.film ? [] : this.remaining) {
       const dx = (i % N) * cell - this.pos.x,
         dz = Math.floor(i / N) * cell - this.pos.z;
       const depth = -dx * sin - dz * cos;
@@ -3090,7 +3109,7 @@ export class GameScene {
           Math.max(0, depth) * halfWidth + margin &&
         this.visible(dx, dz, 1.65);
       if (f.root.visible) {
-        f.state.attack = -1;
+        f.state.attack = this.film?.strike ?? -1;
         f.state.corridor = true;
         f.state.stunned = f.wait > 0;
         f.state.sprint = this.sprint;
@@ -3213,12 +3232,23 @@ export class GameScene {
       }
     }
 
+    const film = this.film;
+    if (film) {
+      this.view.position.set(film.x, film.y, film.z);
+      this.view.rotation.set(film.pitch, film.yaw, film.roll, "YXZ");
+    }
+
     this.light.intensity =
       u.torch && !cut
-        ? torchOptics.intensity * power * (1 - 0.18 * pressure)
+        ? torchOptics.intensity *
+          power *
+          (1 - 0.18 * pressure) *
+          (film?.torch ?? 1)
         : 0;
-    this.edge.danger.value =
-      Math.sqrt(Math.max(u.threat, threatNear)) * (this.reduceMotion ? 0.7 : 1);
+    this.edge.danger.value = this.film
+      ? 0
+      : Math.sqrt(Math.max(u.threat, threatNear)) *
+        (this.reduceMotion ? 0.7 : 1);
     this.edge.pulse.value = this.reduceMotion ? 0 : heartBeat;
     const beam = this.scenery!.beam.set(0, 0, this.light.intensity / Math.PI);
     for (const f of this.hunters) if (f.root.visible) f.beam.copy(beam);
@@ -3260,6 +3290,14 @@ export class GameScene {
       .set(0.19, -0.23, -0.06)
       .applyEuler(this.view.rotation)
       .add(this.view.position);
+    const lamp = this.film?.lamp;
+    // Fora da mão a luz abre: ilumina a cela ou o Sentinel inteiro.
+    this.light.angle = lamp ? 0.95 : torchOptics.angle;
+    this.light.penumbra = lamp ? 1 : torchOptics.penumbra;
+    if (lamp) {
+      rig.position.set(lamp.x, lamp.y, lamp.z);
+      rig.rotation.set(lamp.pitch, lamp.yaw, 0, "YXZ");
+    }
     rig.updateMatrixWorld();
     this.view.updateMatrixWorld();
     torchSpace.value
@@ -3298,6 +3336,101 @@ export class GameScene {
       this.renderer.render(this.scene, camera);
     }
   }
+  // Abertura em cena: a câmera segue o roteiro de coldOpen.ts, com o Sentinel,
+  // as lâmpadas e a cela do próprio andar. Nada aqui mexe em regras da partida.
+  private playFilm(elapsed: number, dt: number) {
+    const f = this.hunters[0],
+      track = this.track06!,
+      pose = poseAt(track, elapsed, this.reduceMotion),
+      before = this.filmAt,
+      /** Verdadeiro no quadro em que o relógio cruza o instante. */
+      cue = (at: number) => before < at && elapsed >= at;
+    this.film = pose;
+    this.filmAt = elapsed;
+    this.time = elapsed;
+    this.intro.black = pose.black;
+    this.intro.lids = pose.lids;
+    const inside = open(index(pose.x, pose.z));
+    const home = at(start);
+    this.pos.x = inside ? pose.x : home.x;
+    this.pos.z = inside ? pose.z : home.z;
+    this.yaw = pose.yaw;
+    this.pitch = pose.pitch;
+    this.pressure = pose.dread;
+    this.ui.act = pose.dread > 0 ? 1 : 0;
+    this.ui.torch = pose.torch > 0.02;
+    this.entry.hold(pose.door);
+    f.next = -1;
+    if (Number.isFinite(pose.foe)) {
+      const p = f.root.position,
+        to = onTrack(track, Math.max(0.2, track.length - 0.3 - pose.foe)),
+        chase = onTrack(track, 0);
+      // Na corrida a distância é até a câmera, que ainda está no meio da reta.
+      if (pose.running) {
+        to.x = pose.x - chase.dx * pose.foe;
+        to.z = pose.z - chase.dz * pose.foe;
+      }
+      const moved = Math.hypot(to.x - p.x, to.z - p.z);
+      p.set(to.x, 1.52, to.z);
+      f.next = index(to.x, to.z);
+      f.wait = f.turn = 0;
+      f.root.rotation.y = Math.atan2(chase.dx, chase.dz);
+      const step = moved < 1 ? moved : 0;
+      f.state.travel += step;
+      const drive = dt > 0 ? Math.min(1, step / (dt * 4)) : 0;
+      f.state.drive += (drive - f.state.drive) * (1 - Math.exp(-dt * 9));
+      f.state.voice =
+        (elapsed > 2 && elapsed < 3.6) || (elapsed > 11 && elapsed < 13.4)
+          ? 0.6 + 0.4 * Math.abs(Math.sin(elapsed * 9))
+          : 0;
+    }
+    const audio = this.ui.muted ? undefined : this.audio;
+    if (audio) {
+      if (pose.running) {
+        const beat = Math.PI / 9.4;
+        if (Math.floor(elapsed / beat) !== Math.floor(before / beat))
+          audio.step("run");
+      }
+      audio.breathing(pose.running, elapsed < 11.7 ? 0.95 : 0, dt);
+      audio.drag(
+        Number.isFinite(pose.foe) ? (f.state.scrape ?? 0) : 0,
+        Math.min(pose.foe, 20),
+        0,
+        false,
+      );
+      if (cue(1.9)) audio.monster(0, 0, "roar", 5, 0, false);
+      if (cue(6.25)) audio.filmHit("wall");
+      if (cue(8.72) || cue(9.02)) audio.click();
+      if (cue(10.95)) {
+        audio.monster(0, 0, "roar", 1.6, 0, false);
+        audio.spark();
+      }
+      if (cue(11.72)) audio.filmHit("fall");
+      if (cue(14.5)) audio.filmHit("blow");
+      // No escuro, um coração que para e outro que começa.
+      for (const at of [15.4, 16.5]) if (cue(at)) audio.filmHit("heart");
+      if (cue(17.3)) audio.filmHit("flat");
+      for (const at of [18.5, 19.3, 20.1, 20.9, 21.7])
+        if (cue(at)) audio.filmHit("heart");
+      if (cue(23.7)) audio.door();
+      for (const at of [25.1, 25.8, 26.5, 27.2])
+        if (cue(at)) audio.step("sneak");
+    }
+    this.hidden = false;
+    this.render();
+  }
+  private leaveFilm() {
+    this.film = undefined;
+    this.time = this.yaw = this.pitch = this.stride = this.pressure = 0;
+    this.torchAt = -1;
+    this.pos = { ...at(start) };
+    this.ui.act = 0;
+    this.entry.hold(0);
+    this.audio?.drag(0, 20, 0, false);
+    const f = this.hunters[0];
+    f.root.rotation.set(0, 0, 0);
+    this.spawn(f, this.previousHunterStart);
+  }
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
     const elapsed = (now - this.last) * 0.001;
@@ -3334,9 +3467,9 @@ export class GameScene {
           clock.shot = shot;
           this.audio?.introCue(shot);
           const frame = shots[shot];
-          this.audio?.voice(frame.clip);
+          this.audio?.voice();
           this.dialogue.start(
-            frame.speaker,
+            frame.voice,
             frame.line,
             frame.start + 0.08,
             false,
@@ -3347,8 +3480,10 @@ export class GameScene {
           clock.elapsed,
           this.ui.muted ? undefined : this.audio,
         );
+        this.playFilm(clock.elapsed, step);
         return;
       }
+      this.leaveFilm();
       this.keys.clear();
       this.audio?.introCue(-1);
       this.audio?.voice();

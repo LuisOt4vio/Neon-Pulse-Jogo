@@ -2,7 +2,7 @@
 
 Jogo de terror em primeira pessoa para navegador, com sete andares, sete perseguidores e quatro finais.
 
-![Kai desperta dentro da rede PULSE](public/intro/04.webp)
+![O Sentinel ergue o martelo sobre a Sessão 06](.github/capa.webp)
 
 Você é Kai, a Sessão 07. Acordou dentro da PULSE, a rede subterrânea onde a AETHER guarda o que arrancou das pessoas. Seis sessões tentaram sair antes de você. Uma voz no rádio, Íris, diz que conhece o caminho: para baixo.
 

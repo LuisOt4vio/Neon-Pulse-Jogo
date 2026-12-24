@@ -331,7 +331,7 @@ export default function App() {
           <i className="breach-blackout" />
         </div>
       ) : playing && ui.opening && active ? (
-        <Intro dialogue={active.dialogue} clock={active.intro} session={n} />
+        <Intro dialogue={active.dialogue} clock={active.intro} />
       ) : playing && ui.scene && active ? (
         <Elevator dialogue={active.dialogue} ui={ui} />
       ) : playing ? (

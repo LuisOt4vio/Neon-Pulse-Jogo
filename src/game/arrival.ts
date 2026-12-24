@@ -34,7 +34,7 @@ function rng(seed: number) {
 }
 
 /** Folha da cela: aço frio, unhas raspadas de dentro e uma mão de sangue. */
-function cellLeaf() {
+function cellLeaf(inner = false) {
   const [c, p] = canvas(256, 512);
   const r = rng(0x07d0);
   const g = p.createLinearGradient(0, 0, 256, 512);
@@ -62,7 +62,10 @@ function cellLeaf() {
   // Arranhões em grupos de quatro, mais densos na metade de baixo.
   for (let set = 0; set < 26; set++) {
     const x = 20 + r() * 216,
-      y = 200 + r() * 290 - (set < 6 ? 150 : 0),
+      y =
+        (inner ? 262 : 200) +
+        r() * (inner ? 170 : 290) -
+        (set < 6 && !inner ? 150 : 0),
       len = 30 + r() * 90,
       lean = (r() - 0.5) * 0.5;
     for (let f = 0; f < 4; f++) {
@@ -86,42 +89,87 @@ function cellLeaf() {
       p.stroke();
     }
   }
-  // Mão de sangue escorrendo, na altura do peito.
-  const hx = 150,
-    hy = 250;
-  p.fillStyle = "rgba(92,8,10,0.92)";
-  p.beginPath();
-  p.ellipse(hx, hy, 24, 28, -0.15, 0, 7);
-  p.fill();
-  const fingers: [number, number, number][] = [
-    [-26, -18, -0.9],
-    [-12, -48, -0.25],
-    [2, -54, -0.05],
-    [16, -50, 0.15],
-    [28, -36, 0.45],
+  // Mão de sangue seco: palma e dedos em manchas falhas, arrastadas para baixo.
+  const hx = inner ? 128 : 150,
+    hy = inner ? 268 : 250;
+  const dab = (x: number, y: number, rx: number, ry: number, turn: number) => {
+    for (let k = 0; k < 26; k++) {
+      const a = r() * 6.28,
+        d = Math.sqrt(r());
+      const u = Math.cos(a) * d * rx,
+        v = Math.sin(a) * d * ry;
+      p.fillStyle = `rgba(${50 + r() * 34},${5 + r() * 7},${5 + r() * 5},${0.16 + r() * 0.26})`;
+      p.beginPath();
+      p.ellipse(
+        x + u * Math.cos(turn) - v * Math.sin(turn),
+        y + u * Math.sin(turn) + v * Math.cos(turn),
+        2 + r() * rx * 0.5,
+        2 + r() * ry * 0.42,
+        turn + (r() - 0.5),
+        0,
+        7,
+      );
+      p.fill();
+    }
+  };
+  dab(hx - 7, hy - 2, 9, 14, 0.2);
+  dab(hx + 8, hy + 1, 8, 16, -0.1);
+  dab(hx, hy + 13, 13, 7, 0);
+  // Cada dedo: raiz na palma, ponta e largura, em riscos finos e falhos.
+  const fingers: [number, number, number, number, number][] = [
+    [-11, 6, -33, -13, 5],
+    [-11, -10, -20, -49, 4.6],
+    [-3, -13, -5, -58, 4.8],
+    [5, -12, 10, -53, 4.6],
+    [12, -7, 24, -38, 4],
   ];
-  p.lineCap = "round";
-  for (const [dx, dy, a] of fingers) {
-    p.strokeStyle = "rgba(92,8,10,0.9)";
-    p.lineWidth = 11;
-    p.beginPath();
-    p.moveTo(hx + dx * 0.4, hy + dy * 0.3);
-    p.lineTo(hx + dx + Math.sin(a) * 4, hy + dy);
-    p.stroke();
+  for (const [ax, ay, bx, by, w] of fingers) {
+    for (let k = 0; k < 34; k++) {
+      const u = r() * 0.8,
+        v = Math.min(1, u + 0.12 + r() * 0.3),
+        o = (r() - 0.5) * 2 * w;
+      // Falha entre as falanges.
+      if (Math.abs(u - 0.46) < 0.05) continue;
+      p.strokeStyle = `rgba(${50 + r() * 32},${5 + r() * 6},6,${0.2 + r() * 0.35})`;
+      p.lineWidth = 1.2 + r() * 2.6;
+      p.beginPath();
+      p.moveTo(hx + ax + (bx - ax) * u + o, hy + ay + (by - ay) * u);
+      p.lineTo(hx + ax + (bx - ax) * v + o * 0.8, hy + ay + (by - ay) * v);
+      p.stroke();
+    }
+    dab(hx + bx, hy + by, w * 0.8, w, 0);
   }
-  for (let i = 0; i < 7; i++) {
-    const x = hx - 20 + r() * 44,
-      len = 30 + r() * 120;
+  for (let i = 0; i < 16; i++) {
+    const x = hx - 20 + r() * 42,
+      len = 30 + r() * 110;
     const d = p.createLinearGradient(x, hy, x, hy + len);
-    d.addColorStop(0, "rgba(86,6,8,0.85)");
-    d.addColorStop(1, "rgba(60,4,6,0)");
+    d.addColorStop(0, `rgba(66,7,7,${0.2 + r() * 0.4})`);
+    d.addColorStop(1, "rgba(46,4,5,0)");
     p.fillStyle = d;
-    p.fillRect(x, hy + 10, 2 + r() * 3, len);
+    p.fillRect(x, hy + 4 + r() * 12, 0.8 + r() * 2.4, len);
   }
-  p.fillStyle = "rgba(40,2,4,0.35)";
-  p.beginPath();
-  p.ellipse(hx - 6, hy + 4, 14, 16, 0, 0, 7);
-  p.fill();
+  if (inner) {
+    // Seis traços, um por sessão. O sexto ainda está limpo.
+    p.lineCap = "round";
+    for (let i = 0; i < 6; i++) {
+      const x = 50 + i * 31 + r() * 5,
+        lean = (r() - 0.5) * 9;
+      for (let pass = 0; pass < 7; pass++) {
+        const o = (pass - 3) * 0.9 + (r() - 0.5);
+        p.strokeStyle =
+          pass === 0 || pass === 6
+            ? "rgba(6,7,8,0.75)"
+            : i === 5
+              ? `rgba(226,236,240,${0.5 + r() * 0.4})`
+              : `rgba(150,160,166,${0.3 + r() * 0.4})`;
+        p.lineWidth = 1 + r() * 1.4;
+        p.beginPath();
+        p.moveTo(x + o, 172 + r() * 7);
+        p.lineTo(x + o + lean, 222 + r() * 12);
+        p.stroke();
+      }
+    }
+  }
   return texture(c);
 }
 
@@ -232,8 +280,8 @@ export function arrival() {
       map: facadeSkin(),
     }),
     frame = lambert(0x252b33, 0x05070a),
-    inside = lambert(0x161a20, 0x040508),
-    floorMat = lambert(0x14181d, 0x030405);
+    inside = lambert(0x2a3038, 0x06080b),
+    floorMat = lambert(0x20262d, 0x050608);
   const cold = new T.MeshBasicMaterial({ color: 0xbfe2ff }),
     amber = new T.MeshBasicMaterial({ color: 0xffa646 }),
     status = new T.MeshBasicMaterial({ color: 0x48ffd0 });
@@ -305,6 +353,14 @@ export function arrival() {
   );
   gash.position.set(0, cellH / 2, 0.036);
   cellLeafRoot.add(gash);
+  // O lado de dentro, visto por quem acorda na cela.
+  const inner = new T.Mesh(
+    gash.geometry,
+    new T.MeshLambertMaterial({ map: cellLeaf(true), emissive: 0x0a0c0f }),
+  );
+  inner.position.set(0, cellH / 2, -0.036);
+  inner.rotation.y = Math.PI;
+  cellLeafRoot.add(inner);
   cellLeafRoot.position.z = -0.04;
   cellRoot.add(cellLeafRoot);
   const [, wakeTex] = plate("DESPERTAR 07", "#cfe9ff", "#070b10");
@@ -410,6 +466,12 @@ export function arrival() {
     open(time: number) {
       openAt = time;
       closed = started = false;
+    },
+    /** Abertura do jogo: fixa a folha (1 fechada, 0 aberta). */
+    hold(k: number) {
+      openAt = Infinity;
+      closed = started = false;
+      pose(k);
     },
     /** Retorna verdadeiro no quadro em que as folhas começam a fechar. */
     animate(time: number) {

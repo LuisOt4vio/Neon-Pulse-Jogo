@@ -12,7 +12,6 @@ import {
 import { radioBank, type Voice } from "./dialogue";
 import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
-import { shots } from "./prologue";
 import type { ApparitionKind } from "./horror";
 
 type Ambience = "room" | "hunt" | "escape";
@@ -42,10 +41,7 @@ const transitions = new Map([
   ["ÍRIS|Tô. Morri tentando tirar você daqui na primeira vez.", "iris"],
 ]);
 // Antecipar o download no menu sem criar AudioContext antes do primeiro gesto.
-const files = [
-  ...shots.flatMap((s) => (s.clip ? [s.clip] : [])),
-  ...transitions.values(),
-].map((name) => ({
+const files = [...transitions.values()].map((name) => ({
   name,
   bytes: fetch("/audio/" + name + ".mp3")
     .then((r) => (r.ok ? r.arrayBuffer() : null))
@@ -98,9 +94,7 @@ export class AudioEngine {
       };
       return clip.duration;
     };
-    const duration = play();
-    if (!duration && name === shots[0].clip) this.later(play, 120);
-    return duration;
+    return play();
   }
   private later(callback: () => void, delay: number) {
     const id = window.setTimeout(() => {
@@ -473,31 +467,47 @@ export class AudioEngine {
   introCue(shot: number) {
     const now = this.c.currentTime;
     this.wind.gain.setTargetAtTime(
-      shot === 0 ? 0.36 : shot === 1 ? 0.21 : 0,
+      [0.2, 0.3, 0.16, 0, 0.1][shot] ?? 0,
       now,
-      0.055,
+      0.08,
     );
-    if (shot < 0) return;
-    this.quietLoops();
+    if (shot < 0) {
+      this.quietLoops();
+      return;
+    }
     this.stopScore();
     this.near.gain.setTargetAtTime(0, now, 0.02);
-    this.dread.gain.setTargetAtTime(shot === 2 ? 0.04 : 0.14, now, 0.08);
-    if (shot === 0) {
-      this.tone(92, 38, 1.5, 0.37);
-    }
-    if (shot === 1) {
-      this.hiss(3300, 0.62, 0.57);
-      this.tone(162, 31, 1.05, 0.62);
-      this.tone(730, 52, 0.5, 0.107, "sawtooth");
-    }
-    if (shot === 2) {
-      this.hiss(970, 0.24, 0.44);
-      this.tone(111, 37, 1.8, 0.45);
-      this.tone(930, 903, 0.52, 0.06);
-    }
-    if (shot === 3) {
-      this.tone(104, 46, 0.39, 0.38);
-      this.tone(82, 39, 0.29, 0.25, "sine", 0.21);
+    this.dread.gain.setTargetAtTime(
+      [0.16, 0.2, 0.24, 0, 0.05][shot] ?? 0,
+      now,
+      shot === 3 ? 0.02 : 0.3,
+    );
+    if (shot === 0) this.tone(92, 38, 1.5, 0.37);
+    if (shot === 3) this.quietLoops();
+  }
+  /** Golpes e batimentos da abertura. */
+  filmHit(kind: "wall" | "fall" | "blow" | "heart" | "flat") {
+    switch (kind) {
+      case "wall":
+        this.tone(140, 48, 0.32, 0.42, "triangle");
+        this.hiss(900, 0.16, 0.3);
+        break;
+      case "fall":
+        this.tone(96, 34, 0.5, 0.5);
+        this.hiss(420, 0.4, 0.34);
+        this.tone(1900, 700, 0.07, 0.06, "square", 0.24);
+        break;
+      case "blow":
+        this.tone(70, 24, 0.9, 0.75);
+        this.tone(210, 40, 0.22, 0.4, "square");
+        this.hiss(700, 0.3, 0.6);
+        break;
+      case "heart":
+        this.tone(74, 40, 0.24, 0.42, "sine");
+        this.tone(62, 34, 0.22, 0.3, "sine", 0.22);
+        break;
+      case "flat":
+        this.tone(880, 880, 0.95, 0.05, "sine");
     }
   }
   step(mode: "walk" | "run" | "sneak" = "walk") {

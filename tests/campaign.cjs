@@ -504,7 +504,7 @@ async function pauseAndVideo(page) {
   await status("pause");
   await press("Escape");
   await status("play");
-  await page.waitForFunction(() => window.testGame.audio.clips.size === 7);
+  await page.waitForFunction(() => window.testGame.audio.clips.size === 4);
   assert.deepEqual(
     await page.evaluate(() => {
       const g = window.testGame;

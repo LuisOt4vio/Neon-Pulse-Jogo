@@ -418,50 +418,101 @@ strong {
   inset: 0;
   isolation: isolate;
   overflow: hidden;
-  background: #020509;
   cursor: none;
   color: white;
 }
-.intro-frame {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1344px;
-  height: 756px;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-.intro-frame img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.intro canvas,
-.intro:after {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
+/* Faixas de cinema e base escura para a legenda. */
 .intro:after {
   content: "";
-  box-shadow:
-    inset 0 3.5vh #010208,
-    inset 0 -3.5vh #010208;
-  background:
-    linear-gradient(0deg, #01030afb, #03061299 15%, transparent 36%),
-    radial-gradient(ellipse at center, transparent 55%, #02061075);
-}
-.crt-noise {
   position: absolute;
-  left: 245px;
-  top: 363px;
-  width: 194px;
-  height: 179px;
-  background: url("/intro/03.webp") -245px -363px/1344px 756px;
-  filter: blur(10px) brightness(0.65);
-  border-radius: 13%;
+  inset: 0;
+  box-shadow:
+    inset 0 7vh #000,
+    inset 0 -7vh #000;
+  background: linear-gradient(
+    0deg,
+    #000000d9 8%,
+    #0000008c 20%,
+    transparent 38%
+  );
+}
+.intro:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: var(--black, 1);
+}
+/* Pálpebras: duas curvas escuras que se encontram no meio. */
+.intro-lids:before,
+.intro-lids:after {
+  content: "";
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  height: 100%;
+  background: #000;
+  border-radius: 50%;
+  filter: blur(16px);
+}
+.intro-lids:before {
+  bottom: calc(50% + (1 - var(--lids, 0)) * 78%);
+  border-radius: 0 0 50% 50% / 0 0 34% 34%;
+}
+.intro-lids:after {
+  top: calc(50% + (1 - var(--lids, 0)) * 78%);
+  border-radius: 50% 50% 0 0 / 34% 34% 0 0;
+}
+.intro-tape {
+  position: absolute;
+  z-index: 1;
+  top: 9.5%;
+  left: 6%;
+  display: none;
+  font:
+    500 clamp(11px, 1vw, 16px) "IBM Plex Mono",
+    monospace;
+  letter-spacing: 0.16em;
+  color: #d8dfdc;
+  text-shadow: 0 1px 4px #000;
+}
+.intro-tape span {
+  color: #ff5a4a;
+  margin-left: 0.6em;
+}
+.intro:is([data-shot="0"], [data-shot="1"], [data-shot="2"]) .intro-tape {
+  display: block;
+}
+.intro-log {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  translate: -50% -58%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font:
+    500 clamp(13px, 1.5vw, 24px)/1.9 "IBM Plex Mono",
+    monospace;
+  letter-spacing: 0.12em;
+  color: #6f7c78;
+}
+.intro-log li {
+  visibility: hidden;
+  white-space: nowrap;
+}
+.intro-log li.on {
+  visibility: visible;
+}
+.intro-log span {
+  display: inline-block;
+  margin-left: 2em;
+  color: #a4372d;
+}
+.intro-log .next,
+.intro-log .next span {
+  color: #89f7bb;
 }
 .intro-line,
 .intro-controls,
@@ -526,35 +577,6 @@ strong {
   font-size: clamp(12px, 1.1vw, 18px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .crt-noise {
-    animation: monitor 0.52s infinite alternate;
-  }
-  @keyframes monitor {
-    to {
-      filter: blur(10px);
-    }
-  }
-  .intro[data-shot="2"] .intro-line {
-    animation: split 0.38s steps(3);
-  }
-  @keyframes split {
-    from {
-      text-shadow:
-        -4px 0 #00ecff,
-        4px 0 #ff0066;
-    }
-  }
-  .intro[data-shot="3"] .intro-frame {
-    animation: wake-eye 0.56s ease-out;
-  }
-  @keyframes wake-eye {
-    from {
-      opacity: 0.12;
-    }
-    to {
-      opacity: 1;
-    }
-  }
   .intro-controls {
     animation: arrive 0.23s ease-out;
   }
@@ -1524,22 +1546,13 @@ strong {
     transition: none;
   }
 }
-.intro:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: black;
-  opacity: var(--fade, 0);
-  pointer-events: none;
-}
 /* Canal de voz */
 :is(.cinema, .msg).speaker-iris:not([data-sync="CRÍTICA"]),
-.intro[data-shot="3"] {
+.intro[data-shot="4"] {
   --light: #68f5ee;
 }
 :is(.cinema, .msg).speaker-kai,
-.intro[data-shot="1"] {
+.intro:is([data-shot="0"], [data-shot="1"]) {
   --light: #e0eaf1;
 }
 :is(.cinema, .msg).speaker-cael {
@@ -1558,8 +1571,11 @@ strong {
   --light: #e5c8a2;
 }
 :is(.cinema, .msg).speaker-pulse,
-.intro:is([data-shot="0"], [data-shot="2"]) {
+.intro[data-shot="3"] {
   --light: #89f7bb;
+}
+.intro[data-shot="2"] {
+  --light: #ff6a55;
 }
 .intro-line b {
   color: var(--light);
@@ -1598,7 +1614,7 @@ strong {
     animation: weakLink 1.7s ease-in-out infinite alternate;
   }
   .speaker-pulse .live-line,
-  .intro:is([data-shot="0"], [data-shot="2"]) .intro-line {
+  .intro[data-shot="3"] .intro-line {
     animation: linkIn 0.14s steps(2);
   }
 }
@@ -1645,11 +1661,25 @@ strong {
   padding: 28px;
   background: #080b14;
 }
-.control-gate > div { width: min(640px, 100%); }
-.control-gate h1 { font-size: clamp(28px, 4vw, 48px); margin: 16px 0; }
-.control-gate p { line-height: 1.7; color: #bbcdd4; }
-.control-gate .control-gate-label { color: #00f0ff; font-size: 12px; letter-spacing: .12em; }
-.control-gate .stop-actions { margin: 24px 0 12px; }
+.control-gate > div {
+  width: min(640px, 100%);
+}
+.control-gate h1 {
+  font-size: clamp(28px, 4vw, 48px);
+  margin: 16px 0;
+}
+.control-gate p {
+  line-height: 1.7;
+  color: #bbcdd4;
+}
+.control-gate .control-gate-label {
+  color: #00f0ff;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+.control-gate .stop-actions {
+  margin: 24px 0 12px;
+}
 
 /* Sustos: o rosto corrompido salta da escuridão num corte seco, sem bloquear
    toque nem jogabilidade. O HUD some atrás do susto e volta quando ele corta. */
@@ -1659,14 +1689,13 @@ strong {
   z-index: 30;
   overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(
-      ellipse 95% 90% at calc(50% + var(--sx, 0vw) * 0.6)
-        calc(50% + var(--sy, 0vh) * 0.6),
-      #2a080e 0%,
-      #0c0205 38%,
-      #010102 76%
-    );
+  background: radial-gradient(
+    ellipse 95% 90% at calc(50% + var(--sx, 0vw) * 0.6)
+      calc(50% + var(--sy, 0vh) * 0.6),
+    #2a080e 0%,
+    #0c0205 38%,
+    #010102 76%
+  );
   contain: strict;
 }
 .scare::before {
@@ -1676,7 +1705,12 @@ strong {
   z-index: 6;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at center, transparent 36%, #000000e6 80%, #000 100%),
+    radial-gradient(
+      ellipse at center,
+      transparent 36%,
+      #000000e6 80%,
+      #000 100%
+    ),
     repeating-linear-gradient(0deg, #0000005c 0 1px, transparent 1px 3px);
 }
 .scare::after {

@@ -390,10 +390,13 @@ export function sledge(g: Forge, body: T.Group, forearm: T.Group) {
   const grip = g.part(body);
   const { lump } = goreKit(g, () => grip, 0x0badd);
   const L = SLEDGE;
-  g.rod(grip, [0, 0.16, 0], [0, -L + 0.12, 0], 0.058, 0x5a5850);
-  g.rod(grip, [0, 0.1, 0], [0, -0.32, 0], 0.072, 0x2e2b26);
-  for (let i = 0; i < 6; i++)
-    g.rod(grip, [0, -0.0 - i * 0.065, 0], [0, -0.03 - i * 0.065, 0], 0.078, 0x24211d);
+  g.rod(grip, [0, 0.42, 0], [0, -L + 0.12, 0], 0.058, 0x5a5850);
+  // O cabo sobra dos dois lados do punho fechado: pomo atrás, pano à frente.
+  g.rod(grip, [0, 0.44, 0], [0, 0.37, 0], 0.092, 0x5a5850);
+  g.rod(grip, [0, 0.45, 0], [0, 0.43, 0], 0.05, 0x5a2f1b);
+  g.rod(grip, [0, 0.32, 0], [0, -0.48, 0], 0.072, 0x2e2b26);
+  for (let i = 0; i < 12; i++)
+    g.rod(grip, [0, 0.3 - i * 0.065, 0], [0, 0.27 - i * 0.065, 0], 0.079, 0x24211d);
   g.rod(grip, [0, -L + 0.32, 0], [0, -L + 0.18, 0], 0.085, 0x1d2022);
   // Cabeça: bloco pesado e torto, quinas gastas, faces de batida.
   g.box(grip, [0, -L, 0], [0.36, 0.38, 0.7], 0x5a5850, 0.03);
@@ -408,6 +411,5 @@ export function sledge(g: Forge, body: T.Group, forearm: T.Group) {
   lump(grip, [0.02, -L + 0.05, 0.42], [0.16, 0.15, 0.04], blood, 0.015, 14);
   lump(grip, [-0.07, -L - 0.1, 0.41], [0.09, 0.07, 0.04], meat, 0.012, 16);
   lump(grip, [0.08, -L - 0.18, 0.06], [0.1, 0.04, 0.18], blood, 0.012, 14);
-  // Ponto da mão no antebraço (onde as garras fecham sobre o cabo).
-  return { grip, forearm, hand: new T.Vector3(0.07, -0.66, 0.46) };
+  return { grip, forearm };
 }
