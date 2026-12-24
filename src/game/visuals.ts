@@ -7,18 +7,51 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { at, cells, cell, center, N, open, signSites } from "./maze";
 // Óptica compartilhada pela luz física e pelos materiais do labirinto.
 export const torchOptics = {
-  // Facho centralizado com queda suave nas bordas.
-  angle: 0.174,
-  penumbra: 0.65,
+  // Facho de lanterna de mão: miolo quente, borda suave e um halo largo e
+  // fraco em volta (o "spill" do refletor), em vez de um disco recortado.
+  angle: 0.3,
+  penumbra: 0.6,
+  spill: 0.68,
   range: 24,
   intensity: 68,
 };
+// Espaço da câmera -> espaço da lanterna. A luz sai da mão de Kai (abaixo e à
+// direita do olho) e acompanha a mira com atraso; assim as sombras aparecem.
+export const torchSpace = { value: new T.Matrix4() };
 const rangeSquared = torchOptics.range ** 2;
+const glsl = (n: number) => n.toFixed(6);
 const torchGLSL = `
 uniform vec3 beam;
+uniform mat4 torchSpace;
+vec3 torchPos(vec3 p){return (torchSpace*vec4(p,1.)).xyz;}
 float torchCone(vec3 pos){
  float angle2=dot(pos.xy,pos.xy)/max(.001,pos.z*pos.z);
- return step(.01,-pos.z)*(1.-smoothstep(${Math.tan(torchOptics.angle * (1 - torchOptics.penumbra)) ** 2},${Math.tan(torchOptics.angle) ** 2},angle2));
+ float core=1.-smoothstep(${glsl(Math.tan(torchOptics.angle * (1 - torchOptics.penumbra)) ** 2)},${glsl(Math.tan(torchOptics.angle) ** 2)},angle2);
+ float spill=1.-smoothstep(${glsl(Math.tan(torchOptics.angle * 0.7) ** 2)},${glsl(Math.tan(torchOptics.spill) ** 2)},angle2);
+ // Imperfeições do refletor: ponto quente no centro e anéis tênues.
+ float hot=1.+.5*(1.-smoothstep(0.,${glsl(Math.tan(torchOptics.angle * 0.28) ** 2)},angle2));
+ float rings=.9+.1*sin(sqrt(angle2)*58.);
+ return step(.01,-pos.z)*(core*hot*rings*.82+spill*.085);
+}
+// Faixas de neon com defeito: trechos mortos, trechos piscando e brilho
+// irregular. Perto do Firewall elas gaguejam: um aviso antes de ele aparecer.
+uniform float neonDecay;
+uniform vec3 neonThreat;
+uniform float neonCalm;
+uniform float neonClock;
+float npHash(float n){return fract(sin(n*12.9898)*43758.5453);}
+float npNeon(vec3 w){
+ vec2 seg=floor((w.xz+vec2(.37,.61))/1.73);
+ float h=npHash(dot(seg,vec2(1.,57.31))+neonDecay*13.);
+ float h2=fract(h*91.7);
+ float dead=step(h,neonDecay);
+ float flick=step(h,neonDecay+.13)*(1.-dead);
+ float r=npHash(floor(neonClock*(6.+h2*13.))+h*311.);
+ float on=mix(1.,step(.38,r)*(.55+.45*r),flick*(1.-neonCalm));
+ float near=neonThreat.z*(1.-smoothstep(2.5,11.,distance(w.xz,neonThreat.xy)));
+ float tr=npHash(floor(neonClock*24.+h*50.)+7.);
+ on*=mix(1.,mix(step(.5,tr)*.95+.05,.45,neonCalm),near);
+ return mix((.5+.5*h2)*on,.025,dead);
 }
 float flashlight(float r2,float cone){
  float range=max(0.,1.-r2/${rangeSquared}.);
@@ -248,10 +281,19 @@ export function architecture(
   }
   // Luz física nos relevos, emissão e reflexos de borda no mesmo passe.
   const beam = { value: new T.Vector3() };
+  // Andares mais profundos têm mais faixas mortas: a rede está se desfazendo.
+  const neonUniforms = {
+    torchSpace,
+    neonDecay: { value: 0.2 + level * 0.045 },
+    neonThreat: { value: threat },
+    neonCalm: calmUniform,
+    neonClock: clock,
+  };
   function corridorMetal(vertexColors: boolean) {
     const material = new T.MeshBasicMaterial({ vertexColors });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.beam = beam;
+      Object.assign(shader.uniforms, neonUniforms);
       shader.vertexShader =
         "varying vec4 hardwareEye;\n" +
         shader.vertexShader.replace(
@@ -265,8 +307,9 @@ export function architecture(
         "\nvarying vec4 hardwareEye;\n" +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
-          `float r2=max(.04,dot(hardwareEye.xyz,hardwareEye.xyz));
-      float hit=flashlight(r2,torchCone(hardwareEye.xyz))*hardwareEye.w*1.65;
+          `vec3 tp=torchPos(hardwareEye.xyz);
+      float r2=max(.04,dot(tp,tp));
+      float hit=flashlight(r2,torchCone(tp))*hardwareEye.w*1.65;
       hit/=1.+hit*.8;
       outgoingLight*=vec3(.003,.004,.006)+hit*vec3(.4,.47,.52);
 
@@ -303,8 +346,9 @@ export function architecture(
       s.uniforms.beam = beam;
       s.uniforms.clock = clock;
       s.uniforms.alarm = { value: alarm };
+      Object.assign(s.uniforms, neonUniforms);
       s.vertexShader =
-        "varying vec4 eye;\n#ifdef USE_INSTANCING\nattribute float alloy;\n#endif\n" +
+        "varying vec4 eye;\nvarying vec3 npWorld;\n#ifdef USE_INSTANCING\nattribute float alloy;\n#endif\n" +
         (!floor ? "varying float wire;\n" : "") +
         (floor
           ? "attribute vec4 sides; attribute vec2 tileUv; varying vec4 mask; varying vec2 tileLocal;"
@@ -313,6 +357,11 @@ export function architecture(
         s.vertexShader.replace(
           "#include <project_vertex>",
           `#include <project_vertex>
+        #ifdef USE_INSTANCING
+          npWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+        #else
+          npWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+        #endif
         #ifdef USE_INSTANCING
           wire=alloy;
           mat3 axes=mat3(instanceMatrix);
@@ -331,7 +380,7 @@ export function architecture(
       s.fragmentShader =
         (quality === "low" ? "#define NP_LEAN\n" : "") +
         torchGLSL +
-        "\nvarying vec4 eye;" +
+        "\nvarying vec4 eye;varying vec3 npWorld;" +
         (!floor ? "varying float wire;" : "") +
         "uniform vec3 neon;uniform float clock;uniform vec2 alarm;" +
         (floor ? "varying vec4 mask; varying vec2 tileLocal;" : "") +
@@ -344,8 +393,10 @@ export function architecture(
           .replace(
             "#include <opaque_fragment>",
             `
-        float r2=max(.04,dot(eye.xyz,eye.xyz));
-        float cone=torchCone(eye.xyz);
+        vec3 tp=torchPos(eye.xyz);
+        float r2=max(.04,dot(tp,tp));
+        float cone=torchCone(tp);
+        float strip=npNeon(npWorld);
         float light=flashlight(r2,cone)*eye.w;
         #ifndef NP_LEAN
           light*=${floor ? "1.35" : "1.4"};
@@ -387,7 +438,7 @@ export function architecture(
         vec4 reflection=max(1.-2.1*d,0.);
         reflection*=reflection;
         float wet=diffuseColor.a;
-        outgoingLight+=neon*dot(mask,reflection*reflection)*(.001+albedo.r*.03+.018*wet);
+        outgoingLight+=neon*strip*dot(mask,reflection*reflection)*(.001+albedo.r*.03+.018*wet);
         #ifndef NP_LEAN
         outgoingLight+=wet*vec3(.016,.034,.044)*min(light,1.65);
         #endif
@@ -401,7 +452,7 @@ export function architecture(
         float tick=fract(clock*.7+floor(vMapUv.y*47.)*.618+floor(vMapUv.x*24.)*.43);
         outgoingLight+=albedo*(alarm.x*(led*(.019+(.085+.17*alarm.y)*step(.67,mix(tick,fract(tick*3.),alarm.y)))+warmth*.075));
         #endif
-        outgoingLight+=neon*(diffuseColor.a*.40+led*.016*alarm.x);
+        outgoingLight+=neon*(diffuseColor.a*.40*strip+led*.016*alarm.x);
         `
         }
         outgoingLight+=vec3(.00010,.00014,.00020);

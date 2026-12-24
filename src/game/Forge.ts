@@ -136,10 +136,24 @@ function alloy(
   float npLume = smoothstep(.04, .45, dot(vColor, vec3(.333)));
   vec3 npEmit = vColor * (.26 + .42 * npCore) + vec3(.18 * npCore * npLume);
   float npFlicker = .74 + .26 * npNoise(vec2(npUV.y * 19., 1.7));
-  totalEmissiveRadiance = npEmit * npGlow * npFlicker;
+  totalEmissiveRadiance = npEmit * npGlow * npFlicker * 1.4;
   diffuseColor.rgb *= .22;
   roughnessFactor = max(roughnessFactor, .42);
  }`,
+        )
+        .replace(
+          "#include <fog_fragment>",
+          // Olhos e visores têm luz própria: atravessam a névoa e continuam
+          // visíveis no breu, antes do corpo. O casco some normalmente.
+          `#ifdef USE_FOG
+ #ifdef FOG_EXP2
+  float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+ #else
+  float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+ #endif
+ if (npChannel > -0.5) fogFactor *= .28;
+ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`,
         )
         .replace(
           "#include <opaque_fragment>",

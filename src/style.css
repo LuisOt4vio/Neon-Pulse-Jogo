@@ -27,7 +27,9 @@ body {
   --light: #ff2743;
 }
 .escape {
-  animation: cycle 1.04s linear infinite;
+  /* Troca de cor em degraus: o estilo da tela só é recalculado 5x por ciclo,
+     não a cada quadro (a variável é herdada por toda a interface). */
+  animation: cycle 1.04s steps(1, end) infinite;
 }
 @property --light {
   syntax: "<color>";

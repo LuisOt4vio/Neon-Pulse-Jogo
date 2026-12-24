@@ -1154,11 +1154,33 @@ export function scareFaceSrc(kind: number) {
   return (faceUrls[i] ??= scareFaceArt(i).toDataURL("image/webp", 0.92));
 }
 
-// Desenha tudo no boot, fora do quadro de jogo: o primeiro susto sai sem engasgo.
+// Prepara os rostos em segundo plano, depois que o menu já está na tela: um
+// rosto por vez em tempo ocioso, com codificação assíncrona (toBlob) em vez de
+// toDataURL síncrono. Se um susto vier antes, scareFaceSrc gera na hora.
 export function prepareScareArt() {
-  for (let i = 0; i < SCARE_FACES; i++) scareFaceSrc(i);
-  apparitionArt("child");
-  apparitionArt("shadow");
+  const idle = (next: () => void) =>
+    typeof requestIdleCallback === "function"
+      ? requestIdleCallback(next, { timeout: 1500 })
+      : setTimeout(next, 40);
+  let i = 0;
+  const step = () => {
+    if (i >= SCARE_FACES) return;
+    const k = i++;
+    if (faceUrls[k]) return idle(step);
+    scareFaceArt(k).toBlob(
+      (blob) => {
+        if (blob && !faceUrls[k]) faceUrls[k] = URL.createObjectURL(blob);
+        idle(step);
+      },
+      "image/webp",
+      0.92,
+    );
+  };
+  idle(() => {
+    apparitionArt("child");
+    apparitionArt("shadow");
+    step();
+  });
 }
 
 function childFigure() {

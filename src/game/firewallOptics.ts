@@ -71,11 +71,11 @@ export function firewallOptics(k: number, tint: number) {
     forceSinglePass: true,
     side: T.DoubleSide,
     vertexShader:
-      "attribute vec4 signal; varying vec4 spot; varying float haze;" +
-      "void main(){ spot=signal; haze=step(.04,position.y); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      "attribute vec4 signal; varying vec4 spot; varying float haze; varying vec3 viewPos;" +
+      "void main(){ spot=signal; haze=step(.04,position.y); vec4 mv=modelViewMatrix*vec4(position,1.); viewPos=mv.xyz; gl_Position=projectionMatrix*mv; }",
     fragmentShader: [
       "uniform vec3 tint; uniform vec2 profile; uniform float power, phase;",
-      "varying vec4 spot; varying float haze;",
+      "varying vec4 spot; varying float haze; varying vec3 viewPos;",
       "void main(){",
       "float span=max(.001,spot.y);",
       "float side=abs(spot.x)/span;",
@@ -86,7 +86,9 @@ export function firewallOptics(k: number, tint: number) {
       "float scan=smoothstep(.49,.58,travel)*(1.-smoothstep(.61,.74,travel));",
       "float near=smoothstep(.016,.145,span);",
       "float mist=smoothstep(.05,.34,haze)*(1.-smoothstep(.65,1.,haze));",
-      "float alpha=near*edge*reach*power*mix(.23+.39*core+.52*scan,mist*(.08+.53*core+.12*scan),spot.w);",
+      // Some perto da câmera: dentro do cone, o chão continua visível.
+      "float camFade=smoothstep(.9,3.6,length(viewPos));",
+      "float alpha=camFade*near*edge*reach*power*mix(.23+.39*core+.52*scan,mist*(.08+.53*core+.12*scan),spot.w);",
       "gl_FragColor=vec4(mix(tint,vec3(.9,.94,1.),.1*core+.04*scan),alpha);",
       "#include <tonemapping_fragment>",
       "#include <colorspace_fragment>",

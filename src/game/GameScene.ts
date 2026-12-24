@@ -63,7 +63,13 @@ import {
   captureShake,
 } from "./capture";
 import { disposeSurfaces } from "./textures";
-import { peripheral, architecture, haloTexture, torchOptics } from "./visuals";
+import {
+  peripheral,
+  architecture,
+  haloTexture,
+  torchOptics,
+  torchSpace,
+} from "./visuals";
 import { initial, type HUD } from "./hud";
 import { apparitionArt } from "./horrorArt";
 import {
@@ -98,6 +104,7 @@ export class GameScene {
   private view = new T.PerspectiveCamera(CAPTURE.fov, 1, 0.045, 62);
   private scene = new T.Scene();
   private fog = new T.FogExp2(0x000405, 0.105);
+  private haze = new T.Color().setRGB(0.0016, 0.0021, 0.0027);
   private corridorLight = new T.AmbientLight(0x9ea9c8, 0.009);
   private neon = palette[0].clone();
   private renderer: T.WebGLRenderer;
@@ -877,18 +884,29 @@ export class GameScene {
       ? 0
       : g.side * (g.kind === "child" ? 0.05 : 0.025) * Math.sin(p * Math.PI);
   }
+  // O React só redesenha a interface quando algo visível muda. Valores
+  // contínuos vão arredondados à precisão que a tela mostra: parada, com
+  // fôlego cheio, a interface não é redesenhada nenhuma vez.
   private send() {
     this.ui.bond = trust(this.log);
+    const next = { ...this.ui };
+    next.energy = Math.ceil(next.energy);
+    next.timer = Math.round(next.timer * 100) / 100;
+    next.flash = Math.round(next.flash * 40) / 40;
+    next.threat = Math.round(next.threat * 20) / 20;
+    next.boarding = Math.round(next.boarding * 50) / 50;
+    next.transfer = Math.round(next.transfer * 100) / 100;
+    if (next.scan >= 0) next.scan = Math.round(next.scan * 100) / 100;
+    if (next.bearing !== null)
+      next.bearing = Math.round(next.bearing * 40) / 40;
     const prev = this.lastHud;
     if (
       prev &&
-      Object.keys(prev).every(
-        (k) => prev[k as keyof HUD] === this.ui[k as keyof HUD],
-      )
+      (Object.keys(next) as (keyof HUD)[]).every((k) => prev[k] === next[k])
     )
       return;
-    this.lastHud = { ...this.ui };
-    this.publish(this.lastHud);
+    this.lastHud = next;
+    this.publish(next);
   }
   private say(msg: string) {
     if (this.time < this.readingUntil) {
@@ -2324,7 +2342,12 @@ export class GameScene {
           : Math.max(pressure, threatNear),
     );
     this.fog.density = u.torch ? 0.05 : 0.21;
-    this.fog.color.copy(this.neon).multiplyScalar(0.00012);
+    // Névoa com um brilho mínimo: o fundo do corredor vira uma bruma escura e
+    // o Firewall aparece primeiro como silhueta contra ela, não some no preto.
+    this.fog.color
+      .copy(this.neon)
+      .multiplyScalar(0.0026)
+      .add(this.haze);
     this.scenery!.clock.value = calm ? t * 0.23 : t;
     this.scenery!.calm.value = calm ? 1 : 0;
     const lean = this.video.textures === "low";
@@ -2548,16 +2571,55 @@ export class GameScene {
     const beam = this.scenery!.beam.set(0, 0, this.light.intensity / Math.PI);
     for (const f of this.hunters)
       if (f.root.visible) f.beam.copy(beam);
-    this.light.position.copy(this.view.position);
+    this.aimTorch(t);
     if (this.light.castShadow) {
       this.light.shadow.autoUpdate =
         this.light.intensity > 0 || !this.light.shadow.map;
     }
+    this.drawFrame(this.view);
+  }
+  // A lanterna fica na mão de Kai, abaixo e à direita do olho, e segue a mira
+  // com um pequeno atraso. Como a luz não sai mais do ponto de vista, as
+  // sombras dos racks e dos Firewalls ficam visíveis e se mexem ao virar.
+  private torchRig = new T.Object3D();
+  private torchYaw = 0;
+  private torchPitch = 0;
+  private torchAt = -1;
+  private aimTorch(t: number) {
+    const rig = this.torchRig,
+      dt = t - this.torchAt;
+    this.torchAt = t;
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    if (dt <= 0 || dt > 0.4 || this.reduceMotion) {
+      this.torchYaw = this.yaw;
+      this.torchPitch = this.pitch;
+    } else {
+      const k = 1 - Math.exp(-dt * 11);
+      this.torchYaw += wrap(this.yaw - this.torchYaw) * k;
+      this.torchPitch += (this.pitch - this.torchPitch) * k;
+    }
+    const sway = this.reduceMotion ? 0 : 1;
+    rig.rotation.set(
+      this.torchPitch + sway * 0.012 * Math.sin(this.stride * 2 + 0.6),
+      this.torchYaw + sway * 0.016 * Math.sin(this.stride),
+      0,
+      "YXZ",
+    );
+    rig.position
+      .set(0.19, -0.23, -0.06)
+      .applyEuler(this.view.rotation)
+      .add(this.view.position);
+    rig.updateMatrixWorld();
+    this.view.updateMatrixWorld();
+    torchSpace.value
+      .copy(rig.matrixWorld)
+      .invert()
+      .multiply(this.view.matrixWorld);
+    this.light.position.copy(rig.position);
     this.light.target.position
       .set(0, 0, -2)
-      .applyQuaternion(this.view.quaternion)
-      .add(this.view.position);
-    this.drawFrame(this.view);
+      .applyQuaternion(rig.quaternion)
+      .add(rig.position);
   }
   private drawFrame(camera: T.Camera) {
     const { width, height } = this.canvas;
@@ -2567,6 +2629,8 @@ export class GameScene {
       this.filterBudget &&
       height >= (low ? 380 : 300) &&
       width >= 540;
+    this.clarity.grain = 0.05;
+    this.clarity.seed = this.reduceMotion ? 0 : (performance.now() * 0.06) % 997;
     if (this.filterActive)
       this.clarity.render(
         this.renderer,

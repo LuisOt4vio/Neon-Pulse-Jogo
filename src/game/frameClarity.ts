@@ -14,6 +14,8 @@ export class FrameClarity {
       frame: { value: null as T.Texture | null },
       texel: { value: new T.Vector2() },
       sharpness: { value: 0 },
+      grain: { value: 0 },
+      seed: { value: 0 },
     },
     vertexShader: [
       "varying vec2 pixel;",
@@ -24,6 +26,8 @@ export class FrameClarity {
       "uniform sampler2D frame;",
       "uniform vec2 texel;",
       "uniform float sharpness;",
+      "uniform float grain;",
+      "uniform float seed;",
       "float luma(vec3 c){return sqrt(max(0.,dot(c,vec3(.299,.587,.114))));}",
       "void main(){",
       "  vec3 c=texture2D(frame,pixel).rgb;",
@@ -53,9 +57,18 @@ export class FrameClarity {
       "  gl_FragColor=vec4(c,1.);",
       "  #include <tonemapping_fragment>",
       "  #include <colorspace_fragment>",
+      // Granulado de filme no espaço de exibição: mais visível nos tons médios,
+      // quase nada no preto, para o escuro continuar escuro.
+      "  float g=fract(sin(dot(gl_FragCoord.xy+seed*vec2(37.1,91.7),vec2(12.9898,78.233)))*43758.5453)-.5;",
+      "  float lum=dot(gl_FragColor.rgb,vec3(.299,.587,.114));",
+      "  gl_FragColor.rgb+=g*grain*(.3+.7*smoothstep(0.,.22,lum));",
       "}",
     ].join("\n"),
   });
+
+  /** Intensidade do granulado (0 desliga) e semente do quadro atual. */
+  grain = 0;
+  seed = 0;
 
   constructor() {
     const screen = new T.Mesh(this.geometry, this.material);
@@ -83,6 +96,8 @@ export class FrameClarity {
     }
     this.material.uniforms.texel.value.set(1 / width, 1 / height);
     this.material.uniforms.sharpness.value = sharpness;
+    this.material.uniforms.grain.value = this.grain;
+    this.material.uniforms.seed.value = this.seed;
     renderer.setRenderTarget(this.target);
     renderer.render(world, camera);
     renderer.setRenderTarget(null);

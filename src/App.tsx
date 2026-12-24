@@ -171,7 +171,6 @@ export default function App() {
           import("./game/textures"),
         ]);
         await prepareSurfaces();
-        prepareScareArt();
         if (cancelled) return;
         scene = new GameScene(
           canvas.current!,
@@ -182,6 +181,8 @@ export default function App() {
         );
         game.current = scene;
         setReady(true);
+        // Os rostos dos sustos são preparados em tempo ocioso, com o menu já aberto.
+        prepareScareArt();
       } catch (e) {
         console.error(e);
         if (!cancelled) fail(true);
