@@ -86,6 +86,7 @@ type Kit = {
     speed: number,
     phase?: number,
     walk?: number,
+    behind?: number,
   ) => T.Group;
 };
 
@@ -266,7 +267,7 @@ export function sentinelGore(
     ],
   ];
   ropes.forEach(([at, pts, r], i) => {
-    const hang = sway(body, at, 0.14, 0.07, 0.12, 1.2 + i * 0.33, i * 1.9, 0.4);
+    const hang = sway(body, at, 0.14, 0.07, 0.12, 1.2 + i * 0.33, i * 1.9, 0.4, 0.12);
     intestine(hang, pts, r);
     const end = pts[pts.length - 1];
     drip(hang, [end[0], end[1] - r, end[2]], 0.12 + i * 0.05, 0.012);
@@ -312,8 +313,8 @@ export function sentinelGore(
       pivot,
       [
         [0, 0, 0],
-        [0, -0.5, sag],
-        [0, -1, 0],
+        [0, -SPAN / 2, sag],
+        [0, -SPAN, 0],
       ],
       i % 2 ? 0.011 : 0.0085,
       i === 3 ? blood : slime,
@@ -321,60 +322,121 @@ export function sentinelGore(
     // Ponta na arcada de baixo, no espaço da mandíbula.
     return { pivot, tip: new T.Vector3(x, -0.13, 0.31 - 0.059 * u * u) };
   });
-  // Baba grossa pendurada no queixo: alonga devagar e solta a gota.
-  const drips: Drip[] = [];
-  for (let i = 0; i < 4; i++) {
-    const u = -0.5 + i * 0.33;
-    const pivot = sway(
+  // Baba grossa: nasce no pé dos dentes de baixo, escorre por fora do lábio e só
+  // então pende.
+  const leaks = [
+    [-0.66, 0.2],
+    [-0.24, 0.3],
+    [0.16, 0.17],
+    [0.55, 0.26],
+  ].map(([u, length], i): Leak => {
+    const x = u * 0.382,
+      z = 0.34 - 0.059 * u * u,
+      tone = i % 2 ? blood : slime;
+    const run = [
+      [-0.09, 0.018],
+      [-0.106, 0.045],
+      [-0.136, 0.054],
+      [-0.16, 0.051],
+      [-0.174, 0.048],
+    ].map(([y, out]) => new T.Vector3(x, y, z + out));
+    g.add(
       jaw,
-      [u * 0.36, -0.17, 0.33 - 0.059 * u * u],
-      0.22,
-      0.05,
-      0.12,
-      1.6 + i * 0.23,
-      i,
-      0.35,
+      new T.TubeGeometry(new T.CatmullRomCurve3(run), 14, 0.0115, 7),
+      tone,
     );
-    const length = 0.2 + rnd() * 0.12;
-    g.cable(
+    const at: Point = [x, -0.17, z + 0.049],
+      pivot = g.part(jaw, at),
+      bead = g.part(jaw, at);
+    g.add(
+      jaw,
+      new T.SphereGeometry(0.0135, 10, 8).scale(1, 1.4, 1).translate(...at),
+      tone,
+    );
+    g.add(
       pivot,
-      [
-        [0, 0, 0],
-        [0.004, -length * 0.5, 0.008],
-        [-0.003, -length, 0],
-      ],
-      0.0095,
-      i % 2 ? blood : slime,
+      new T.LatheGeometry(
+        [
+          [0.0036, -SPAN],
+          [0.0034, -SPAN / 2],
+          [0.0062, -SPAN / 10],
+          [0.0118, 0],
+        ].map(([r, y]) => new T.Vector2(r, y)),
+        7,
+      ),
+      tone,
     );
-    lump(pivot, [-0.003, -length, 0], [0.018, 0.026, 0.018], slime, 0.002, 30);
-    drips.push({ pivot, rate: 0.18 + rnd() * 0.12, phase: rnd() });
-  }
-  return { weapon, spit: { webs, drips } };
+    g.add(bead, new T.SphereGeometry(0.0135, 10, 8).scale(1, 1.25, 1), tone);
+    return {
+      pivot,
+      bead,
+      out: new T.Vector3(0.3 * u, 0, 1).normalize(),
+      length,
+      rate: 0.12 + rnd() * 0.07,
+      clock: rnd(),
+      lag: new T.Vector3(),
+      seen: 0,
+    };
+  });
+  // Com a cabeça baixa o queixo fica por cima da barriga: a baba pousa nela.
+  const lap = {
+    body,
+    at: new T.Vector3(...belly),
+    size: new T.Vector3(0.9, 0.7, 0.82),
+  };
+  return { weapon, spit: { span: SPAN, webs, leaks, lap } };
 }
 
+/** Comprimento de um fio na montagem. */
+const SPAN = 0.2;
 type Web = { pivot: T.Group; tip: T.Vector3 };
-type Drip = { pivot: T.Group; rate: number; phase: number };
-/** Fio que escorre da boca: mede 1 m na montagem, a escala é o comprimento. */
+/** Fio que escorre da boca. */
 export type Leak = {
   pivot: T.Group;
   /** A gota da ponta, solta do fio para não esticar junto. */
   bead: T.Group;
+  /** Para fora da boca, no espaço da mandíbula: o fio nunca volta para dentro. */
+  out: T.Vector3;
   length: number;
   rate: number;
   clock: number;
   lag: T.Vector3;
   seen: number;
 };
-export type Spit = { webs: Web[]; drips: Drip[]; leaks?: Leak[] };
+/** Elipsoide do próprio corpo onde um fio comprido encosta. */
+type Lap = { body: T.Group; at: T.Vector3; size: T.Vector3 };
+export type Spit = {
+  /** Comprimento dos fios na montagem: a escala os leva ao tamanho certo. */
+  span: number;
+  webs: Web[];
+  leaks: Leak[];
+  lap?: Lap;
+};
 const tipW = new T.Vector3(),
   hangW = new T.Vector3(),
   DOWN = new T.Vector3(0, -1, 0),
+  wayW = new T.Vector3(),
   jawQ = new T.Quaternion(),
-  hangQ = new T.Quaternion();
+  hangQ = new T.Quaternion(),
+  lapO = new T.Vector3(),
+  lapD = new T.Vector3(),
+  lapM = new T.Matrix4();
+/** Quanto cabe entre a boca e a barriga, do ponto `from` na direção `way`. */
+function clearance(lap: Lap, from: T.Vector3, way: T.Vector3) {
+  lapO.copy(from).applyMatrix4(lapM).sub(lap.at).divide(lap.size);
+  lapD.copy(from).add(way).applyMatrix4(lapM).sub(lap.at).divide(lap.size);
+  lapD.sub(lapO);
+  const inside = lapO.lengthSq() - 1;
+  if (inside <= 0) return 0;
+  const a = lapD.lengthSq(),
+    b = lapO.dot(lapD),
+    root = b * b - a * inside;
+  return b >= 0 || root <= 0 ? Infinity : (-b - Math.sqrt(root)) / a;
+}
 /** Parte do ciclo em que o fio se rompe e a gota cai. */
 const SNAP = 0.8;
-// Estica a baba entre as arcadas conforme a mandíbula abre e faz a do queixo
-// alongar e pingar. Só mexe em escala e rotação: nada é alocado por quadro.
+// Estica a baba entre as arcadas conforme a mandíbula abre e faz a do lábio
+// alongar, balançar e pingar. Só mexe em escala e rotação: nada é alocado por quadro.
 export function slobber(
   spit: Spit,
   jaw: T.Group,
@@ -395,16 +457,11 @@ export function slobber(
       dz = tipW.z - pivot.position.z,
       length = Math.hypot(dy, dz);
     pivot.rotation.x = Math.atan2(-dz, -dy);
-    pivot.scale.set(1, Math.max(0.01, length), 1);
+    pivot.scale.set(1, Math.max(0.01, length) / spit.span, 1);
   }
-  for (const d of spit.drips) {
-    const cycle = (t * d.rate * (1 + voice) + d.phase) % 1;
-    // Alonga devagar; no fim do ciclo a gota cai e o fio volta curto.
-    d.pivot.scale.y = 0.7 + 1.9 * cycle * cycle;
-  }
-  if (!spit.leaks) return;
   jaw.getWorldQuaternion(jawQ).invert();
   const size = jaw.matrixWorld.getMaxScaleOnAxis();
+  if (spit.lap) lapM.copy(spit.lap.body.matrixWorld).invert();
   for (const d of spit.leaks) {
     const dt = T.MathUtils.clamp(t - d.seen, 0, 0.1);
     d.seen = t;
@@ -415,18 +472,26 @@ export function slobber(
     d.lag.lerp(tipW, 1 - Math.exp(-dt * 5.5));
     hangW.copy(d.lag).sub(tipW).multiplyScalar(3.4).clampLength(0, 0.5);
     hangW.add(DOWN).normalize();
-    const room = Math.max(0.01, (tipW.y - floor - 0.02) / size);
     const whole = d.clock < SNAP;
     const grown = Math.min(1, d.clock / SNAP);
     const full = d.length * (1 + 0.5 * voice);
     const back = whole ? 1 : Math.max(0, 1 - (d.clock - SNAP) / 0.05);
+    let room = tipW.y - floor - 0.02;
+    hangW.applyQuaternion(jawQ);
+    // Cabeça para trás ou arrancada: o fio encosta no queixo, sem atravessar.
+    const inward = hangW.dot(d.out);
+    if (inward < 0.02) hangW.addScaledVector(d.out, 0.02 - inward).normalize();
+    if (spit.lap) {
+      wayW.copy(hangW).transformDirection(jaw.matrixWorld);
+      room = Math.min(room, clearance(spit.lap, tipW, wayW) - 0.02);
+    }
+    room = Math.max(0.004, room / size);
     const length = Math.min(
       room,
       full * (0.22 + 0.78 * (whole ? grown ** 1.7 : back)),
     );
-    hangW.applyQuaternion(jawQ);
     d.pivot.quaternion.copy(hangQ.setFromUnitVectors(DOWN, hangW));
-    d.pivot.scale.y = length;
+    d.pivot.scale.y = length / spit.span;
     // A gota engorda na ponta e, rompido o fio, despenca até o chão.
     const fall = whole ? 0 : (d.clock - SNAP) / d.rate;
     const drop = (whole ? length : full) + 4.9 * fall * fall;

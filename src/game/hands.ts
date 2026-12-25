@@ -106,8 +106,9 @@ function cuff(g: Forge, forearm: T.Group, s: number) {
   drip(forearm, [low[0] + 0.12, low[1], low[2] + 0.12], 0.13, 0.013);
 }
 
-// Punho fechado no cabo (eixo Y). A cabeça da marreta fica em -Y, do lado do
-// polegar, como quem segura um martelo de verdade.
+// Punho fechado no cabo (eixo Y), com o polegar em -Y. Quem anima vira o punho
+// conforme o uso: polegar do lado da cabeça para bater, do lado do pomo para
+// arrastar.
 function fistOn(g: Forge, fist: T.Group, m: number) {
   const { lump } = goreKit(g, () => fist, 0x3f157);
   const X = (x: number) => x * m;

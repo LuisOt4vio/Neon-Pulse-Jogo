@@ -24,6 +24,9 @@ const steel = 0x5a5850,
   gore = 0x2a0908;
 // Luz doentia presa em cada casco: brasa, âmbar queimado, bile, mofo...
 const tints = [0x8f3a26, 0x8a5d2b, 0x766b3c, 0x406b5e, 0x514a66, 0x7a2c37, 0x7d5c2e];
+/** Começo de um arco no lado `s`: o da esquerda é o espelho do da direita. */
+export const mirrored = (s: number, arc: number, angle: number) =>
+  s > 0 ? angle : Math.PI - angle - arc;
 const sides = [-1, 1],
   tau = Math.PI * 2;
 type Spin = {
@@ -41,6 +44,8 @@ type Sway = {
   speed: number;
   phase: number;
   walk: number;
+  step: number;
+  behind: number;
 };
 // Pivô na altura dos olhos. Z positivo aponta para o jogador.
 export function corruption(k: number) {
@@ -94,9 +99,12 @@ export function corruption(k: number) {
     speed: number,
     phase = 0,
     walk = 0,
+    behind = Infinity,
   ) => {
     const p = g.part(parent, at);
-    sways.push({ p, x, y, z, speed, phase, walk });
+    // O passo empurra, mas nada pendurado chega a ficar na horizontal.
+    const step = (4 * walk) / (1 + 5 * walk);
+    sways.push({ p, x, y, z, speed, phase, walk, step, behind });
     return p;
   };
   const spike = (
@@ -694,7 +702,7 @@ export function corruption(k: number) {
         tint,
         true,
         Math.PI * 1.35,
-        0.35,
+        mirrored(s, Math.PI * 1.35, 0.35),
         0,
       );
       // Tassets e placas de quadril.
@@ -1442,7 +1450,7 @@ export function corruption(k: number) {
         tint,
         true,
         Math.PI * 1.4,
-        0.3,
+        mirrored(s, Math.PI * 1.4, 0.3),
         0,
       );
       // Túnicas, presas laterais e cabos do manto.
@@ -1874,14 +1882,15 @@ export function corruption(k: number) {
       0.075,
       (dog ? 0.56 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
     );
-    if (rotting) slobber(rotting.spit, jaw, t, voiced);
+    const floor = root.matrixWorld.elements[13] - 1.52;
+    if (rotting) slobber(rotting.spit, jaw, t, voiced, floor);
     if (beast)
       slobber(
         beast.spit,
         jaw,
         t,
         voiced,
-        root.matrixWorld.elements[13] - 1.52,
+        floor,
       );
     arms.forEach((arm, i) => {
       const s = sides[i],
@@ -2006,6 +2015,17 @@ export function corruption(k: number) {
       weapon.grip.quaternion.copy(bodyW.invert().multiply(turnW));
       body.worldToLocal(weapon.grip.position.copy(handW));
       hands.fist.rotation.y = Math.atan2(-palmW.dot(across), -palmW.dot(side));
+      // Arrastando, o cabo sai pelo lado do mindinho: polegar para a frente e
+      // costas da mão para fora. Ao erguer, ele troca a pegada e o polegar
+      // passa para o lado da cabeça da marreta.
+      hands.fist.rotation.z =
+        Math.PI *
+        (1 -
+          T.MathUtils.smoothstep(
+            Math.max(lift, snap, maul ? maul.pose.hammer.w : 0),
+            0.15,
+            0.5,
+          ));
       // A mão livre abre quando ele caça e crispa no golpe.
       hands.curl(
         T.MathUtils.clamp(
@@ -2117,9 +2137,15 @@ export function corruption(k: number) {
     }
     for (const swing of sways) {
       const wave = t * swing.speed * (1 + 0.7 * hunt) + swing.phase;
-      swing.p.rotation.x =
+      const lean =
         swing.x * Math.sin(wave) * (1 + 0.6 * alert + 0.9 * hunt) +
-        swing.walk * (stride * drive * 4 - body.rotation.x * 3);
+        swing.step * stride * drive -
+        swing.walk * 3 * body.rotation.x;
+      // O que tem carne atrás encosta nela em vez de atravessar.
+      swing.p.rotation.x =
+        lean > 0 && swing.behind < Infinity
+          ? swing.behind * Math.tanh(lean / swing.behind)
+          : lean;
       swing.p.rotation.y = swing.y * Math.sin(wave * 0.73 + 1.1);
       swing.p.rotation.z = swing.z * Math.cos(wave * 1.21) * (1 + 0.5 * hunt);
     }

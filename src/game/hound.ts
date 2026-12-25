@@ -124,7 +124,8 @@ export function hound(rig: Rig) {
     lick = sway(tongue, [0.012, -0.07, 0.035], 0.32, 0.14, 0.24, 2.1, -0.6, 0.6);
   const TONGUE = [tongue, lick].map(bind);
   // Baba: fios entre as arcadas e a que escorre pelos cantos da boca.
-  const spit: Spit = { webs: [], drips: [], leaks: [] };
+  const SPAN = 0.2,
+    spit: Spit = { span: SPAN, webs: [], leaks: [] };
   const WEB = [-0.075, -0.045, 0.02, 0.058, 0.082].map((x, i) => {
     const z = 0.45 - Math.abs(x) * 2.9,
       pivot = joint(head, x, -0.1, z);
@@ -149,9 +150,10 @@ export function hound(rig: Rig) {
   ).map(([s, z, length], i) => {
     const pivot = joint(jaw, s * (lip(z) + 0.003), -0.076, z),
       bead = joint(jaw, pivot.position.x, pivot.position.y, z);
-    spit.leaks!.push({
+    spit.leaks.push({
       pivot,
       bead,
+      out: new T.Vector3(s, 0, 0),
       length,
       rate: 0.13 + ((i * 0.37) % 1) * 0.08,
       clock: (i * 0.31) % 1,
@@ -539,7 +541,7 @@ export function hound(rig: Rig) {
     rod(back3, [-0.03, -0.54, -0.3], [0.075, -0.54, -0.3], 0.015, rust);
     // ── Baba ────────────────────────────────────────────────────────────
     for (const { id, i } of WEB)
-      c.solid(id, new T.TubeGeometry(new T.CatmullRomCurve3([[0, 0, 0], [0, -0.5, 0.012], [0, -1, 0]].map((p) => new T.Vector3(...p))), 6, i % 2 ? 0.0036 : 0.0026, 5), i === 3 ? blood : slime);
+      c.solid(id, new T.TubeGeometry(new T.CatmullRomCurve3([[0, 0, 0], [0, -SPAN / 2, 0.012], [0, -SPAN, 0]].map((p) => new T.Vector3(...p))), 6, i % 2 ? 0.0036 : 0.0026, 5), i === 3 ? blood : slime);
     for (const { id, drop, s, z, i } of LEAK) {
       const x = lip(z),
         tone = i === 3 ? blood : slime;
@@ -553,7 +555,7 @@ export function hound(rig: Rig) {
       ].map((p) => new T.Vector3(...p));
       c.solid(JAW, new T.TubeGeometry(new T.CatmullRomCurve3(run), 16, 0.0082, 7), tone);
       c.solid(JAW, new T.SphereGeometry(0.0094, 10, 8).scale(1, 1.5, 1.05).translate(s * (x + 0.003), -0.076, z), tone);
-      c.fang(id, [[0, 0.02, 0, 0.0088], [0, -0.1, 0, 0.0046], [0, -0.5, 0, 0.0025], [0, -1, 0, 0.0036]], tone, 7);
+      c.fang(id, [[0, 0.004, 0, 0.0088], [0, -0.1 * SPAN, 0, 0.0046], [0, -0.5 * SPAN, 0, 0.0025], [0, -SPAN, 0, 0.0036]], tone, 7);
       c.solid(drop, new T.SphereGeometry(0.0098, 10, 8).scale(1, 1.25, 1), tone);
     }
     return c.finish();

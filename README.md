@@ -15,8 +15,8 @@ Você é Kai, a Sessão 07. Acordou dentro da PULSE, a rede subterrânea onde a 
 Você precisa do [Node.js](https://nodejs.org) 24 ou mais recente e de um navegador de computador com WebGL 2. O jogo usa mouse e teclado.
 
 ```bash
-git clone https://github.com/LuisOt4vio/Neon-Pulse-Jogo.git
-cd Neon-Pulse-Jogo
+git clone https://github.com/LuisOt4vio/Ultimo-Pulso.git
+cd Ultimo-Pulso
 npm install
 npm run dev
 ```
