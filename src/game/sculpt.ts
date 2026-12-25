@@ -203,6 +203,35 @@ export class Clay {
     return this;
   }
 
+  /**
+   * Onde a reta de `from` a `to` encosta no que já foi esculpido e ainda não foi
+   * assado: para colar pontos, remendos e pregos na pele. Tudo no espaço do osso.
+   */
+  touch(bone: number, from: V3, to: V3): V3 {
+    const o = this.origins[bone],
+      at = (k: number): [number, number, number] => [
+        from[0] + (to[0] - from[0]) * k,
+        from[1] + (to[1] - from[1]) * k,
+        from[2] + (to[2] - from[2]) * k,
+      ],
+      inside = (k: number) => {
+        const [x, y, z] = at(k);
+        return this.field(this.shapes, x + o[0], y + o[1], z + o[2]) < 0;
+      };
+    for (let i = 1; i <= 48; i++) {
+      if (!inside(i / 48)) continue;
+      let a = (i - 1) / 48,
+        b = i / 48;
+      for (let n = 0; n < 7; n++) {
+        const m = (a + b) / 2;
+        if (inside(m)) b = m;
+        else a = m;
+      }
+      return at(b);
+    }
+    return to;
+  }
+
   private distance(s: Shape, x: number, y: number, z: number) {
     const n = s.n;
     if (!s.round) {

@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Statue } from "./carve";
+import { creatures } from "./creatures";
 import { ghouls } from "./ghoulBody";
 
 // Estoque de corpos esculpidos. A escultura roda numa thread à parte assim
@@ -97,8 +98,16 @@ const order = (name: Statue) => {
 };
 /** Malha da criatura (vazia até a escultura terminar). */
 export const statue = (name: Statue) => order(name).geo;
-/** Encomenda tudo de uma vez; resolve quando as peças estão prontas. */
-export const quarry = () =>
+/**
+ * Encomenda tudo; resolve quando as peças estão prontas. O Firewall do andar em
+ * que o jogo vai abrir passa na frente: ele não pode chegar atrasado.
+ */
+export const quarry = (floor = 0) =>
   Promise.all(
-    (["waif", "hound", ...ghouls] as const).map((name) => order(name).ready),
+    [
+      ...creatures.slice(Math.max(1, floor), Math.max(1, floor) + 1),
+      "waif" as const,
+      ...creatures.slice(1),
+      ...ghouls,
+    ].map((name) => order(name as Statue).ready),
   );

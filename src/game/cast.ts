@@ -1116,7 +1116,6 @@ export interface ArmLook {
   /** Só a mão, sem antebraço. */
   bare?: boolean;
 }
-export type Arm = ReturnType<typeof buildArm>;
 function buildArm(kit: Kit, look: ArmLook) {
   const root = kit.group(),
     side = kit.group(root);

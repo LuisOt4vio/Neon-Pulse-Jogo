@@ -3,8 +3,9 @@ import { CAPTURE, captureImpact, capturePulse } from "./game/capture";
 import { wounds } from "./game/maul";
 
 /**
- * Sangue na lente. As gotas são somadas num campo de altura: as próximas se
- * juntam como líquido, a borda sai redonda e o relevo dá o brilho molhado.
+ * Sangue na lente. O jorro sai do lado do golpe em línguas compridas que se
+ * partem em gotas; tudo é somado num campo de altura, e o relevo desse campo dá
+ * o corpo escuro, a borda fina e o ponto de luz molhado.
  */
 function splash(canvas: HTMLCanvasElement, floor: number) {
   const p = canvas.getContext("2d", { willReadFrequently: true });
@@ -14,68 +15,108 @@ function splash(canvas: HTMLCanvasElement, floor: number) {
   let seed = 7919 * (floor + 3);
   const r = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const drop = (x: number, y: number, size: number) => {
-    const x0 = Math.max(0, Math.floor(x - size)),
-      x1 = Math.min(w - 1, Math.ceil(x + size)),
-      y1 = Math.min(h - 1, Math.ceil(y + size));
-    for (let v = Math.max(0, Math.floor(y - size)); v <= y1; v++)
-      for (let u = x0; u <= x1; u++) {
-        const d = ((u - x) ** 2 + (v - y) ** 2) / (size * size);
+  // Gota esticada na direção (cx, cy): `long` vezes mais comprida que larga.
+  const drop = (
+    x: number,
+    y: number,
+    size: number,
+    long = 1,
+    cx = 1,
+    cy = 0,
+  ) => {
+    const reach = size * long,
+      x1 = Math.min(w - 1, Math.ceil(x + reach)),
+      y1 = Math.min(h - 1, Math.ceil(y + reach));
+    for (let v = Math.max(0, Math.floor(y - reach)); v <= y1; v++)
+      for (let u = Math.max(0, Math.floor(x - reach)); u <= x1; u++) {
+        const a = (u - x) * cx + (v - y) * cy,
+          b = (v - y) * cx - (u - x) * cy,
+          d = (a / reach) ** 2 + (b / size) ** 2;
         if (d < 1) field[v * w + u] += (1 - d) ** 2;
       }
   };
   // De que lado veio o golpe.
   const from = [0.35, 2.6, 1.6, 4.1, 0.4, 3.05, 2.2][floor];
-  for (let i = 0; i < 15; i++) {
-    const a = from + (r() - 0.5) * (i < 9 ? 1.7 : 6.2),
-      far = 0.43 + r() * 0.17,
-      x = w * (0.5 + Math.cos(a) * far),
-      y = h * (0.5 + Math.sin(a) * far),
-      size = h * (0.018 + 0.075 * r() ** 2);
-    for (let k = 0; k < 7; k++)
+  for (let i = 0; i < 30; i++) {
+    const main = i < 20,
+      a = from + (r() - 0.5) * (main ? 1.5 : 6.2),
+      cx = Math.cos(a),
+      cy = Math.sin(a),
+      far = 0.5 + r() * 0.13,
+      size = h * (main ? 0.007 + 0.021 * r() ** 2 : 0.005 + 0.009 * r()),
+      span = h * (main ? 0.1 + 0.26 * r() : 0.04 + 0.08 * r());
+    let x = w * (0.5 + cx * far),
+      y = h * (0.5 + cy * far),
+      sway = (r() - 0.5) * 0.3;
+    // A língua entra no quadro afinando, com nós onde o líquido engrossou.
+    const steps = 9 + Math.floor(r() * 6);
+    for (let k = 0; k < steps; k++) {
+      const u = k / steps,
+        lump = 0.65 + 0.75 * r(),
+        ux = cx * Math.cos(sway) - cy * Math.sin(sway),
+        uy = cy * Math.cos(sway) + cx * Math.sin(sway);
       drop(
-        x + (r() - 0.5) * size * 1.5,
-        y + (r() - 0.5) * size * 1.5,
-        size * (0.55 + r() * 0.75),
+        x,
+        y,
+        Math.max(1.3, size * lump * (1.25 - u)),
+        1.7 + 1.3 * r(),
+        ux,
+        uy,
       );
-    // Jorro para fora do golpe, cada vez mais fino.
-    const spray = a + (r() - 0.5) * 0.7;
-    for (let k = 1; k < 12; k++) {
-      const d = size * (0.7 + k * 0.42 * (0.6 + r()));
+      x -= (ux * span) / steps;
+      y -= (uy * span) / steps;
+      sway += (r() - 0.5) * 0.22;
+    }
+    // Na ponta ela se parte: respingos cada vez menores e mais longe.
+    for (let k = 0; k < 9; k++) {
+      const d = span * (0.05 + 0.5 * r() ** 1.6),
+        off = (r() - 0.5) * (0.3 + d / span);
       drop(
-        x - Math.cos(spray) * d + (r() - 0.5) * size * 0.5,
-        y - Math.sin(spray) * d + (r() - 0.5) * size * 0.5,
-        Math.max(1.6, size * (0.36 - k * 0.024) * (0.5 + r())),
+        x - (cx - cy * off) * d,
+        y - (cy + cx * off) * d,
+        Math.max(1.2, size * (0.42 - 0.3 * (d / span)) * (0.4 + r())),
+        1 + 1.4 * r(),
+        cx,
+        cy,
       );
     }
-    // Fio escorrendo, com a gota pesada na ponta.
-    if (size > h * 0.034) {
-      const run = size * (1.6 + r() * 3),
-        lane = x + (r() - 0.5) * size;
-      for (let d = 0; d < run; d += 2)
-        drop(lane + Math.sin(d * 0.07 + i) * 1.4, y + d, size * 0.2);
-      drop(lane + Math.sin(run * 0.07 + i) * 1.4, y + run, size * 0.3);
+    // Só as mais cheias escorrem: fio fino, torto, com a gota na ponta.
+    if (size > h * 0.015) {
+      const run = h * (0.07 + 0.2 * r()),
+        lane = x + (r() - 0.5) * size * 2;
+      let bend = 0;
+      for (let d = 0; d < run; d += 2.5) {
+        bend += (r() - 0.5) * 0.9;
+        drop(lane + bend, y + d, size * (0.24 - 0.1 * (d / run)), 1.8, 0, 1);
+      }
+      drop(lane + bend, y + run, size * 0.34, 1.5, 0, 1);
     }
   }
   const out = p.createImageData(w, h);
   for (let y = 1; y < h - 1; y++)
     for (let x = 1; x < w - 1; x++) {
       const n = y * w + x,
-        level = Math.min(1.6, field[n]);
-      if (level < 0.22) continue;
-      const edge = Math.min(1, (level - 0.22) / 0.16),
-        // Luz do alto à esquerda sobre o relevo.
-        slope =
-          field[n + 1] - field[n - 1] + 1.3 * (field[n + w] - field[n - w]),
-        shine =
-          Math.min(0.42, Math.max(0, slope * 3.2 - 0.32) ** 2) *
-          edge *
-          Math.max(0, Math.min(1, (level - 0.55) / 0.5)),
-        thick = Math.min(1, level);
-      out.data[n * 4] = Math.min(150, 74 - 40 * thick + shine * 90);
-      out.data[n * 4 + 1] = Math.min(70, 2 + shine * 46);
-      out.data[n * 4 + 2] = Math.min(70, 4 + shine * 48);
-      out.data[n * 4 + 3] = 255 * edge * (0.78 + 0.18 * thick);
+        level = field[n];
+      if (level < 0.16) continue;
+      // Relevo de gota: sobe depressa na beira e fica quase plano em cima.
+      const rise = 1 / (0.35 + level),
+        gx = (field[n + 1] - field[n - 1]) * rise * 4.2,
+        gy = (field[n + w] - field[n - w]) * rise * 4.2,
+        up = 1 / Math.sqrt(1 + gx * gx + gy * gy),
+        // Luz do alto à esquerda.
+        lit = Math.max(0, (0.42 * gx + 0.62 * gy + 0.66 * up) * up),
+        glint = lit > 0.9 ? ((lit - 0.9) / 0.1) ** 3 * (1 - up ** 6) : 0,
+        edge = Math.min(1, (level - 0.16) / 0.14),
+        thick = Math.min(1, level * 0.8),
+        // Fino ele é vermelho vivo; grosso, quase preto.
+        body = 1 - 0.72 * thick;
+      out.data[n * 4] = Math.min(
+        235,
+        18 + 88 * body * (0.35 + 0.65 * lit) + 190 * glint,
+      );
+      out.data[n * 4 + 1] = Math.min(190, 1 + 5 * body + 150 * glint);
+      out.data[n * 4 + 2] = Math.min(190, 2 + 6 * body + 145 * glint);
+      out.data[n * 4 + 3] = 255 * edge * (0.7 + 0.27 * thick);
     }
   p.putImageData(out, 0, 0);
 }

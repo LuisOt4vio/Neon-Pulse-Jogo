@@ -148,7 +148,8 @@ Por onde começar em `src/game`:
 - `recall.ts` e `recallSets.ts`: roteiro e encenação das memórias; `cabinSet.ts` é a cabine do elevador.
 - `props.ts`, `dressing.ts` e `lamps.ts`: objetos, marcas nas paredes e iluminação.
 - `badgePlan.ts`, `badgeStands.ts` e `badges.ts`: onde fica cada crachá, no que ele está preso e a mão de Kai.
-- `sculpt.ts`: a escultura dos corpos; `hound.ts` é o Interceptor e `waifBody.ts`, a criança.
+- `sculpt.ts`: a escultura dos corpos. O Sentinel está em `Corruption.ts` e `carcass.ts`; os outros Firewalls, cada um no seu arquivo (`hound.ts`, `warden.ts`, `mimic.ts`, `watcher.ts`, `reaper.ts` e `archon.ts`); a criança, em `waifBody.ts`.
+- `wield.ts` e `maul.ts`: as armas dos Firewalls e a cena de morte de cada um.
 
 ## Próximos passos
 

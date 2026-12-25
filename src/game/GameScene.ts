@@ -683,7 +683,7 @@ export class GameScene {
     this.view.add(this.badges.rig);
     this.scene.add(this.badges.group, this.probes.mesh, this.edge.mesh);
     this.scene.add(...this.haunting.roots);
-    void quarry();
+    void quarry(this.floor);
     this.resize();
     this.setup();
     this.configure();
@@ -876,7 +876,7 @@ export class GameScene {
     f.voiceAt = firstVoiceAt(this.time, f === this.hunters[0], Math.random());
     f.roarAt = 0;
     f.voiceTo = 0;
-    f.state.voice = 0;
+    f.state.voice = f.state.omen = 0;
     f.root.rotation.set(0, 0, 0);
     f.brain = mind();
     if (this.floor === 6) f.brain.nextPing = 2;
@@ -2682,6 +2682,15 @@ export class GameScene {
         this.ui.quiet,
         !!act,
       );
+      // Antes do pulso o corpo avisa: o peito do Warden se abre, a auréola do
+      // Arconte dispara. Depois assenta.
+      const warns =
+        (k === 2 || k === 6) && !flank && f.wait <= 0 && b.nextPing - t < 1.4;
+      f.state.omen = T.MathUtils.clamp(
+        f.state.omen + dt * (warns ? 0.75 : -1.3),
+        0,
+        1,
+      );
       if (!flank && f.wait <= 0) {
         if (k === 2 || k === 6) {
           if (t >= b.nextPing) {
@@ -3166,6 +3175,7 @@ export class GameScene {
     root.position.z += Math.cos(yaw) * ahead;
     const s = f.state;
     s.stunned = s.burst = s.sprint = false;
+    s.omen = 0;
     s.calm = calm;
     s.corridor = !calm;
     s.attack = calm ? -1 : act.attack;
@@ -3315,7 +3325,7 @@ export class GameScene {
           Math.sqrt(d2),
           f.turn,
         );
-        f.root.rotation.z = f.state.stunned ? 0.46 : 0;
+        f.root.rotation.z = f.state.stunned && !f.rooted ? 0.46 : 0;
         if (!f.state.stunned && !cut && d2 < 31 * 31) {
           f.opticalOrigin(this.opticOrigin);
           // Só um brilho curto no chão à frente dele; nada de feixe longo

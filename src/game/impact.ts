@@ -219,4 +219,3 @@ export function impact(own: <V extends { dispose(): void }>(v: V) => V) {
     },
   };
 }
-export type Impact = ReturnType<typeof impact>;

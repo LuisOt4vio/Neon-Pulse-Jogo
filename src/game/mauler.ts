@@ -141,8 +141,13 @@ export function brace(rig: Rig, pose: Maul, stage: Stage) {
     // O corpo inteiro vai junto: o rosto para onde o roteiro manda.
     head.updateWorldMatrix(true, false);
     spot.setFromMatrixPosition(head.matrixWorld);
-    onStage(stage, pose.face, goal).sub(spot);
-    root.position.addScaledVector(goal, pose.face.w);
+    onStage(stage, pose.face, goal).sub(spot).multiplyScalar(pose.face.w);
+    // Com os pés no chão quem desce é o corpo: as pernas dobram.
+    if (pose.planted) {
+      body.position.y += T.MathUtils.clamp(goal.y, -0.95, 0.02);
+      goal.y = 0;
+    }
+    root.position.add(goal);
     gaze(rig, pose, stage);
   }
   root.updateMatrixWorld(true);

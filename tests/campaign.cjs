@@ -285,7 +285,7 @@ async function pursuit() {
     for (let i = 0; i < 40 && g.ui.status === "play"; i++) step();
     check(g.ui.status === "capture", "captura");
     check(
-      g.ui.captureLead >= 0.55 && g.ui.captureLead <= 1.43,
+      g.ui.captureLead >= 0.5 && g.ui.captureLead <= 1.43,
       "espera da captura",
     );
     g.renderCapture(g.ui.captureLead + 0.5);
@@ -336,7 +336,13 @@ async function captureApproaches() {
       f.root.position.set(0, 1.52, 0);
       f.root.rotation.set(0, 0, 0);
       for (let i = 0; i < 80; i++) f.animate(50 + i * 0.05, 0, 4, 0);
-      f.root.traverse((o) => o !== f.root && turns.push(o.quaternion.clone()));
+      // Corrente e nervo arrastados têm peso próprio: caem de um jeito a cada vez.
+      f.root.traverse(
+        (o) =>
+          o !== f.root &&
+          o.name !== "solto" &&
+          turns.push(o.quaternion.clone()),
+      );
       return turns;
     };
     g.setup();
@@ -900,7 +906,7 @@ async function audioAssets(page) {
   );
   assert.equal(mix.timings.length, 2);
   // O grito sai no golpe do Sentinel e quando o Arconte abre a boca.
-  for (const [i, onset] of [0.62 + 0.56, 1.36 + 1.5].entries()) {
+  for (const [i, onset] of [0.62 + 0.56, 1.36 + 1.56].entries()) {
     const [delay, rate, detune] = mix.timings[i];
     assert.ok(Math.abs(delay - onset) < 0.04);
     assert.ok(rate > 0 && detune !== 0);

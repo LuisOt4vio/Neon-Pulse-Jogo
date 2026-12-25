@@ -1645,6 +1645,35 @@ export class AudioEngine {
           );
         this.hiss(1900, 0.14, 0.07, at, out);
         break;
+      case "chain":
+        // Elos correndo: tilintar irregular sobre um chiado curto.
+        for (let i = 0; i < 9; i++) {
+          const d = i * 0.019 + 0.007 * ((i * 7) % 3),
+            f = 1750 + ((i * 1213) % 1900);
+          this.tone(f, f * 0.94, 0.05, 0.035, "triangle", at + d, out);
+          this.hiss(3100 + ((i * 691) % 1700), 0.018, 0.13, at + d, out);
+        }
+        break;
+      case "rip":
+        // Pele descolando: rasgo úmido que sobe.
+        for (let i = 0; i < 9; i++)
+          this.hiss(
+            640 + i * 190,
+            0.034,
+            0.2 + 0.05 * (i % 3),
+            at + i * 0.017,
+            out,
+          );
+        this.burst(940, 190, 0.26, 0.34, at + 0.03, out);
+        break;
+      case "lock":
+        // Lingueta pesada: dois estalos de ferro e o corpo oco da porta.
+        [0, 0.055].forEach((d, i) => {
+          this.tone(410 - i * 130, 160, 0.06, 0.3, "square", at + d, out);
+          this.hiss(2300 - i * 700, 0.03, 0.5, at + d, out);
+        });
+        this.tone(112, 46, 0.42, 0.44, "sine", at + 0.05, out);
+        break;
       case "breath":
         this.hiss(820, 0.3, 0.2, at, out);
         this.hiss(1500, 0.22, 0.1, at + 0.05, out);

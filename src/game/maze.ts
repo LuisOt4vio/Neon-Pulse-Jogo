@@ -126,15 +126,6 @@ export const levels = [
     caught: "fechou a porta mais uma vez",
   },
 ];
-export const chapters = [
-  "WAKE UP",
-  "DEAD SIGNAL",
-  "DEAD SIGNAL",
-  "GHOSTS IN THE MACHINE",
-  "GHOSTS IN THE MACHINE",
-  "GHOSTS IN THE MACHINE",
-  "THE LAST PULSE",
-];
 export const sectors = [
   "Despertar",
   "Servidores",

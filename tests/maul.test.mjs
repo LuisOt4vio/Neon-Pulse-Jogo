@@ -75,3 +75,32 @@ test("Com movimento reduzido a câmera e o Firewall ficam parados", () => {
     }
   }
 });
+
+test("cada morte gira em torno do equipamento de quem mata", () => {
+  const near = (goal, cam) =>
+    Math.hypot(goal.x - cam.x, goal.y - cam.y, goal.z - cam.z);
+  // Warden: o gancho crava nela e as costelas terminam trancadas.
+  const hooked = maul(2, wounds[2] + 0.02, false);
+  assert.ok(hooked.tool.w === 1 && near(hooked.tool, hooked.cam) < 0.6);
+  assert.ok(maul(2, 1.5, false).gate > 0.9);
+  assert.ok(maul(2, CAPTURE.cut - 0.02, false).gate < 0.1);
+  // Mímico: tira a máscara com a tesoura aberta; ela fecha antes do corte.
+  assert.equal(maul(3, 1.2, false).mask, 0);
+  const bare = maul(3, 1.7, false);
+  assert.ok(bare.mask === 1 && bare.gate > 0.6 && bare.right.w === 1);
+  assert.ok(maul(3, CAPTURE.cut - 0.02, false).gate < 0.1);
+  // Vigia: um arpão de cada lado dela, e a pupila vira boca.
+  const pinned = maul(4, wounds[4], false);
+  assert.ok(pinned.left.w === 1 && pinned.right.w === 1);
+  assert.ok(
+    (pinned.left.x - pinned.cam.x) * (pinned.right.x - pinned.cam.x) < 0,
+  );
+  assert.ok(maul(4, CAPTURE.cut - 0.05, false).iris > 2.4);
+  // Ceifador: a cabeça chega ao piso e depois é erguida até os dentes.
+  assert.ok(maul(5, 1.3, false).cam.y < 0.3);
+  assert.ok(maul(5, CAPTURE.cut - 0.05, false).cam.y > 0.7);
+  // Arconte: a chave aponta para ela e gira depois de entrar.
+  const stabbed = maul(6, wounds[6], false);
+  assert.ok(stabbed.tool.w === 1 && stabbed.tool.z < 0 && stabbed.twist === 0);
+  assert.ok(maul(6, 1.5, false).twist > 1);
+});

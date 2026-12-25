@@ -1,6 +1,7 @@
 import * as T from "three";
 import { Clay, type Bead, type Tone, type V3 } from "./sculpt";
 import type { Spit } from "./carcass";
+import type { Beast, Beat, Rig } from "./beast";
 
 // Interceptor: um cão de caça montado com o que sobrou de cobaias. Corre
 // sobre braços e pernas humanos compridos demais, o crânio rasgou a pele do
@@ -27,30 +28,12 @@ const skin: Tone = { color: 0x38332a },
   // Olhos por igual, sem anel nem pupila: brasa acesa no fundo da órbita.
   ember: Tone = { color: 0xf0400f, channel: 1 };
 
-type SwayMaker = (
-  parent: T.Group,
-  at: [number, number, number],
-  x: number,
-  y: number,
-  z: number,
-  speed: number,
-  phase?: number,
-  walk?: number,
-) => T.Group;
-type Rig = {
-  body: T.Group;
-  head: T.Group;
-  jaw: T.Group;
-  tail: T.Group;
-  legs: T.Group[];
-  shins: T.Group[];
-  paws: T.Group[];
-  sway: SwayMaker;
-};
+/** Onde a cabeça se prende ao corpo. */
+export const HOUND_HEAD = [0, -0.25, 0.88] as const;
 /** Altura do piso no espaço de cada pata. */
 export const HOUND_SOLE = -0.105;
 
-export function hound(rig: Rig) {
+export function hound(rig: Rig): Beast {
   const { body, head, jaw, tail, legs, shins, paws, sway } = rig;
   const bones: T.Group[] = [],
     origins: V3[] = [],
@@ -563,7 +546,7 @@ export function hound(rig: Rig) {
 
   const rest = loin.position.y;
   /** Coluna, pescoço e rabo: o que dobra entre as articulações principais. */
-  function flex(t: number, phase: number, drive: number, hunt: number, snap: number, wind: number, voice: number) {
+  function flex({ t, phase, drive, hunt, snap, wind, voice }: Beat) {
     head.scale.setScalar(1.24);
     neck.rotation.x = head.rotation.x * 0.45;
     neck.rotation.y = head.rotation.y * 0.5;
@@ -589,5 +572,17 @@ export function hound(rig: Rig) {
       spineTail[i].rotation.x = 0.13 * Math.sin(lag * 0.7 + 1) + 0.13 * hunt + 0.08 * arch;
     }
   }
-  return { carve, bones, spit, flex };
+  const front = (i: 0 | 1) => ({
+    joints: [legs[i * 2], shins[i * 2]],
+    tip: paws[i * 2].position,
+    bend: new T.Vector3(i ? 1 : -1, 0.35, 0),
+  });
+  return {
+    carve,
+    bones,
+    spit,
+    limbs: { left: front(0), right: front(1) },
+    gaze: new T.Vector3(0, 0.008, 0.515),
+    flex,
+  };
 }

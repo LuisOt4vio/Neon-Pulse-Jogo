@@ -703,8 +703,5 @@ export function access(map: T.Texture) {
         t - opening >= lift.doorSpeed
       );
     },
-    isClosed(t: number) {
-      return Number.isFinite(closing) && t - closing >= lift.doorSpeed;
-    },
   };
 }
