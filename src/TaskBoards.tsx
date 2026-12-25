@@ -1,78 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Wires } from "./game/tasks";
+import { useEffect, useRef, useState } from "react";
 import { affected, type Breakers } from "./game/breakers";
-import { lampPalette, type Sequence } from "./game/sequence";
 import type { Valve } from "./game/valve";
-
-const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
-
-/** Fios: pontas numeradas à esquerda, terminais à direita, curvas ligadas. */
-export function WiresBoard({
-  wires,
-  onInput,
-}: {
-  wires: Wires;
-  onInput: (i: number, side: "left" | "right") => void;
-}) {
-  const n = wires.colors.length;
-  // Cor que cada terminal da direita espera.
-  const right = Array.from(
-    { length: n },
-    (_, j) => wires.colors[wires.order.indexOf(j)],
-  );
-  const row = (i: number) => ((i + 0.5) / n) * 100;
-  return (
-    <div className="wire-board">
-      <div className="wire-col">
-        {wires.colors.map((c, i) => (
-          <button
-            key={i}
-            type="button"
-            data-picked={wires.pick === i}
-            data-linked={wires.linked[i]}
-            style={{ "--wire": hex(c) } as CSSProperties}
-            onClick={() => onInput(i, "left")}
-            aria-label={`Fio ${i + 1}`}
-          >
-            <span>{i + 1}</span>
-          </button>
-        ))}
-      </div>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {wires.colors.map((c, i) =>
-          wires.linked[i] ? (
-            <path
-              key={i}
-              d={`M0 ${row(i)} C 45 ${row(i)}, 55 ${row(wires.order[i])}, 100 ${row(wires.order[i])}`}
-              stroke={hex(c)}
-            />
-          ) : wires.pick === i ? (
-            <path
-              key={i}
-              className="dangling"
-              d={`M0 ${row(i)} C 20 ${row(i)}, 30 ${row(i) + 9}, 40 ${row(i) + 12}`}
-              stroke={hex(c)}
-            />
-          ) : null,
-        )}
-      </svg>
-      <div className="wire-col">
-        {right.map((c, j) => (
-          <button
-            key={j}
-            type="button"
-            data-linked={wires.order.some((o, i) => o === j && wires.linked[i])}
-            style={{ "--wire": hex(c) } as CSSProperties}
-            onClick={() => onInput(j, "right")}
-            aria-label={`Terminal ${j + 1}`}
-          >
-            <span>{j + 1}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
+import type { Board } from "./game/taskRun";
 
 /** Disjuntores: lâmpada de vidro em cima, alavanca embaixo. */
 export function BreakersBoard({
@@ -115,56 +44,6 @@ export function BreakersBoard({
   );
 }
 
-const SHAPES = ["circle", "triangle", "square", "diamond"] as const;
-
-/** Sequenciador: quatro lâmpadas de vidro 2×2 com número e forma. */
-export function SequenceBoard({
-  sequence,
-  lit,
-  onInput,
-}: {
-  sequence: Sequence;
-  lit: number;
-  onInput: (i: number) => void;
-}) {
-  const showing = sequence.phase === "show";
-  const length = sequence.rounds[sequence.round] ?? sequence.pattern.length;
-  return (
-    <div className="sequence-board" data-phase={sequence.phase}>
-      <div className="lamps">
-        {lampPalette.map((c, i) => (
-          <button
-            key={i}
-            type="button"
-            data-lit={lit === i}
-            data-shape={SHAPES[i]}
-            disabled={showing}
-            style={{ "--lamp": hex(c) } as CSSProperties}
-            onClick={() => onInput(i)}
-            aria-label={`Lâmpada ${i + 1}`}
-          >
-            <i aria-hidden="true" />
-            <span>{i + 1}</span>
-          </button>
-        ))}
-      </div>
-      <div className="sequence-readout" role="status">
-        <b>
-          {showing ? "Olhe" : sequence.phase === "done" ? "Certo" : "Repita"}
-        </b>
-        <span className="steps" aria-label={`${sequence.input} de ${length}`}>
-          {Array.from({ length }, (_, k) => (
-            <i key={k} data-on={!showing && k < sequence.input} />
-          ))}
-        </span>
-        <small>
-          {sequence.round + 1}ª de {sequence.rounds.length}
-        </small>
-      </div>
-    </div>
-  );
-}
-
 // Manômetro: 240° de escala, de −120° a +120°.
 const SWEEP = 240;
 const angle = (p: number) => -SWEEP / 2 + SWEEP * Math.min(1, Math.max(0, p));
@@ -183,7 +62,7 @@ export function ValveBoard({
   onHold,
 }: {
   valve: Valve;
-  live: () => { pressure: number } | null;
+  live: () => { board: Board };
   onHold: (on: boolean) => void;
 }) {
   const needle = useRef<SVGGElement>(null);
@@ -191,7 +70,8 @@ export function ValveBoard({
   useEffect(() => {
     let frame = 0;
     const draw = () => {
-      const p = live()?.pressure ?? 0;
+      const { board } = live(),
+        p = board.kind === "valve" ? board.valve.p : 0;
       needle.current?.setAttribute(
         "transform",
         `rotate(${angle(p) + Math.sin(performance.now() / 37) * p * 1.6} 50 50)`,

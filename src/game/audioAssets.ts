@@ -113,6 +113,8 @@ const segments: Record<Asset, readonly Segment[]> = {
     [0.375, 1.36, 0.235],
     [1.46, 1.28, 0.235],
     [2.53, 1.37, 0.235],
+    // O grito inteiro, do ataque ao fim gravado: é o do bote nos corredores.
+    [0.25, 3.92, 0.235],
   ],
   // O arquivo repete cada som duas vezes; fica uma cópia de cada. Cada
   // recorte começa 30 ms antes do ataque e termina quando o som some; os

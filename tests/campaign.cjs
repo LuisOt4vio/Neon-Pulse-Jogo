@@ -5,8 +5,7 @@ const assert = require("node:assert/strict");
 async function campaign(expected) {
   const g = window.testGame;
   const m = await import(window.mazeURL);
-  const { affected } = await import("/src/game/breakers.ts");
-  const { RELAY_GOAL } = await import("/src/game/taskRun.ts");
+  const { solveBoard } = await import("/tests/taskSolver.mjs");
   const check = (ok, what) => {
     if (!ok) throw Error(expected + " / andar " + (g.floor + 1) + " / " + what);
   };
@@ -80,68 +79,66 @@ async function campaign(expected) {
     }
     for (const code of [...held]) hold(code, false);
   }
-  function solveBoard() {
-    const board = () => g.ui.panel.board;
-    for (let guard = 0; guard < 40; guard++) {
-      if (g.ui.liftCode || g.ui.task !== "board") return;
-      if (g.ui.taskGoal === RELAY_GOAL) return;
-      const b = board();
-      if (b.kind === "wires") {
-        const w = b.wires;
-        for (let i = 0; i < w.colors.length; i++) {
-          press("Digit" + (i + 1));
-          press("Digit" + (w.order[i] + 1));
-        }
-      } else if (b.kind === "breakers") {
-        const on = b.breakers.on,
-          count = on.length;
-        for (let mask = 0; mask < 1 << count; mask++) {
-          const t = on.slice();
-          for (let i = 0; i < count; i++)
-            if (mask & (1 << i))
-              for (const j of affected(count, i)) t[j] = !t[j];
-          if (!t.every(Boolean)) continue;
-          for (let i = 0; i < count; i++)
-            if (mask & (1 << i)) press("Digit" + (i + 1));
-          break;
-        }
-      } else if (b.kind === "sequence") {
-        for (let j = 0; j < 400 && board().sequence?.phase === "show"; j++)
-          tick(1 / 60);
-        const s = board().sequence;
-        if (s?.phase !== "input") continue;
-        for (let j = 0; j < s.rounds[s.round]; j++)
-          press("Digit" + (s.pattern[j] + 1));
-      } else if (b.kind === "valve") {
-        const v = b.valve;
-        key("Space");
-        for (
-          let j = 0;
-          j < 2000 && g.taskLive().pressure < v.bands[v.gauge];
-          j++
-        )
-          tick(1 / 240);
-        up("Space");
-        tick(1 / 240);
-      }
-    }
-  }
-  // Caixa(s) do andar até sair o código do elevador.
-  function floorTask() {
-    for (let box = 0; box < 2 && !g.ui.liftCode; box++) {
-      if (g.ui.task) waitClose("painel da caixa A");
-      walk(g.target);
-      approach(g.stations[g.run.station].spot);
-      check(g.ui.nearTask, "perto da caixa " + "AB"[box]);
+  // As caixas se resolvem só com o teclado, como no teste de lógica.
+  const held = new Set();
+  const hold = (code, on) => {
+    if (on === held.has(code)) return;
+    if (on) key(code);
+    else up(code);
+    held[on ? "add" : "delete"](code);
+  };
+  const io = {
+    board: () => g.taskBoard().board,
+    done: () => g.run.done[g.run.current],
+    digit: (n) => press("Digit" + n),
+    tap: () => press("Space"),
+    hold: (on) => hold("Space", on),
+    axis(x, y) {
+      hold("ArrowRight", x > 0);
+      hold("ArrowLeft", x < 0);
+      hold("ArrowDown", y > 0);
+      hold("ArrowUp", y < 0);
+    },
+    arrow: (dx, dy) =>
+      press(
+        dx > 0
+          ? "ArrowRight"
+          : dx < 0
+            ? "ArrowLeft"
+            : dy > 0
+              ? "ArrowDown"
+              : "ArrowUp",
+      ),
+    tick,
+    now: () => g.time,
+  };
+  // Todas as caixas do andar, até o código do elevador ficar inteiro.
+  function floorTasks() {
+    const boxes = g.run.plan.length;
+    check(boxes >= 3 && g.ui.tasks.lit.length === boxes, "caixas acesas");
+    for (let box = 0; box < boxes; box++) {
+      const { cell, spot, group } = g.stations[box],
+        { kind } = g.run.plan[box];
+      check(group.visible && !g.ui.liftCode, "código só no fim");
+      walk(cell);
+      approach(spot);
+      check(g.ui.nearTask, "perto da caixa " + kind);
       key("KeyE");
-      check(g.ui.task === "board" && g.ui.panel, "painel da caixa");
-      solveBoard();
+      check(g.ui.task === "board" && g.ui.panel, "painel " + kind);
+      solveBoard(io);
+      check(io.done() && g.ui.tasks.ready === box + 1, "resolver " + kind);
+      check(
+        g.ui.codeNotes.length === 4 &&
+          g.ui.codeNotes.includes("–") === box < boxes - 1,
+        "pedaço do código em " + kind,
+      );
+      waitClose("painel " + kind);
+      check(!g.ui.nearTask, "caixa pronta não reabre");
     }
     check(
       /^\d{4}$/.test(g.ui.liftCode) && g.ui.objective === "gate",
       "código do elevador",
     );
-    waitClose("painel resolvido");
   }
   for (let n = 0; n < m.levels.length; n++) {
     check(g.floor === n && !g.ui.reinforced && g.hunters[1].next < 0, "início");
@@ -184,7 +181,7 @@ async function campaign(expected) {
         "memória salva por sintonia",
       );
       waitClose("sintonia");
-      key("KeyE");
+      press("KeyE");
       check(!g.ui.task, "memória salva não reabre");
     } else if (expected === "silent_reset" && n < 2) {
       walk(m.records[n].id);
@@ -197,17 +194,24 @@ async function campaign(expected) {
       [...g.remaining].every((id) => g.badges.spot(id)),
       "todo crachá preso em algum lugar",
     );
-    for (const id of [...g.remaining]) if (g.remaining.has(id)) walk(id);
+    for (const id of [...g.remaining]) {
+      const left = g.remaining.size,
+        spot = g.badges.spot(id);
+      walk(id);
+      check(g.remaining.size === left, "passar perto não pega o crachá");
+      g.yaw = Math.atan2(g.pos.x - spot.x, g.pos.z - spot.z);
+      tick(1 / 60);
+      check(g.ui.nearBadge, "crachá ao alcance");
+      press("KeyE");
+      check(g.remaining.size === left - 1, "E pega o crachá");
+    }
     check(g.badges.grab, "a mão da Kai pega o crachá");
     check(
-      g.ui.reinforced &&
-        g.hunters[1].next >= 0 &&
-        g.ui.objective === "key" &&
-        g.stations[0].group.visible,
-      "reforço e caixa da task",
+      g.ui.reinforced && g.hunters[1].next >= 0 && g.ui.objective === "key",
+      "reforço e todos os crachás",
     );
     g.render();
-    floorTask();
+    floorTasks();
     check(n < m.levels.length - 1 || g.ui.act === 2, "ato 2 no último andar");
     walk(m.center);
     for (let j = 0; j < 10; j++) tick(0.05);
@@ -796,7 +800,7 @@ async function audioAssets(page) {
           (clip) =>
             clip.buffer.duration < 0.1 && clip.buffer.numberOfChannels === 1,
         ) &&
-      calmLimit.length === 3 &&
+      calmLimit.length === 4 &&
       calmLimit.every((clip) => clip.gain < 0.7 && clip.buffer.duration > 1.2);
     audio.voice();
     audio.resetRoomAudio();

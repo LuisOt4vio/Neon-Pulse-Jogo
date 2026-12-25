@@ -4,6 +4,7 @@ import * as maze from "../src/game/maze.ts";
 import {
   badgePlan,
   mounts,
+  inReach,
   nextFace,
   dealFaces,
   FACES,
@@ -107,4 +108,14 @@ test("A mão vai, agarra e guarda sem saltos", () => {
     assert.ok(last.done && last.stow === 1);
   }
   assert.ok(GRAB.any < 0.9, "a pega comum não pode atrapalhar a fuga");
+});
+
+test("Só dá para pegar o que está perto e não está às costas", () => {
+  // Kai olha para -Z com yaw 0; +X é a direita dela.
+  assert.ok(inReach(0, -1.8, 0), "na frente");
+  assert.ok(inReach(1.7, 0, 0), "na parede ao lado, correndo pelo corredor");
+  assert.ok(!inReach(0, -2.6, 0), "longe demais");
+  assert.ok(!inReach(0, 1.9, 0), "atrás dela");
+  assert.ok(inReach(0, 1, 0), "encostado nela, mesmo atrás");
+  assert.ok(inReach(0, 1.9, Math.PI), "ela se virou");
 });

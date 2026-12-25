@@ -7,7 +7,7 @@ import { shots, type IntroClock } from "./game/prologue";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 /** Tomada em que a tela fica preta e o sistema troca de sessão. */
-const SWAP = 4;
+const SWAP = 5;
 
 /**
  * Sobreposição da abertura. A imagem é o próprio jogo em 3D, atrás; aqui ficam

@@ -1,67 +1,28 @@
 import * as T from "three";
-import { hide } from "./Forge";
 import { statue } from "./quarry";
 import { clothe } from "./sculpt";
+import { bend, spirit, type Figure, type Haunt } from "./spirit";
 import { waifBones } from "./waifBody";
-
-/** O que uma aparição está fazendo neste quadro. */
-export type Haunt = {
-  /** Segundos desde que surgiu. */
-  age: number;
-  /** Distância já percorrida; parada, 0. */
-  travel: number;
-  /** 0 parada, 1 correndo. */
-  run: number;
-  /** Ângulo da cabeça até o jogador, relativo ao corpo. */
-  gaze: number;
-  /** 0 imóvel, 1 cabeça tombada e boca aberta. */
-  gape: number;
-  /** 0–1: espasmo de sumiço. */
-  fit: number;
-  /** 0 invisível, 1 inteira; no meio, falha como sinal ruim. */
-  fade: number;
-  /** Brilho pálido próprio. */
-  pale: number;
-  calm: boolean;
-};
 
 const STRIDE = 1.9,
   THIGH = 0.25,
   SHIN = 0.265;
 export const WAIF_HEIGHT = 1.2;
 
-export function waif() {
+/** A menina do coelho. */
+export function waif(): Figure {
   const root = new T.Group(),
     rig = waifBones(),
-    { material, pulse } = hide(0x4b5a63),
-    fade = { value: 1 },
-    glow = { value: 0.2 };
-  const compile = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    compile.call(material, shader, renderer);
-    shader.uniforms.npFade = fade;
-    shader.uniforms.npPale = glow;
-    shader.fragmentShader =
-      "uniform float npFade; uniform float npPale;\n" +
-      shader.fragmentShader
-        .replace(
-          "#include <clipping_planes_fragment>",
-          "#include <clipping_planes_fragment>\n if (npFade < 1. && npHash(floor(gl_FragCoord.xy * vec2(.34, .5))) >= npFade) discard;",
-        )
-        // Palidez própria, fria: ela se destaca do corredor mesmo no breu.
-        .replace(
-          "#include <opaque_fragment>",
-          "outgoingLight += (diffuseColor.rgb * vec3(.82, .95, 1.1) * (.55 + .45 * normal.y) + vec3(.012, .017, .022) * npRim) * npPale;\n #include <opaque_fragment>",
-        )
-        .replace("if (npChannel > -0.5) fogFactor *= .28;", "fogFactor *= npChannel > -0.5 ? .28 : .6;");
-  };
-  // O three separa programas pelo texto desta função: sem uma chave própria, a
-  // criança e os Firewalls dividiriam o mesmo shader.
-  material.customProgramCacheKey = () => "waif";
+    skin = spirit(0x4b5a63),
+    { pulse } = skin,
+    face = new T.Object3D(),
+    at = new T.Vector3();
   root.add(rig.pelvis);
-  const mesh = clothe(root, rig.all, statue("waif"), material);
+  const mesh = clothe(root, rig.all, statue("waif"), skin.material);
   mesh.castShadow = true;
   root.visible = false;
+  face.position.set(0, 0.08, 0.09);
+  rig.head.add(face);
 
   function pose(h: Haunt) {
     const { run, calm } = h,
@@ -71,9 +32,10 @@ export function waif() {
       fit = calm ? 0 : h.fit,
       jerk = fit * Math.sin(t * 97),
       sway = calm ? 0 : Math.sin(t * 1.3);
-    fade.value = h.fade;
-    glow.value = h.pale;
-    pulse[0] = 0.75 + 0.5 * h.gape;
+    const lunge = h.lunge ?? 0;
+    skin.fade.value = h.fade;
+    skin.pale.value = h.pale;
+    pulse[0] = 0.75 + 0.5 * h.gape + 0.8 * lunge;
     // Pernas: o joelho dobra quando a coxa vem para a frente. O quadril desce
     // até o pé de apoio tocar o chão, então nada flutua nem afunda.
     let low = 0;
@@ -109,11 +71,11 @@ export function waif() {
     rig.head.rotation.set(
       0.16 * still - 0.1 * run + 0.06 * run * Math.cos(2 * p) - 0.2 * h.gape + 0.3 * fit * Math.sin(t * 71),
       h.gaze * 0.58 + 0.34 * run * Math.sin(p) * 0.5,
-      0.1 * still * (1 - h.gape) + 0.92 * h.gape + loll + 0.24 * run + 0.55 * jerk,
+      0.1 * still * (1 - h.gape) + 0.92 * h.gape * (1 - lunge) + loll + 0.24 * run + 0.55 * jerk,
     );
-    const open = Math.min(1, h.gape + 0.55 * run + fit);
-    rig.jaw.rotation.x = 0.1 + 0.5 * open;
-    rig.jaw.position.y = 0.055 - 0.022 * open;
+    const open = Math.min(1, h.gape + 0.55 * run + fit + lunge);
+    rig.jaw.rotation.x = 0.1 + (0.5 + 0.22 * lunge) * open;
+    rig.jaw.position.y = 0.055 - (0.022 + 0.014 * lunge) * open;
     // Braço esquerdo à frente, tateando; o direito vai arrastado com o coelho.
     rig.armL.rotation.set(
       run * (-0.95 + 0.42 * Math.sin(p)) + still * 0.03,
@@ -154,6 +116,18 @@ export function waif() {
       );
     }
     rig.hairF.rotation.set(-0.1 * run * Math.sin(2 * p), 0, -rig.head.rotation.z * 0.45);
+    if (!lunge) return;
+    // O bote: os bracinhos vêm dos lados e agarram a câmera.
+    root.updateMatrixWorld(true);
+    root.worldToLocal(face.getWorldPosition(at));
+    const claw = calm ? 0 : Math.sin(t * 43) * 0.01;
+    for (const [s, arm, fore, hand] of [
+      [1, rig.armL, rig.foreL, rig.handL],
+      [-1, rig.armR, rig.foreR, rig.handR],
+    ] as const) {
+      bend(root, arm, fore, hand, [at.x + s * (0.4 - 0.2 * lunge), at.y - 0.2 + 0.1 * lunge + claw * s, at.z + 0.2 * lunge], [s, -0.6, -0.2]);
+      hand.rotation.set(-0.8 * lunge, 0, s * 0.3);
+    }
   }
-  return { root, pose };
+  return { root, pose, face, stride: STRIDE, ink: skin.ink, front: skin.front };
 }

@@ -16,7 +16,7 @@ import { CAPTURE, captureImpact, capturePulse } from "./capture";
 import { blows, type Blow } from "./maul";
 import { finish, type SoundPrefs } from "./soundOutput";
 import { loudness, type SoundChannel } from "./settings";
-import type { ApparitionKind } from "./horror";
+import { SCREAM, screamGain, type Body } from "./haunts";
 
 type Ambience = "room" | "hunt" | "escape";
 type PlayingClip = { source: AudioBufferSourceNode; gain: GainNode };
@@ -35,6 +35,25 @@ export type RoomSound = {
   distance: number;
   pan: number;
   blocked: boolean;
+};
+/** Como a figura pisa: pé descalço, bota ou unha no metal do teto. */
+export type Tread = "bare" | "boot" | "nail";
+/** O que ela faz ouvir além dos passos. */
+export type Cry =
+  | "child"
+  | "rush"
+  | "crack"
+  | "scrape"
+  | "breath"
+  | "gasp"
+  | "giggle";
+/** Som de uma assombração: anda junto com ela enquanto ela existir. */
+export type Presence = {
+  /** Lado (-1 a 1), volume e quanto a parede abafa (Hz). */
+  place(pan: number, gain: number, cutoff: number): void;
+  tread(kind: Tread, amount?: number): void;
+  say(kind: Cry, at?: number): void;
+  leave(fade?: number): void;
 };
 type RoomProbe = (activeCell?: number) => RoomSound | undefined;
 
@@ -488,7 +507,7 @@ export class AudioEngine {
   introCue(shot: number) {
     const now = this.c.currentTime;
     this.wind.gain.setTargetAtTime(
-      [0.2, 0.24, 0.3, 0.16, 0, 0.1][shot] ?? 0,
+      [0.2, 0.24, 0.3, 0.3, 0.16, 0, 0.1][shot] ?? 0,
       now,
       0.08,
     );
@@ -499,12 +518,12 @@ export class AudioEngine {
     this.stopScore();
     this.near.gain.setTargetAtTime(0, now, 0.02);
     this.dread.gain.setTargetAtTime(
-      [0.16, 0.18, 0.2, 0.24, 0, 0.05][shot] ?? 0,
+      [0.16, 0.18, 0.2, 0.2, 0.24, 0, 0.05][shot] ?? 0,
       now,
-      shot === 4 ? 0.02 : 0.3,
+      shot === 5 ? 0.02 : 0.3,
     );
     if (shot === 0) this.tone(92, 38, 1.5, 0.37);
-    if (shot === 4) this.quietLoops();
+    if (shot === 5) this.quietLoops();
   }
   /** Cama sonora de uma memória; -1 devolve o silêncio da cabine. */
   recallBed(floor: number) {
@@ -739,11 +758,70 @@ export class AudioEngine {
       this.hiss(820, 0.34, 0.12);
     }
   }
-  /** Lâmpada do sequenciador: um tom por cor. */
-  lamp(i: number) {
-    const f = [262, 330, 392, 494][i % 4];
-    this.tone(f, f, 0.32, 0.16, "triangle");
-    this.tone(f * 2, f * 2, 0.18, 0.04, "sine", 0.01);
+  /** Uma caixa do andar ganhou energia: relé, lâmpada falhando, bipe. */
+  powerUp() {
+    this.hiss(1500, 0.05, 0.36);
+    this.tone(190, 118, 0.07, 0.2, "square");
+    for (const at of [0.13, 0.21, 0.26, 0.37]) this.hiss(6200, 0.016, 0.22, at);
+    this.tone(910, 905, 0.13, 0.06, "sine", 0.46);
+    this.tone(910, 905, 0.18, 0.06, "sine", 0.66);
+  }
+  /** Plugue ou fusível entrando no encaixe. */
+  plug() {
+    this.hiss(2300, 0.035, 0.3);
+    this.tone(310, 190, 0.05, 0.16, "square", 0.02);
+    this.hiss(5400, 0.03, 0.26, 0.055);
+    this.tone(1450, 1180, 0.03, 0.05, "triangle", 0.055);
+  }
+  /** Um cano girando na rosca, seco. */
+  wrench() {
+    const f = 520 + Math.random() * 130;
+    this.tone(f, f * 0.74, 0.085, 0.05, "sawtooth");
+    this.hiss(3100, 0.07, 0.1);
+    this.tone(265, 205, 0.06, 0.2, "triangle", 0.085);
+    this.hiss(1300, 0.04, 0.24, 0.085);
+  }
+  /** Um dente da catraca do gerador. */
+  ratchet(speed: number) {
+    const f = 760 + 190 * speed;
+    this.hiss(2600 + 500 * speed, 0.016, 0.2);
+    this.tone(f, f * 0.7, 0.02, 0.06, "square");
+  }
+  /** A marcha do gerador entra com um tranco. */
+  gearShift() {
+    this.tone(170, 88, 0.12, 0.34, "triangle");
+    this.hiss(820, 0.1, 0.34);
+    this.hiss(3600, 0.05, 0.2, 0.09);
+  }
+  /** Coisa molhada saindo do meio dos dentes. */
+  squelch() {
+    for (let i = 0; i < 5; i++)
+      this.hiss(420 + Math.random() * 900, 0.03 + i * 0.006, 0.3, i * 0.034);
+    this.tone(330, 105, 0.13, 0.17, "sine", 0.07);
+    this.tone(520, 1080, 0.045, 0.14, "sine", 0.21);
+    this.hiss(700, 0.07, 0.22, 0.36);
+  }
+  /** Coração no pote: batida fraca, ou cheia quando leva o choque. */
+  heartbeat(strong: boolean) {
+    const g = strong ? 0.46 : 0.17;
+    if (strong) {
+      this.hiss(5200, 0.045, 0.34);
+      this.tone(1900, 500, 0.05, 0.07, "sawtooth");
+    }
+    this.tone(96, 50, 0.1, g, "sine");
+    this.hiss(260, 0.06, g * 0.5);
+    this.tone(118, 62, 0.08, g * 0.7, "sine", 0.17);
+  }
+  /** O coração falhou uma batida. */
+  flatline() {
+    this.tone(780, 780, 0.3, 0.055, "square");
+  }
+  /** A corrente está vindo pelos cabos: estalos cada vez mais juntos. */
+  surge() {
+    for (let i = 0, at = 0; i < 9; i++) {
+      this.hiss(5600 + i * 240, 0.018, 0.1 + i * 0.03, at);
+      at += 0.16 - i * 0.014;
+    }
   }
   /** Tique da válvula, subindo com a pressão. */
   pressure(level: number) {
@@ -821,161 +899,280 @@ export class AudioEngine {
     this.hiss(3300, d * 0.88, 0.055, 0, this.scareOut);
     this.tone(64, 30, 0.2, 0.19, "sine", Math.max(0, d - 0.14), this.scareOut);
   }
-  // Susto rápido e não letal: corta o grito em menos de meio segundo, com peso
-  // grave e ruído por cima. Vai direto ao master (respeita mudo/volume) e não
-  // interrompe a trilha nem a ambiência.
-  jumpscare(variant = 0) {
+  /**
+   * O bote. O corredor cala junto com a luz, o grito entra quando o rosto
+   * entra, e termina no eco: `screamGain` é a mesma curva que os testes
+   * conferem, então não há corte em lugar nenhum.
+   */
+  strike(body: Body, calm = false) {
     if (this.c.state === "closed") return;
-    const c = this.c;
-    const clips = this.assets.get("scare");
-    const clip = clips?.length ? clips[variant % clips.length] : undefined;
-    const rate = 0.88 + Math.random() * 0.26;
-    const cents = (Math.random() - 0.5) * 220;
-    const length = 0.4 + Math.random() * 0.2;
-    if (clip) {
-      const grit = c.createWaveShaper(),
-        send = c.createGain();
-      const amount = 1.8;
-      grit.curve = Float32Array.from(
-        { length: 257 },
-        (_, i) => Math.tanh((i / 128 - 1) * amount) / Math.tanh(amount),
-      );
-      send.gain.value = 0.82;
-      grit.connect(send).connect(this.scareOut);
-      this.playClip(clip, 0.76, rate, 0, grit, cents, length, [0.006, 0.14]);
-      this.later(
-        () => {
-          grit.disconnect();
-          send.disconnect();
-        },
-        (length + 0.35) * 1000,
-      );
-    } else {
-      let buffer = this.shrieks.get(variant);
-      if (!buffer) {
-        buffer = scream(c, variant);
-        this.shrieks.set(variant, buffer);
-      }
-      this.playClip(
-        { buffer, gain: 0.62 },
-        1,
-        rate,
-        0,
-        this.scareOut,
-        0,
-        length,
-        [0.006, 0.16],
-      );
-    }
-    this.tone(
-      132 + (variant % 4) * 11,
-      32,
-      0.34,
-      0.32,
-      "triangle",
-      0,
-      this.scareOut,
-    );
-    this.burst(2500, 160, 0.24, 0.22, 0, this.scareOut);
-    this.hiss(3100, 0.1, 0.16, 0, this.scareOut);
-  }
-  // Passagem de criança ou vulto: o som atravessa o estéreo junto com a figura.
-  apparition(kind: ApparitionKind, side: number, duration = 1.1) {
-    if (this.c.state === "closed") return;
+    this.hushStrike(0.05);
     const c = this.c,
-      t = c.currentTime;
-    const start = Math.max(-1, Math.min(1, side)),
-      end = -start;
-    const pan = c.createStereoPanner(),
-      bus = c.createGain();
-    pan.pan.setValueAtTime(start, t);
-    pan.pan.linearRampToValueAtTime(end, t + Math.max(0.2, duration));
-    bus.gain.value = 0.9;
-    pan.connect(bus).connect(this.monsterOut);
+      now = c.currentTime,
+      t = now + (calm ? 0.02 : SCREAM.start);
+    // Silêncio antes do golpe; o resto do som volta aos poucos.
+    const room = this.atmosphere.gain;
+    room.setTargetAtTime(calm ? 0.5 : 0.04, now, 0.02);
+    room.setTargetAtTime(1, t + SCREAM.hold + 0.9, 0.9);
+    const grit = c.createWaveShaper(),
+      out = c.createGain(),
+      dull = c.createBiquadFilter(),
+      gone = c.createGain(),
+      echo = c.createDelay(0.4),
+      back = c.createGain(),
+      far = c.createBiquadFilter(),
+      wet = c.createGain();
+    const drive = calm ? 0.8 : 1.7;
+    grit.curve = Float32Array.from(
+      { length: 257 },
+      (_, i) => Math.tanh((i / 128 - 1) * drive) / Math.tanh(drive),
+    );
+    const steps = 170,
+      loud = calm ? 0.34 : 0.82;
+    out.gain.setValueAtTime(0, now);
+    out.gain.setValueCurveAtTime(
+      Float32Array.from(
+        { length: steps + 1 },
+        (_, i) => loud * screamGain((i / steps) * SCREAM.end),
+      ),
+      t,
+      SCREAM.end,
+    );
+    // Ele se afasta: primeiro somem os agudos, depois o resto.
+    dull.type = "lowpass";
+    dull.Q.value = 0.4;
+    dull.frequency.setValueAtTime(calm ? 2600 : 15000, t + SCREAM.hold);
+    dull.frequency.exponentialRampToValueAtTime(620, t + SCREAM.hold + 1.6);
+    echo.delayTime.value = 0.127;
+    back.gain.value = 0.46;
+    far.type = "lowpass";
+    far.frequency.value = 1500;
+    wet.gain.value = 0.34;
+    grit.connect(out).connect(dull).connect(gone).connect(this.scareOut);
+    dull.connect(echo).connect(far).connect(wet).connect(gone);
+    far.connect(back).connect(echo);
+    this.striking = gone;
+    const nodes = [grit, out, dull, gone, echo, back, far, wet];
     this.later(
       () => {
-        pan.disconnect();
-        bus.disconnect();
+        for (const node of nodes) node.disconnect();
+        if (this.striking === gone) this.striking = undefined;
       },
-      (duration + 0.9) * 1000,
+      (SCREAM.end + 1.4) * 1000,
     );
-    if (kind === "child") {
-      const steps = this.assets.get("steps");
-      const split = steps?.length ? Math.max(1, steps.length - 5) : 0;
-      for (let i = 0; i < 8; i++) {
-        const delay = i * 0.105 + Math.random() * 0.025;
-        if (steps?.length) {
-          const clip = steps[this.stepIndex++ % split];
-          this.playClip(clip, 0.34, 1.42 + Math.random() * 0.24, delay, pan);
-        } else {
-          this.hiss(720, 0.06, 0.1, delay, pan);
-          this.tone(180, 90, 0.06, 0.09, "sine", delay, pan);
+    const scares = this.assets.get("scare"),
+      whole = scares?.[scares.length - 1],
+      rate = 0.95 + Math.random() * 0.1;
+    if (whole)
+      this.playClip(whole, 0.8, rate, t - now, grit, 0, Infinity, [0.006, 0.1]);
+    else {
+      let buffer = this.shrieks.get(0);
+      if (!buffer) {
+        buffer = scream(c, 0);
+        this.shrieks.set(0, buffer);
+      }
+      this.playClip({ buffer, gain: 0.62 }, 1, rate, t - now, grit);
+    }
+    // A voz de quem deu o bote, por baixo do grito.
+    const [clip, pitch] = (
+      {
+        girl: [9, 1.32],
+        husk: [10, 1.04],
+        hooded: [16, 1.1],
+        doctor: [11, 0.86],
+        double: [14, 1.18],
+      } as const
+    )[body];
+    const own = this.assets.get("monster")?.[clip];
+    if (own)
+      this.playClip(own, 0.62, pitch, t - now + 0.03, grit, 0, Infinity, [
+        0.02, 0.2,
+      ]);
+    if (calm) return;
+    // O golpe cai quando o rosto chega na lente, 0,15 s depois da luz.
+    const hit = t - now + 0.15;
+    this.tone(138, 31, 0.36, 0.36, "triangle", hit, this.scareOut);
+    this.burst(2500, 160, 0.26, 0.26, hit, this.scareOut);
+    this.hiss(3100, 0.1, 0.18, hit, this.scareOut);
+    // No escuro, depois: o coração dela e o ar que faltou.
+    const beat = this.assets.get("heart")?.[0],
+      air = this.assets.get("breath")?.[0];
+    for (const [at, amount] of [
+      [1.32, 0.62],
+      [1.9, 0.5],
+      [2.55, 0.36],
+    ])
+      if (beat) this.playClip(beat, amount, 1.12, at, this.bodyOut);
+      else this.tone(74, 40, 0.2, 0.3 * amount, "sine", at, this.bodyOut);
+    if (air) this.playClip(air, 0.5, 1.08, 1.5, this.bodyOut, 0, 2.2, [0.12, 1]);
+  }
+  private striking?: GainNode;
+  /** Interrompe o bote (captura, elevador, terminal) sem estalo. */
+  hushStrike(fade = 0.2) {
+    const { striking } = this;
+    if (!striking || this.c.state === "closed") return;
+    striking.gain.setTargetAtTime(0, this.c.currentTime, fade / 3);
+    this.striking = undefined;
+  }
+  /** Som de uma assombração, preso a ela até `leave`. */
+  presence(): Presence | undefined {
+    if (this.c.state === "closed") return;
+    const c = this.c,
+      input = c.createGain(),
+      wall = c.createBiquadFilter(),
+      side = c.createStereoPanner(),
+      end = c.createGain();
+    wall.type = "lowpass";
+    wall.Q.value = 0.4;
+    input.gain.value = 0;
+    wall.frequency.value = 900;
+    input.connect(wall).connect(side).connect(end).connect(this.monsterOut);
+    end.connect(this.space);
+    let fresh = true,
+      left = false;
+    return {
+      place: (pan, gain, cutoff) => {
+        const t = c.currentTime,
+          x = Math.max(-1, Math.min(1, pan));
+        if (fresh) {
+          // O primeiro ponto vale na hora: sem deslizar do meio até ela.
+          side.pan.setValueAtTime(x, t);
+          input.gain.setValueAtTime(gain, t);
+          wall.frequency.setValueAtTime(cutoff, t);
+          fresh = false;
+          return;
         }
-      }
-      const voice = this.assets.get("child")?.[0];
-      if (voice) {
-        // Voz real da criança atravessando junto com ela.
-        this.playClip(
-          voice,
-          0.9,
-          1.04 + Math.random() * 0.1,
-          0.06,
-          pan,
-          0,
-          Infinity,
-          [0.02, 0.3],
+        side.pan.setTargetAtTime(x, t, 0.03);
+        input.gain.setTargetAtTime(gain, t, 0.05);
+        wall.frequency.setTargetAtTime(cutoff, t, 0.05);
+      },
+      tread: (kind, amount = 1) => this.tread(kind, amount, input),
+      say: (kind, at = 0) => this.cry(kind, at, input),
+      leave: (fade = 0.35) => {
+        if (left) return;
+        left = true;
+        end.gain.setTargetAtTime(0, c.currentTime, fade / 3);
+        this.later(
+          () => {
+            for (const node of [input, wall, side, end]) node.disconnect();
+          },
+          (fade + 0.8) * 1000,
         );
-        this.hiss(2600, 0.5, 0.04, 0.12, pan);
-        return;
-      }
-      const chirps = 6 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < chirps; i++) {
-        const f = 820 + Math.random() * 520;
-        this.tone(
-          f,
-          f * (Math.random() < 0.5 ? 1.28 : 0.74),
-          0.055,
-          0.036 + Math.random() * 0.02,
-          i % 2 ? "triangle" : "sine",
-          0.2 + i * 0.052,
-          pan,
-        );
-      }
-      this.hiss(2600, 0.6, 0.075, 0.12, pan);
-      this.hiss(3400, 0.34, 0.045, 0.42, pan);
+      },
+    };
+  }
+  /** Uma pisada só; quem chama sabe quando o pé tocou o chão. */
+  private tread(kind: Tread, amount: number, out: AudioNode) {
+    if (kind === "nail") {
+      // Unhas no forro de metal: dois toques secos e a palma atrás.
+      const f = 2100 + Math.random() * 900;
+      this.hiss(4600, 0.018, 0.5 * amount, 0, out);
+      this.tone(f, f * 0.6, 0.02, 0.1 * amount, "square", 0, out);
+      this.hiss(3700, 0.014, 0.34 * amount, 0.026, out);
+      this.hiss(520, 0.06, 0.42 * amount, 0.034, out);
       return;
     }
-    this.burst(880, 55, duration, 0.46, 0, pan);
-    this.tone(58, 26, duration, 0.4, "sine", 0, pan);
-    this.tone(41, 22, duration + 0.2, 0.3, "triangle", 0.08, pan);
-    for (const [delay, gain] of [
-      [0.14, 0.32],
-      [duration * 0.62, 0.24],
-    ] as const) {
-      this.tone(74, 30, 0.3, gain, "sine", delay, pan);
-      this.burst(260, 60, 0.26, gain * 0.6, delay, pan);
-    }
-    const laughs = this.assets.get("laugh");
-    const metal = this.assets.get("metal")?.[0];
-    if (laughs?.length) {
-      // Vulto: risada rebaixada, como se viesse de dentro da parede.
-      const clip = laughs[this.laugh("short")];
+    const clips = this.assets.get("steps"),
+      bare = kind === "bare";
+    if (clips?.length) {
+      const split = Math.max(1, clips.length - 5);
       this.playClip(
-        clip,
-        1.1,
-        0.78 + Math.random() * 0.08,
-        0.05,
-        pan,
+        clips[this.stepIndex++ % split],
+        (bare ? 0.62 : 0.95) * amount,
+        (bare ? 1.34 : 0.93) + Math.random() * 0.12,
         0,
-        Infinity,
-        [0.03, 0.12],
+        out,
       );
-    } else if (metal) this.playClip(metal, 0.42, 0.66, duration * 0.18, pan);
-    else this.hiss(430, 0.7, 0.13, duration * 0.18, pan);
-    this.hiss(1700, 0.5, 0.055, duration * 0.3, pan);
+    } else this.tone(150, 60, 0.07, 0.2 * amount, "sine", 0, out);
+    // Pele batendo no piso molhado.
+    if (bare) {
+      this.hiss(1250, 0.045, 0.26 * amount, 0, out);
+      this.hiss(3000, 0.02, 0.1 * amount, 0.008, out);
+    }
   }
-  // Aparição parada que inclina a cabeça: um sussurro baixo vindo dela.
-  whisper(kind: ApparitionKind, side: number) {
+  private cry(kind: Cry, at: number, out: AudioNode) {
+    const clip = (asset: Asset, i: number) => this.assets.get(asset)?.[i];
+    switch (kind) {
+      case "child": {
+        // A frase fica alta de 0,7 a 1,6 s: `at` é quando ela aparece.
+        const voice = clip("child", 0);
+        if (voice)
+          this.playClip(
+            voice,
+            1.15,
+            1.06,
+            Math.max(0, at - 0.6),
+            out,
+            0,
+            Infinity,
+            [0.02, 0.5],
+          );
+        break;
+      }
+      case "giggle": {
+        const voice = clip("laugh", this.laugh("short"));
+        if (voice) this.playClip(voice, 0.75, 1.24, at, out, 0, 1.5, [0.05, 0.6]);
+        break;
+      }
+      case "rush": {
+        // Ar deslocado por algo rápido demais: cresce, passa e some.
+        const c = this.c,
+          t = c.currentTime,
+          rise = Math.max(0.12, at),
+          air = c.createBufferSource(),
+          band = c.createBiquadFilter(),
+          gain = c.createGain();
+        air.buffer = this.noise;
+        air.loop = true;
+        band.type = "bandpass";
+        band.Q.value = 0.7;
+        band.frequency.setValueAtTime(320, t);
+        band.frequency.exponentialRampToValueAtTime(2300, t + rise);
+        band.frequency.exponentialRampToValueAtTime(260, t + rise + 0.5);
+        gain.gain.setValueAtTime(0.004, t);
+        gain.gain.exponentialRampToValueAtTime(1.5, t + rise);
+        gain.gain.exponentialRampToValueAtTime(0.002, t + rise + 0.62);
+        air.connect(band).connect(gain).connect(out);
+        air.onended = () => {
+          air.disconnect();
+          band.disconnect();
+          gain.disconnect();
+        };
+        air.start(t);
+        air.stop(t + rise + 0.65);
+        this.burst(420, 70, 0.22, 0.6, rise - 0.03, out);
+        break;
+      }
+      case "crack":
+        // Vértebras.
+        [0, 0.03, 0.075, 0.09, 0.14].forEach((d, i) => {
+          this.hiss(1300 + ((i * 877) % 2100), 0.022, 0.95 - i * 0.12, at + d, out);
+          this.tone(300 - i * 26, 95, 0.024, 0.22, "square", at + d, out);
+        });
+        this.hiss(520, 0.09, 0.4, at + 0.02, out);
+        break;
+      case "scrape":
+        // Unhas procurando a quina, uma de cada vez.
+        for (let i = 0; i < 4; i++) {
+          this.hiss(2700 + i * 330, 0.1, 0.34 - i * 0.04, at + i * 0.075, out);
+          this.hiss(5200, 0.02, 0.2, at + i * 0.075 + 0.05, out);
+        }
+        break;
+      case "breath": {
+        const voice = clip("monster", 12);
+        if (voice) this.playClip(voice, 0.7, 0.92, at, out, 0, 2, [0.25, 0.8]);
+        else this.hiss(700, 0.6, 0.2, at, out);
+        break;
+      }
+      case "gasp": {
+        const voice = clip("monster", 15);
+        if (voice) this.playClip(voice, 0.75, 1.12, at, out, 0, 1.3, [0.04, 0.6]);
+        else this.hiss(900, 0.4, 0.22, at, out);
+      }
+    }
+  }
+  // Um sussurro baixo vindo de quem ainda segura o crachá.
+  whisper(kind: "child" | "shadow", side: number) {
     if (this.c.state === "closed") return;
     const pool = this.assets.get(kind === "child" ? "child" : "laugh");
     if (!pool?.length) return;

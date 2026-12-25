@@ -1,13 +1,13 @@
 import type { outcome } from "./story";
-import type { ScareView } from "./horror";
-import type { PanelView } from "./taskRun";
+import type { PanelView, TaskKind } from "./taskRun";
 
 /** Painel de sintonia da memória: só o que muda de vez em quando. */
 export type TuneView = { speaker: string; text: string; done: boolean };
 
 type Status = "capture" | "menu" | "play" | "pause" | "dead" | "win";
 export type HUD = {
-  scare: ScareView | null;
+  /** Um rosto tomou a tela: a interface sai da frente. */
+  startled: boolean;
   controlGate: "" | "waiting" | "blocked";
   canContinue: boolean;
   burned: number;
@@ -39,9 +39,15 @@ export type HUD = {
   task: "" | "board" | "tune";
   panel: PanelView | null;
   tune: TuneView | null;
-  taskGoal: string;
+  /** Caixas do andar: prontas, total e as que estão acesas esperando. */
+  tasks: { ready: number; total: number; lit: TaskKind[] };
+  /** Código com tracinhos no que falta; vazio antes da primeira caixa. */
+  codeNotes: string;
   liftCode: string;
+  nearBadge: boolean;
   nearTask: boolean;
+  /** Perto de uma caixa apagada: quantos crachás faltam para ela ligar. */
+  taskNeeds: number;
   nearKeypad: boolean;
   boarding: number;
   opening: boolean;
@@ -64,7 +70,7 @@ export type HUD = {
   performance: string;
 };
 export const initial: HUD = {
-  scare: null,
+  startled: false,
   controlGate: "",
   canContinue: false,
   burned: 0,
@@ -95,9 +101,12 @@ export const initial: HUD = {
   task: "",
   panel: null,
   tune: null,
-  taskGoal: "",
+  tasks: { ready: 0, total: 0, lit: [] },
+  codeNotes: "",
   liftCode: "",
+  nearBadge: false,
   nearTask: false,
+  taskNeeds: 0,
   nearKeypad: false,
   boarding: 0,
   opening: false,

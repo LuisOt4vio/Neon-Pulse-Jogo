@@ -70,3 +70,12 @@ export function pickRight(
 export function done(w: Wires): boolean {
   return w.linked.every(Boolean);
 }
+
+/** Fio com corrente: calmaria, aviso e choque, em segundos. */
+export type Surge = { calm: number; warn: number; live: number };
+/** `t`: segundos desde que o painel abriu. */
+export function surgeAt(s: Surge | undefined, t: number) {
+  if (!s) return "calm";
+  const p = t % (s.calm + s.warn + s.live);
+  return p < s.calm ? "calm" : p < s.calm + s.warn ? "warn" : "live";
+}

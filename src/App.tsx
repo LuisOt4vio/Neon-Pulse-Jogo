@@ -4,51 +4,18 @@ import Elevator from "./Elevator";
 import Hud from "./Hud";
 import Intro from "./Intro";
 import Recall from "./Recall";
+import Rehearsal from "./Rehearsal";
 import MainMenu, { Logo } from "./MainMenu";
 import StopScreen from "./StopScreen";
 import Final from "./Final";
 import { firstSession, readSession, saveSession } from "./game/story";
 import { sectors } from "./game/maze";
 import { readArchive } from "./game/memories";
-import { useRef, useState, useEffect, type CSSProperties } from "react";
+import { useRef, useState, useEffect } from "react";
 import { initial, type HUD } from "./game/hud";
-import { prepareScareArt, scareFaceSrc } from "./game/horrorArt";
 import type { GameScene } from "./game/GameScene";
 import { Breach } from "./Breach";
 
-/** Susto: o rosto salta da escuridão num corte seco. */
-function Scare({ scare }: { scare: NonNullable<HUD["scare"]> }) {
-  const face = scareFaceSrc(scare.kind);
-  const mask = {
-    WebkitMaskImage: `url(${face})`,
-    maskImage: `url(${face})`,
-  };
-  return (
-    <div
-      className="scare"
-      aria-hidden="true"
-      data-kind={scare.kind}
-      style={
-        {
-          "--sd": scare.duration + "s",
-          "--sx": scare.x + "vw",
-          "--sy": scare.y + "vh",
-          "--ss": scare.size,
-          "--sr": scare.rotate + "deg",
-          "--sf": scare.flip ? -1 : 1,
-        } as CSSProperties
-      }
-    >
-      <i className="scare-glow" />
-      <i className="scare-echo echo-red" style={mask} />
-      <i className="scare-echo echo-cyan" style={mask} />
-      <img className="scare-face" src={face} alt="" draggable={false} />
-      <i className="scare-tear" />
-      <i className="scare-static" />
-      <i className="scare-scan" />
-    </div>
-  );
-}
 export default function App() {
   const [config, setConfig] = useState<"general" | "video" | null>(null),
     prefs = useSettings(),
@@ -95,8 +62,6 @@ export default function App() {
         );
         game.current = scene;
         setReady(true);
-        // Os rostos dos sustos são preparados em tempo ocioso, com o menu já aberto.
-        prepareScareArt();
       } catch (e) {
         console.error(e);
         if (!cancelled) fail(true);
@@ -146,6 +111,7 @@ export default function App() {
           aria-label="Corredores por onde você passou e onde você está"
         />
       </aside>
+      {ready && <Rehearsal />}
       {!ready && !error ? (
         <section className="boot-screen" aria-busy="true">
           <Logo />
@@ -215,10 +181,7 @@ export default function App() {
       ) : playing && ui.scene && active ? (
         <Elevator dialogue={active.dialogue} ui={ui} />
       ) : playing && active ? (
-        <>
-          <Hud ui={ui} game={active} keys={prefs.keys} />
-          {ui.scare && <Scare key={ui.scare.id} scare={ui.scare} />}
-        </>
+        <Hud ui={ui} game={active} keys={prefs.keys} />
       ) : (
         <StopScreen
           ui={ui}

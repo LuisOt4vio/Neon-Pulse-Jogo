@@ -1,10 +1,11 @@
 import * as T from "three";
 import { hound } from "./hound";
 import { waifBones, carveWaif } from "./waifBody";
+import { carveGhoul, type Ghoul } from "./ghoulBody";
 
 // Esculpe as criaturas de carne. Leva cerca de um segundo por corpo, então
 // roda fora do quadro do jogo (chisel.ts); ver quarry.ts.
-export type Statue = "hound" | "waif";
+export type Statue = "hound" | "waif" | Ghoul;
 
 const group = (parent?: T.Object3D, at: readonly number[] = [0, 0, 0]) => {
   const p = new T.Group();
@@ -30,6 +31,8 @@ export function carve(name: Statue): T.BufferGeometry {
     }
     case "waif":
       return carveWaif(waifBones());
+    default:
+      return carveGhoul(name);
   }
 }
 /** Onde a cabeça do Interceptor se prende ao corpo. */

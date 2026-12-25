@@ -27,28 +27,30 @@ Abra <http://127.0.0.1:5178> e clique em **Nova campanha**. No PowerShell, se `n
 
 Em cada andar:
 
-1. **Pegue os crachás de quem morreu ali.** São 8 no primeiro andar e 20 no último. Eles pendem de cabos e ganchos, estão pregados na parede ou ainda no pescoço do dono. Passe perto e Kai pega sozinha. No escuro, procure a luzinha verde piscando.
-2. **Resolva a task.** Com todos os crachás, uma caixa de manutenção acende em algum ponto do mapa. Ao terminar, ela mostra o código do elevador.
+1. **Pegue os crachás de quem morreu ali.** São 8 no primeiro andar e 20 no último. Eles pendem de cabos e ganchos, estão pregados na parede ou ainda no pescoço do dono. Chegue perto e aperte E para arrancar. No escuro, procure a luzinha verde piscando.
+2. **Ligue os painéis de manutenção.** São três ou quatro por andar, cada um com uma task. Eles acendem conforme você junta crachás, e o último só liga com todos. Cada painel pronto entrega um pedaço do código do elevador.
 3. **Digite o código** de quatro dígitos no painel ao lado do elevador.
 4. **Entre na cabine e desça.**
 
-O jogo não pausa enquanto você resolve uma task. Errar faz barulho, e barulho atrai o Firewall. No último andar, terminar a task inicia uma contagem de 30 segundos para escapar.
+O jogo não pausa enquanto você resolve uma task. Errar faz barulho, e barulho atrai o Firewall. No último andar, terminar o último painel inicia uma contagem de 30 segundos para escapar.
 
 O mapa muda a cada campanha nova: passagens, portas lacradas, lâmpadas e objetos são sorteados. Se você morrer ou continuar depois, a planta daquela campanha continua a mesma.
 
 ### Andares
 
-| Andar | Setor | Firewall | Task | Como sobreviver |
+| Andar | Setor | Firewall | Tasks | Como sobreviver |
 | --- | --- | --- | --- | --- |
-| 1 | Despertar | Sentinel | Religar os fios | Ele segue o seu rastro |
-| 2 | Servidores | Interceptor | Armar os disjuntores | Ouviu o apito, dobre a esquina |
-| 3 | Triagem | Warden | Repetir a sequência | Fique imóvel quando o anel passar |
-| 4 | Arquivo | Mímico | Pressurizar a válvula | Não confie no rádio nem siga o chiado |
-| 5 | Vigilância | Vigia | Fios e válvula, em duas caixas | Aponte a lanterna para travá-lo |
-| 6 | Núcleo | Ceifador | Fios e disjuntores | Ele fecha o cerco; mude de direção |
-| 7 | Coração | Arconte | Sequência longa | Alterna pulso, arrancada e silêncio |
+| 1 | Despertar | Sentinel | Cabos, gerador e triturador | Ele segue o seu rastro |
+| 2 | Servidores | Interceptor | Fusíveis, disjuntores e válvula | Ouviu o apito, dobre a esquina |
+| 3 | Triagem | Warden | Coração, canos e triturador | Fique imóvel quando o anel passar |
+| 4 | Arquivo | Mímico | Cabos, válvula e fusíveis | Não confie no rádio nem siga o chiado |
+| 5 | Vigilância | Vigia | Gerador, canos, disjuntores e triturador | Aponte a lanterna para travá-lo |
+| 6 | Núcleo | Ceifador | Coração, cabos, fusíveis e válvula | Ele fecha o cerco; mude de direção |
+| 7 | Coração | Arconte | Canos, disjuntores, gerador e coração | Alterna pulso, arrancada e silêncio |
 
 Quando você já tem boa parte dos crachás, um segundo Firewall entra no andar.
+
+Os Firewalls não estão sozinhos. Cada andar tem a sua assombração de corredor, e nem sempre dá para ter certeza do que passou. Elas não matam, mas o susto é alto.
 
 ### Memórias e finais
 
@@ -81,7 +83,7 @@ A confiança sobe ao recuperar memórias, resgatar o Sinal 041 e compartilhar a 
 | Shift | Correr, enquanto houver fôlego |
 | C | Andar em silêncio, segurando |
 | F | Lanterna |
-| E | Usar: abrir task, rack, painel e elevador |
+| E | Usar: pegar crachá, abrir painel, rack, teclado e elevador |
 | X | Segurar no rack para apagar a memória |
 | R | Compartilhar a gravação no quarto andar, segurando, ou recomeçar após a morte |
 | T | Pedir direção |
@@ -92,7 +94,7 @@ A confiança sobe ao recuperar memórias, resgatar o Sinal 041 e compartilhar a 
 | F2 | Ajustes de vídeo |
 | F3 | Mostrar FPS e resolução interna |
 
-As teclas de andar, correr, andar em silêncio, lanterna, usar e pausa podem ser trocadas em **Ajustes**. As tasks funcionam com mouse ou teclado.
+As teclas de andar, correr, andar em silêncio, lanterna, usar e pausa podem ser trocadas em **Ajustes**. As tasks funcionam arrastando com o mouse ou só pelo teclado.
 
 ## Desempenho e acessibilidade
 
@@ -140,7 +142,8 @@ Por onde começar em `src/game`:
 
 - `GameScene.ts`: o laço do jogo e as regras da partida.
 - `maze.ts` e `variation.ts`: a planta dos andares e a variação de cada campanha.
-- `taskRun.ts`: quais tasks cada andar tem.
+- `taskRun.ts`: quais tasks cada andar tem; `benchArt.ts` desenha as bancadas e `taskSites.ts` escolhe onde os painéis ficam.
+- `haunts.ts` e `haunting.ts`: as assombrações dos corredores e o susto grande; `ghoulBody.ts` são os corpos.
 - `story.ts`: diálogos, memórias e a escolha do final.
 - `recall.ts` e `recallSets.ts`: roteiro e encenação das memórias; `cabinSet.ts` é a cabine do elevador.
 - `props.ts`, `dressing.ts` e `lamps.ts`: objetos, marcas nas paredes e iluminação.

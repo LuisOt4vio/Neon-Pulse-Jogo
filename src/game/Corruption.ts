@@ -1625,6 +1625,8 @@ export function corruption(k: number) {
     travel: 0,
     drive: 0,
     attack: -1,
+    // 0–1: no golpe, a marreta desce até bater no piso.
+    slam: 0,
     corridor: false,
     stunned: false,
     burst: false,
@@ -1696,6 +1698,7 @@ export function corruption(k: number) {
     side = new T.Vector3(),
     across = new T.Vector3(),
     upward = new T.Vector3(),
+    want = new T.Vector3(),
     basis = new T.Matrix4(),
     turnW = new T.Quaternion(),
     bodyW = new T.Quaternion();
@@ -1964,7 +1967,7 @@ export function corruption(k: number) {
       const lift = Math.min(1, wind * 1.5) * (1 - snap);
       pose.set(0, 1, 0).addScaledVector(fwd, -0.45).addScaledVector(right, 0.08).normalize();
       aim.lerp(pose, lift).normalize();
-      pose.set(0, -0.5, 0).addScaledVector(fwd, 1).addScaledVector(right, 0.05).normalize();
+      pose.set(0, -0.5 - 1.4 * state.slam, 0).addScaledVector(fwd, 1).addScaledVector(right, 0.05).normalize();
       aim.lerp(pose, snap).normalize();
       if (maul) {
         const { x, y, z, w } = maul.pose.hammer,
@@ -1975,7 +1978,10 @@ export function corruption(k: number) {
       // Trava no piso: se a cabeça fosse descer abaixo do chão, sobe o ângulo.
       // O punho fecha em volta do cabo: fica sempre de lado para ele, na
       // direção em que o antebraço chega. A segunda volta acerta a altura.
-      for (let pass = 0; pass < 2; pass++) {
+      // Cravada no piso, refaz a conta até a cabeça encostar de verdade.
+      want.copy(aim);
+      for (let pass = 0; pass < (state.slam ? 5 : 2); pass++) {
+        if (state.slam) aim.copy(want);
         const lowest = (clear - handW.y) / SLEDGE;
         if (aim.y < lowest) {
           const y = Math.max(-1, Math.min(1, lowest));

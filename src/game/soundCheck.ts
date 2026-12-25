@@ -18,7 +18,7 @@ const takes: Partial<Record<SoundChannel, Take[]>> = {
   music: [["hunt", 0, 0.8, 0, 3]],
   ambience: [["room", 1, 0.86, 0, 3]],
   monsters: [["monster", 18, 0.95, 0, 2.2, 0.82]],
-  scares: [["scare", 0, 0.76, 0, 0.6]],
+  scares: [["scare", 3, 0.6, 0, 1.7]],
   body: [
     ["steps", 0, 0.74, 0, 0.2],
     ["steps", 1, 0.74, 0.5, 0.2],
@@ -57,6 +57,7 @@ export class SoundCheck {
     long: number,
     rate = 1,
     from = 0,
+    fade = Math.max(0.25, long * 0.4),
   ) {
     const c = this.c,
       source = c.createBufferSource(),
@@ -67,7 +68,7 @@ export class SoundCheck {
     source.playbackRate.value = rate;
     amp.gain.setValueAtTime(0, start);
     amp.gain.linearRampToValueAtTime(gain, start + 0.012);
-    amp.gain.setValueAtTime(gain, Math.max(start + 0.012, end - 0.25));
+    amp.gain.setValueAtTime(gain, Math.max(start + 0.012, end - fade));
     amp.gain.linearRampToValueAtTime(0, end);
     source.connect(amp).connect(this.master);
     source.start(start, from);

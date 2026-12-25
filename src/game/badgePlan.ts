@@ -163,6 +163,16 @@ export const isKai = (face: number) => face >= FACES.kai && face <= FACES.self;
 export const nextFace = (deck: number[], count: number) =>
   deck[Math.min(count, deck.length - 1)];
 
+/**
+ * Dá para pegar? `dx` e `dz` vão da Kai até o crachá. Ao lado vale, porque ela
+ * passa correndo; às costas, só se estiver encostado nela.
+ */
+export function inReach(dx: number, dz: number, yaw: number) {
+  const d = Math.hypot(dx, dz),
+    ahead = -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) / Math.max(d, 0.001);
+  return d < 1.3 || (d < 2.4 && ahead > -0.4);
+}
+
 // ---- A mão esquerda da Kai: estica, agarra, olha e guarda.
 export const GRAB = { any: 0.78, kin: 1.72 } as const;
 const smooth = (a: number, b: number, t: number) => {

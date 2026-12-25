@@ -112,6 +112,7 @@ export function carveWaif(rig: WaifRig) {
 
   // ── Pescoço, braços e pernas: pele e osso ───────────────────────────────
   c.limb(id.neck, [[0, 0.88, -0.004, 0.032], [0, 0.94, -0.004, 0.025], [0, 0.985, 0.0, 0.03]], skin, { k: 0.02, smooth: 2 });
+  c.stain(id.neck, [0, 0.99, 0.022], 0.042, pit, 1);
   for (const s of [-1, 1]) {
     c.limb(id.neck, [[s * 0.02, 0.9, 0.022, 0.008], [s * 0.026, 0.97, 0.004, 0.008]], skin, { k: 0.012 });
     const [arm, fore, hand, thigh, shin, foot] = (
@@ -161,9 +162,9 @@ export function carveWaif(rig: WaifRig) {
     c.limb(id.head, [[s * 0.034, 1.05, 0.09, 0.004], [s * 0.038, 1.02, 0.082, 0.0025]], pit, { k: 0.006, cut: true });
     c.stain(id.head, [s * 0.034, 1.045, 0.082], 0.021, pit, 0.8);
     // Boca rasgada até a bochecha.
-    c.limb(id.head, [[s * 0.014, 1.003, 0.094, 0.007], [s * 0.04, 1.012, 0.074, 0.0055], [s * 0.057, 1.028, 0.05, 0.003]], blood, { k: 0.007, cut: true, smooth: 3 });
+    c.limb(id.head, [[0, 0.998, 0.092, 0.0085], [s * 0.022, 1.001, 0.088, 0.0085], [s * 0.044, 1.01, 0.066, 0.0075], [s * 0.062, 1.024, 0.036, 0.005]], blood, { k: 0.005, cut: true, smooth: 3 });
   }
-  c.mass(id.head, [0, 0.999, 0.086], [0.026, 0.0165, 0.04], pit, { k: 0.01, cut: true });
+  c.mass(id.head, [0, 0.999, 0.078], [0.034, 0.0165, 0.05], pit, { k: 0.008, cut: true });
   c.stain(id.jaw, [0, 0.968, 0.075], 0.036, blood, 0.95);
   c.stain(id.head, [0.03, 1.13, 0.06], 0.03, bruise, 0.8);
   c.stain(id.head, [-0.055, 1.02, 0.05], 0.03, bruise, 0.9);

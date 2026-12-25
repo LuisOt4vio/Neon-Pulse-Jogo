@@ -24,6 +24,8 @@ import { paint } from "./paint";
 import { propCards, propKit, type PropName, type Tools } from "./props";
 import { badgePlan, mounts } from "./badgePlan";
 import { badgeStand } from "./badgeStands";
+import { floorPlan } from "./taskRun";
+import { taskSites } from "./taskSites";
 import type { BadgeSpot } from "./badges";
 
 // Tudo o que faz um andar parecer abandonado às pressas: portas soldadas,
@@ -795,7 +797,12 @@ export function dressing(
   taken.add(key(records[level].id, 1));
   for (const { cell: id, wall } of signSites(level))
     taken.add(key(id, steps[wall]));
-  const skip = new Set([start, center, clueSite(level)]);
+  const skip = new Set([
+    start,
+    center,
+    clueSite(level),
+    ...taskSites(level, seed, floorPlan(level).length).map((s) => s.cell),
+  ]);
   const walls: { id: number; step: number }[] = [];
   for (const id of cells) {
     if (skip.has(id)) continue;

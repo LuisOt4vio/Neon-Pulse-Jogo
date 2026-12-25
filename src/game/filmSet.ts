@@ -1,11 +1,20 @@
 import * as T from "three";
 import { cell, lift } from "./maze";
-import { gates, onTrack, type FilmPose, type Track } from "./coldOpen";
+import {
+  crater,
+  cue,
+  gates,
+  onTrack,
+  type FilmPose,
+  type Track,
+} from "./coldOpen";
+import { impact } from "./impact";
 import { kai } from "./kai";
 
 /**
  * Cenário que só existe na abertura: comportas que fecham as passagens
- * laterais do corredor do elevador, e o corpo de quem corre.
+ * laterais do corredor do elevador, a marretada no piso e o corpo de quem
+ * corre.
  */
 const H = lift.wallHeight;
 
@@ -137,8 +146,20 @@ export function filmSet(track: Track) {
   });
 
   const body = kai(own);
-  group.add(body.legs, body.hand);
+  group.add(body.legs, ...body.hands.map((h) => h.root));
 
+  // Onde a marreta bate; -Z local aponta para ela, de onde vem a poeira.
+  const blast = impact(own),
+    spot = onTrack(track, track.length + crater.s);
+  blast.root.position.set(
+    spot.x - spot.dz * crater.side,
+    0,
+    spot.z + spot.dx * crater.side,
+  );
+  blast.root.rotation.y = Math.atan2(-spot.dx, -spot.dz);
+  group.add(blast.root);
+
+  let warm = false;
   return {
     group,
     pose(t: number, pose: FilmPose) {
@@ -151,16 +172,34 @@ export function filmSet(track: Track) {
           leaf.position.y = 0.05 * Math.sin((after / 0.2) * Math.PI);
         beacon.material = t > gate.at - 1.2 && (t * 3) % 1 < 0.6 ? red : dim;
       }
-      const { legs, hand } = body;
+      blast.pose(t - cue.blow);
+      const { legs, hands } = body;
       legs.visible = !!pose.legs;
-      hand.visible = !!pose.hand;
-      if (pose.hand) {
-        hand.position.set(pose.hand.x, pose.hand.y, pose.hand.z);
-        hand.rotation.set(pose.hand.pitch, pose.hand.yaw, pose.hand.roll);
-        body.fist(pose.hand.fist);
+      hands.forEach(({ root, fist }, i) => {
+        const h = pose.hands?.find((h) => h.side === (i ? 1 : -1));
+        root.visible = !!h;
+        if (!h) return;
+        root.position.set(h.x, h.y, h.z);
+        root.rotation.set(h.pitch, h.yaw, h.roll);
+        fist(h.fist);
+      });
+      if (!warm) {
+        // Primeiro quadro, ainda com a tela preta: mostra o corpo diante da
+        // câmera para os materiais compilarem agora, e não no meio da cena.
+        warm = true;
+        for (const o of [legs, ...hands.map((h) => h.root)]) {
+          o.visible = true;
+          o.position.set(
+            pose.x - Math.sin(pose.yaw),
+            1.3,
+            pose.z - Math.cos(pose.yaw),
+          );
+          o.rotation.set(0, pose.yaw, 0);
+        }
+        return;
       }
       if (!pose.legs) return;
-      legs.position.set(pose.x, 0, pose.z);
+      legs.position.set(pose.x, pose.legs.y, pose.z);
       legs.rotation.y = pose.legs.yaw;
       body.stride(pose.legs.pair);
     },

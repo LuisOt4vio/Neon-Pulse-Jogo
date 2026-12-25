@@ -1,8 +1,13 @@
-import { useCallback, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useMemo,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { VolumeX } from "lucide-react";
 import Keypad from "./Keypad";
 import MemoryTuner from "./MemoryTuner";
-import TaskPanel from "./TaskPanel";
+import TaskPanel, { TITLE } from "./TaskPanel";
 import { Key, LiveLine, Tally, Tape, speakerName, speakers } from "./Marks";
 import type { GameScene } from "./game/GameScene";
 import type { HUD } from "./game/hud";
@@ -10,22 +15,6 @@ import { levels } from "./game/maze";
 import { keyName, type Action } from "./game/settings";
 import { READY_AT } from "./game/stamina";
 import { actions, count as recordCount } from "./game/story";
-import { RELAY_GOAL } from "./game/taskRun";
-
-/** O que a Kai anota no esparadrapo para cada tarefa do andar. */
-const NOTES: Record<string, string> = {
-  "RELIGUE OS FIOS": "Religar os fios",
-  "ARME OS DISJUNTORES": "Armar os disjuntores",
-  "REPITA A SEQUÊNCIA": "Repetir as luzes",
-  "PRESSURIZE A VÁLVULA": "Encher a válvula",
-  [RELAY_GOAL]: "Ir até a segunda caixa",
-};
-
-function objective(ui: HUD) {
-  if (ui.objective === "key") return NOTES[ui.taskGoal] ?? "Religar o painel";
-  if (ui.objective === "gate") return "Voltar pro elevador";
-  return "Pegar os crachás";
-}
 
 type Notice = { text: string; danger?: boolean };
 /** Um aviso por vez, do mais urgente para o menos. */
@@ -156,36 +145,76 @@ export default function Hud({
 }) {
   // Leitura estável dos valores contínuos do painel (pressão, botões da sintonia).
   const live = useCallback(() => game.taskLive(), [game]);
+  const board = useCallback(() => game.taskBoard(), [game]);
+  const hands = useMemo(
+    () => ({
+      press: game.taskInput,
+      seat: game.taskSeat,
+      drop: game.taskDrop,
+      drag: game.taskDrag,
+      grip: game.taskGrip,
+      turn: game.taskTurn,
+    }),
+    [game],
+  );
   const interact = keyName(keys.KeyE);
   const level = levels[ui.floor];
   const busy = !!ui.task || !!ui.terminal;
   const memory = ui.scan >= 0 && !busy;
   const gate = ui.nearGate && !busy;
   const left = level.quota - ui.count;
+  const boxes = ui.tasks.total - ui.tasks.ready;
   const alert = notice(ui);
   const tired = ui.energy < READY_AT;
   const watched =
     !ui.warning && (ui.trace !== "hidden" || (ui.act > 0 && !ui.torch));
   const usable =
     memory ||
-    (!busy && (ui.nearTask || ui.nearKeypad)) ||
+    (!busy && (ui.nearBadge || ui.nearTask || ui.nearKeypad)) ||
     (gate && ui.objective === "gate");
   return (
-    <div className="hud" data-scramble={ui.scramble}>
+    <div
+      className={ui.startled ? "hud startled" : "hud"}
+      data-scramble={ui.scramble}
+    >
       <div className="notes">
-        <Tape>
-          <span className="goal">{objective(ui)}</span>
-          {ui.objective === "memory" && (
-            <Tally
-              count={ui.count}
-              total={level.quota}
-              label={`${ui.count} de ${level.quota} crachás`}
-            />
-          )}
-        </Tape>
-        {ui.liftCode && (
+        {ui.objective === "gate" ? (
+          <Tape>
+            <span className="goal">Voltar pro elevador</span>
+          </Tape>
+        ) : (
+          <>
+            {ui.objective === "memory" && (
+              <Tape>
+                <span className="goal">Pegar os crachás</span>
+                <Tally
+                  count={ui.count}
+                  total={level.quota}
+                  label={`${ui.count} de ${level.quota} crachás`}
+                />
+              </Tape>
+            )}
+            <Tape className="chores">
+              <span className="goal">Ligar os painéis</span>
+              <Tally
+                count={ui.tasks.ready}
+                total={ui.tasks.total}
+                label={`${ui.tasks.ready} de ${ui.tasks.total} painéis`}
+              />
+            </Tape>
+            {ui.tasks.lit.length > 0 && (
+              <Tape className="lit">
+                {ui.tasks.lit.length > 1 ? "Acesos: " : "Aceso: "}
+                {ui.tasks.lit
+                  .map((kind) => TITLE[kind].toLowerCase())
+                  .join(", ")}
+              </Tape>
+            )}
+          </>
+        )}
+        {(ui.liftCode || ui.codeNotes) && (
           <Tape className="lift-code">
-            Código do elevador: <b>{ui.liftCode}</b>
+            Código do elevador: <b>{ui.liftCode || ui.codeNotes}</b>
           </Tape>
         )}
       </div>
@@ -232,9 +261,15 @@ export default function Hud({
             <p>
               {ui.objective === "memory"
                 ? `Elevador trancado. ${left === 1 ? "Falta 1 crachá" : `Faltam ${left} crachás`}.`
-                : "Elevador trancado. Falta religar o painel."}
+                : `Elevador trancado. ${boxes === 1 ? "Falta 1 painel" : `Faltam ${boxes} painéis`}.`}
             </p>
           )}
+        </Prompt>
+      ) : ui.nearBadge && !busy ? (
+        <Prompt>
+          <p>
+            <Key>{interact}</Key> Pegar o crachá
+          </p>
         </Prompt>
       ) : ui.nearKeypad && !busy ? (
         <Prompt>
@@ -242,12 +277,22 @@ export default function Hud({
             <Key>{interact}</Key> Digitar o código
           </p>
         </Prompt>
+      ) : ui.nearTask && !busy ? (
+        <Prompt>
+          <p>
+            <Key>{interact}</Key> Abrir o painel
+          </p>
+        </Prompt>
       ) : (
-        ui.nearTask &&
+        ui.taskNeeds > 0 &&
         !busy && (
           <Prompt>
             <p>
-              <Key>{interact}</Key> Abrir o painel
+              Painel sem energia.{" "}
+              {ui.taskNeeds === 1
+                ? "Falta 1 crachá"
+                : `Faltam ${ui.taskNeeds} crachás`}
+              .
             </p>
           </Prompt>
         )
@@ -258,10 +303,11 @@ export default function Hud({
           view={ui.panel}
           code={ui.liftCode}
           denied={ui.denied}
-          relay={ui.taskGoal === RELAY_GOAL}
-          onInput={(i, side) => game.taskInput(i, side)}
+          notes={ui.codeNotes}
+          waiting={ui.tasks.lit.length}
+          hands={hands}
           onHold={(on) => game.taskHold("pump", on)}
-          live={live}
+          live={board}
         />
       )}
       {ui.task === "tune" && ui.tune && (

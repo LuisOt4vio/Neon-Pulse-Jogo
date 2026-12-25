@@ -5,6 +5,17 @@
   pointer-events: none;
   text-shadow: 0 0.08em 0.3em #000;
 }
+/* Um rosto tomou a tela: nada de anotações por cima dele. */
+.hud.startled {
+  visibility: hidden;
+}
+/* Presente para o navegador, invisível para quem joga. */
+.hud.rehearsal {
+  opacity: 0.004;
+}
+.hud.rehearsal * {
+  pointer-events: none;
+}
 .hud p {
   margin: 0;
 }
@@ -21,6 +32,14 @@
   max-width: 88vw;
   /* No escuro do corredor o pano não pode brilhar. */
   filter: brightness(0.72);
+}
+.notes .chores {
+  rotate: 0.6deg;
+  margin-left: 0.3em;
+}
+.notes .lit {
+  margin-left: 1.4em;
+  font-size: 1.3em;
 }
 .notes .lift-code {
   rotate: 0.7deg;

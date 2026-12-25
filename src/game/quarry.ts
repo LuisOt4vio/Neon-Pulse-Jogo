@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Statue } from "./carve";
+import { ghouls } from "./ghoulBody";
 
 // Estoque de corpos esculpidos. A escultura roda numa thread à parte assim
 // que a página abre; quem pede uma malha recebe na hora um molde vazio, que é
@@ -55,28 +56,38 @@ async function here(name: Statue, geo: T.BufferGeometry) {
     made.index!.array as Uint32Array,
   );
 }
+// Duas esculturas por vez: a página abre sem ocupar todos os núcleos.
+const queue: Promise<void>[] = [Promise.resolve(), Promise.resolve()];
+let lane = 0;
+function turn(work: () => Promise<void>) {
+  const k = lane++ % queue.length;
+  return (queue[k] = queue[k].then(work));
+}
 function start(name: Statue) {
   const geo = blank();
-  const ready = new Promise<void>((done) => {
-    const plan = () => void here(name, geo).then(done);
-    try {
-      const worker = new Worker(new URL("./chisel.ts", import.meta.url), {
-        type: "module",
-      });
-      worker.onmessage = ({ data }) => {
-        fill(geo, data.parts, data.index);
-        worker.terminate();
-        done();
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        plan();
-      };
-      worker.postMessage(name);
-    } catch {
-      plan();
-    }
-  });
+  const ready = turn(
+    () =>
+      new Promise<void>((done) => {
+        const plan = () => void here(name, geo).then(done);
+        try {
+          const worker = new Worker(new URL("./chisel.ts", import.meta.url), {
+            type: "module",
+          });
+          worker.onmessage = ({ data }) => {
+            fill(geo, data.parts, data.index);
+            worker.terminate();
+            done();
+          };
+          worker.onerror = () => {
+            worker.terminate();
+            plan();
+          };
+          worker.postMessage(name);
+        } catch {
+          plan();
+        }
+      }),
+  );
   return { geo, ready };
 }
 const order = (name: Statue) => {
@@ -88,4 +99,6 @@ const order = (name: Statue) => {
 export const statue = (name: Statue) => order(name).geo;
 /** Encomenda tudo de uma vez; resolve quando as peças estão prontas. */
 export const quarry = () =>
-  Promise.all((["waif", "hound"] as const).map((name) => order(name).ready));
+  Promise.all(
+    (["waif", "hound", ...ghouls] as const).map((name) => order(name).ready),
+  );

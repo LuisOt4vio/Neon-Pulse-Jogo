@@ -282,6 +282,9 @@ export class Badges {
   private pose = new T.Object3D();
   private count = 0;
   private spots = new Map<number, BadgeSpot>();
+  /** Os pendurados giram no cordão até encarar a Kai; `still` segura o giro. */
+  private turned = new Map<number, { yaw: number; still: number }>();
+  private eye = { x: 0, z: 0, dt: 0 };
   /** Cor do cartão na mão: longe da lanterna, ele clareia. */
   private tint: T.Color;
   private grab?: Grab;
@@ -405,7 +408,8 @@ void main(){
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
           float away=length(vViewPosition);
-          totalEmissiveRadiance+=diffuseColor.rgb*.004;
+          // O corredor devolve um pouco da lanterna: fora do facho, não vira um buraco.
+          totalEmissiveRadiance+=diffuseColor.rgb*(.03+.24*torch*exp(-away*.3));
           if(vPart>2.5){
             // Faixa refletiva: devolve a luz para quem segura a lanterna.
             float aim=smoothstep(.86,.985,vViewPosition.z/away);
@@ -427,6 +431,7 @@ void main(){
   }
   reset() {
     this.grab = this.bait = undefined;
+    this.turned.clear();
     this.rig.visible = this.cord.visible = false;
     this.mesh.count = this.count = 0;
     this.glints.geometry.setDrawRange(0, 0);
@@ -437,11 +442,14 @@ void main(){
   /** Põe `pose` no cordão do crachá, balançando. */
   private hang(s: BadgeSpot, t: number) {
     const still = this.uniforms.calm.value ? 0.25 : 1,
+      turned = this.turned.get(s.cell),
+      twist = s.twist * (1 - 0.75 * (turned?.still ?? 0)),
       p = this.pose;
     p.position.set(s.x, s.y, s.z);
     p.rotation.set(
       s.pitch + still * s.swing * 0.055 * Math.sin(t * 1.13 + s.phase),
-      s.yaw + still * s.twist * Math.sin(t * 0.41 + s.phase * 2.3),
+      (turned?.yaw ?? s.yaw) +
+        still * twist * Math.sin(t * 0.41 + s.phase * 2.3),
       still * s.swing * 0.06 * Math.sin(t * 0.87 + s.phase * 1.7),
       "YXZ",
     );
@@ -462,8 +470,16 @@ void main(){
     this.count++;
   }
 
-  begin(o: { t: number; torch: number; calm: boolean; tall: number }) {
+  begin(o: {
+    t: number;
+    torch: number;
+    calm: boolean;
+    tall: number;
+    x: number;
+    z: number;
+  }) {
     const u = this.uniforms;
+    this.eye = { x: o.x, z: o.z, dt: clamp(o.t - u.clock.value, 0, 0.1) };
     u.clock.value = o.t;
     u.torch.value = o.torch;
     u.calm.value = +o.calm;
@@ -474,7 +490,25 @@ void main(){
   /** Desenha o crachá desta célula. */
   show(cell: number, face: number, t: number) {
     const s = this.spots.get(cell);
-    if (s) this.put(this.hang(s, t), face);
+    if (!s) return;
+    if (s.twist > 0.3) this.face(s);
+    this.put(this.hang(s, t), face);
+  }
+  /** De perfil, um cartão quase some: perto dela, ele se vira devagar. */
+  private face(s: BadgeSpot) {
+    const { x, z, dt } = this.eye,
+      dx = x - s.x,
+      dz = z - s.z,
+      d = Math.hypot(dx, dz),
+      near = d < 5.5,
+      now = this.turned.get(s.cell) ?? { yaw: s.yaw, still: 0 },
+      gap =
+        (near && d > 0.4 ? Math.atan2(dx, dz) : near ? now.yaw : s.yaw) -
+        now.yaw,
+      k = 1 - Math.exp(-dt * 4);
+    now.yaw += Math.atan2(Math.sin(gap), Math.cos(gap)) * k;
+    now.still += (+near - now.still) * k;
+    this.turned.set(s.cell, now);
   }
   end(t: number, view: T.Camera, hidden: boolean) {
     if (this.bait) this.dangle(this.bait, t);

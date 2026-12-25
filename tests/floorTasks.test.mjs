@@ -6,13 +6,6 @@ import {
   breakersDone,
   affected,
 } from "../src/game/breakers.ts";
-import {
-  sequence,
-  seqLit,
-  seqTick,
-  seqPress,
-  seqReplay,
-} from "../src/game/sequence.ts";
 import { valve, valveTick, valveDone } from "../src/game/valve.ts";
 import { wires, pickLeft, dropPick } from "../src/game/tasks.ts";
 import {
@@ -23,7 +16,27 @@ import {
   reveal,
   garble,
 } from "../src/game/tuner.ts";
-import { floorPlan, TaskRun, intro, HANDOFF } from "../src/game/taskRun.ts";
+import {
+  codeNotes,
+  floorPlan,
+  powerAt,
+  powerLine,
+  TaskRun,
+} from "../src/game/taskRun.ts";
+import {
+  at,
+  center,
+  levels,
+  loadFloor,
+  open,
+  orbs,
+  path,
+  records,
+  clueSite,
+  start,
+} from "../src/game/maze.ts";
+import { taskSites } from "../src/game/taskSites.ts";
+import { solveBoard } from "./taskSolver.mjs";
 
 // Gerador determinístico (mulberry32).
 function seeded(seed) {
@@ -104,76 +117,6 @@ test("disjuntores: estourar o limite volta ao início e conta erro", () => {
   r = flip(b, 2);
   assert.equal(r.result, "flip");
   assert.ok(breakersDone(r.b));
-});
-
-test("sequência: nunca três iguais seguidas e tamanho da maior rodada", () => {
-  for (const rand of [() => 0, () => 0.999, seeded(7)]) {
-    const s = sequence([4, 5, 6], 0.5, 0, rand);
-    assert.equal(s.pattern.length, 6);
-    for (let i = 2; i < 6; i++)
-      assert.ok(
-        !(
-          s.pattern[i] === s.pattern[i - 1] && s.pattern[i] === s.pattern[i - 2]
-        ),
-      );
-    for (const p of s.pattern) assert.ok(p >= 0 && p < 4);
-  }
-});
-
-test("sequência: acende cada passo na hora certa", () => {
-  const s = sequence([3, 4], 0.6, 10, seeded(3));
-  assert.equal(s.at, 10.8);
-  assert.equal(seqLit(s, 10.5), -1);
-  assert.equal(seqLit(s, 10.9), s.pattern[0]);
-  assert.equal(seqLit(s, 10.8 + 0.6 * 0.75), -1);
-  assert.equal(seqLit(s, 10.8 + 0.7), s.pattern[1]);
-  assert.equal(seqLit(s, 10.8 + 3 * 0.6 + 0.1), -1, "rodada 1 tem 3 passos");
-});
-
-test("sequência: só aceita entrada depois de mostrar", () => {
-  const s = sequence([3, 4], 0.6, 10, seeded(3));
-  assert.equal(seqPress(s, s.pattern[0], 11).result, "none");
-  assert.equal(seqTick(s, 10.8 + 1.7).phase, "show");
-  assert.equal(seqTick(s, 10.8 + 1.8).phase, "input");
-});
-
-test("sequência: acertar rodada passa à próxima e acertar tudo termina", () => {
-  let s = seqTick(sequence([3, 4], 0.6, 0, seeded(4)), 5);
-  let r;
-  for (let k = 0; k < 3; k++) {
-    r = seqPress(s, s.pattern[k], 6);
-    s = r.s;
-    assert.equal(r.result, k < 2 ? "ok" : "round");
-  }
-  assert.equal(s.round, 1);
-  assert.equal(s.phase, "show");
-  assert.equal(s.input, 0);
-  assert.equal(s.at, 6.7);
-  s = seqTick(s, 6.7 + 4 * 0.6);
-  assert.equal(s.phase, "input");
-  for (let k = 0; k < 4; k++) {
-    r = seqPress(s, s.pattern[k], 10);
-    s = r.s;
-  }
-  assert.equal(r.result, "done");
-  assert.equal(s.phase, "done");
-});
-
-test("sequência: errar faz faísca e repete a rodada", () => {
-  let s = seqTick(sequence([3, 4], 0.6, 0, seeded(5)), 5);
-  s = seqPress(s, s.pattern[0], 6).s;
-  const wrong = (s.pattern[1] + 1) % 4;
-  const r = seqPress(s, wrong, 6.2);
-  assert.equal(r.result, "wrong");
-  assert.equal(r.s.errors, 1);
-  assert.equal(r.s.round, 0);
-  assert.equal(r.s.input, 0);
-  assert.equal(r.s.phase, "show");
-  assert.equal(r.s.at, 7.2);
-  const again = seqReplay(seqTick(r.s, 20), 30);
-  assert.equal(again.phase, "show");
-  assert.equal(again.input, 0);
-  assert.equal(again.at, 30.8);
 });
 
 function holdUntil(v, cond, dt = 1 / 120) {
@@ -349,249 +292,183 @@ test("sintonia: texto embaralhado revela progressivamente", () => {
   assert.ok(shown(more) > shown(half));
 });
 
-test("plano por andar segue a tabela", () => {
-  const kinds = (f) => floorPlan(f).map((s) => s.map((x) => x.kind));
-  assert.deepEqual(kinds(0), [["wires"]]);
-  assert.deepEqual(kinds(1), [["breakers"]]);
-  assert.deepEqual(kinds(2), [["sequence"]]);
-  assert.deepEqual(kinds(3), [["valve"]]);
-  assert.deepEqual(kinds(4), [["wires"], ["valve"]]);
-  assert.deepEqual(kinds(5), [["wires", "breakers"]]);
-  assert.deepEqual(kinds(6), [["sequence"]]);
-  assert.deepEqual(floorPlan(0)[0][0], { kind: "wires", count: 4 });
-  assert.deepEqual(floorPlan(1)[0][0], { kind: "breakers", count: 5 });
-  assert.deepEqual(floorPlan(2)[0][0], {
-    kind: "sequence",
-    rounds: [3, 4],
-    slot: 0.6,
-  });
-  assert.deepEqual(floorPlan(3)[0][0], { kind: "valve", count: 3, half: 0.08 });
-  assert.deepEqual(floorPlan(4)[0][0], { kind: "wires", count: 5 });
-  assert.deepEqual(floorPlan(4)[1][0], { kind: "valve", count: 2, half: 0.07 });
-  assert.deepEqual(floorPlan(5)[0], [
-    { kind: "wires", count: 6 },
-    { kind: "breakers", count: 6 },
-  ]);
-  assert.deepEqual(floorPlan(6)[0][0], {
-    kind: "sequence",
-    rounds: [4, 5, 6],
-    slot: 0.5,
+test("plano: pelo menos três caixas por andar, todas diferentes entre si", () => {
+  const seen = new Map();
+  for (let f = 0; f < 7; f++) {
+    const plan = floorPlan(f).map((s) => s.kind);
+    assert.ok(plan.length >= 3 && plan.length <= 4, "andar " + (f + 1));
+    assert.equal(new Set(plan).size, plan.length, "andar " + (f + 1));
+    for (const kind of plan) seen.set(kind, (seen.get(kind) ?? 0) + 1);
+  }
+  // Oito tipos, cada um três vezes no jogo inteiro.
+  assert.deepEqual([...seen.values()], Array(8).fill(3));
+  const sets = Array.from({ length: 7 }, (_, f) =>
+    floorPlan(f)
+      .map((s) => s.kind)
+      .sort()
+      .join(),
+  );
+  assert.equal(new Set(sets).size, 7, "nenhum andar repete a combinação");
+});
+
+test("caixas ligam uma a uma e a última só com todos os crachás", () => {
+  levels.forEach(({ quota }, f) => {
+    const n = floorPlan(f).length;
+    let last = 0;
+    for (let i = 0; i < n; i++) {
+      const need = powerAt(quota, n, i);
+      assert.ok(need > last && need <= quota);
+      last = need;
+    }
+    assert.equal(last, quota);
   });
 });
 
-function solveWires(run, now = 0) {
-  const types = [];
-  const w = run.board.wires;
-  for (let i = 0; i < w.colors.length; i++) {
-    for (const e of run.press(i, now, "left")) types.push(e.type);
-    for (const e of run.press(w.order[i], now, "right")) types.push(e.type);
-  }
-  return types;
-}
-
-function solveBreakers(run, now = 0) {
-  const b = run.board.breakers,
-    n = b.on.length;
-  let sol = -1;
-  for (let mask = 0; mask < 1 << n && sol < 0; mask++) {
-    const on = b.on.slice();
-    for (let i = 0; i < n; i++)
-      if (mask & (1 << i)) for (const j of affected(n, i)) on[j] = !on[j];
-    if (on.every(Boolean)) sol = mask;
-  }
-  const types = [];
-  for (let i = 0; i < n; i++)
-    if (sol & (1 << i)) for (const e of run.press(i, now)) types.push(e.type);
-  return types;
-}
-
-test("TaskRun: fios do andar 1 resolvidos geram solved", () => {
-  const run = new TaskRun(0, 0, seeded(20));
-  assert.equal(run.kind(), "wires");
-  assert.equal(run.goal(), "RELIGUE OS FIOS");
-  const types = solveWires(run);
-  assert.equal(types.at(-1), "solved");
-  assert.ok(!types.includes("spark"));
-  assert.ok(run.solved);
+test("código: cada caixa entrega a sua parte e nada mais", () => {
+  assert.equal(codeNotes("4719", [false, false, false]), "––––");
+  assert.equal(codeNotes("4719", [false, true, false]), "––1–");
+  assert.equal(codeNotes("4719", [true, false, true]), "47–9");
+  assert.equal(codeNotes("4719", [false, true, true, false]), "–71–");
+  assert.equal(codeNotes("4719", [true, true, true]), "4719");
 });
 
-test("TaskRun: teclas sem lado escolhem a ponta e depois o terminal", () => {
-  const run = new TaskRun(0, 0, seeded(21));
-  const w = run.board.wires;
-  assert.deepEqual(
-    run.press(0, 0).map((e) => e.type),
-    ["click"],
-  );
-  assert.equal(run.board.wires.pick, 0);
-  const wrong = (w.order[0] + 1) % w.colors.length;
-  assert.deepEqual(
-    run.press(wrong, 0).map((e) => e.type),
-    ["spark"],
-  );
-  run.press(1, 0);
-  assert.deepEqual(
-    run.drop().map((e) => e.type),
-    ["click"],
-  );
+test("caixas: em parede livre, longe umas das outras e do que já existe", () => {
+  for (let f = 0; f < 7; f++)
+    for (const seed of [0, 11, 4242, 987654]) {
+      loadFloor(f, seed);
+      const n = floorPlan(f).length,
+        sites = taskSites(f, seed, n),
+        label = "andar " + (f + 1) + " semente " + seed;
+      assert.equal(sites.length, n, label);
+      assert.deepEqual(sites, taskSites(f, seed, n), "sempre no mesmo lugar");
+      sites.forEach(({ cell, step }, i) => {
+        assert.ok(open(cell) && !open(cell + step), label);
+        assert.ok(!orbs.has(cell), label + " em cima de crachá");
+        for (const id of [center, start, records[f].id, clueSite(f)])
+          assert.notEqual(cell, id, label);
+        for (const other of sites.slice(0, i))
+          assert.ok(path(cell, other.cell).length >= 8, label + " juntas");
+      });
+      assert.ok(at(sites[0].cell));
+    }
+});
+
+// Teclado de mentira para o mesmo resolvedor que o teste da campanha usa.
+function hands(run, clock) {
+  const input = { hold: false, x: 0, y: 0 },
+    events = [];
+  const log = (list) => events.push(...list.map((e) => e.type));
+  return {
+    events,
+    board: () => run.board,
+    done: () => run.done[run.current],
+    now: () => clock.t,
+    digit: (n) => log(run.press(n - 1, clock.t)),
+    tap: () => log(run.press(run.board.pipes?.cursor ?? 0, clock.t)),
+    hold: (on) => (input.hold = on),
+    axis: (x, y) => Object.assign(input, { x, y }),
+    arrow: (dx, dy) => log(run.step(dx, dy)),
+    tick: (dt) => log(run.tick((clock.t += dt), dt, input)),
+  };
+}
+
+test("TaskRun: todas as caixas de todos os andares saem só no teclado", () => {
+  for (let f = 0; f < 7; f++)
+    for (let s = 0; s < 12; s++) {
+      const clock = { t: 100 },
+        run = new TaskRun(f, clock.t, seeded(f * 50 + s));
+      // Em qualquer ordem.
+      const order = run.plan.map((_, i) => (i + s) % run.plan.length);
+      for (const i of order) {
+        const label = `andar ${f + 1}, ${run.plan[i].kind}, semente ${s}`;
+        assert.equal(run.solved, false, label);
+        run.open(i, clock.t);
+        const io = hands(run, clock);
+        solveBoard(io);
+        assert.equal(io.events.at(-1), "solved", label);
+        assert.ok(!io.events.includes("spark"), label + " sem errar");
+        assert.ok(run.view().done, label);
+        // Caixa pronta não aceita mais nada.
+        assert.deepEqual(run.press(0, clock.t), []);
+        assert.deepEqual(run.tick(clock.t, 1, { hold: true, x: 1, y: 1 }), []);
+      }
+      assert.ok(run.solved);
+      assert.equal(run.view().ready, run.plan.length);
+    }
+});
+
+test("TaskRun: cabo na mão quando a corrente passa dá choque e solta", () => {
+  const run = new TaskRun(3, 0, seeded(1)),
+    types = (list) => list.map((e) => e.type);
+  assert.equal(run.plan[0].kind, "wires");
+  run.open(0, 10);
+  assert.deepEqual(types(run.press(0, 10, "left")), ["click"]);
+  assert.deepEqual(types(run.tick(13.3, 0.1)), ["warn"]);
+  assert.equal(run.board.surge, "warn");
+  assert.deepEqual(types(run.tick(14.1, 0.1)), ["spark"]);
   assert.equal(run.board.wires.pick, -1);
+  // Pegar com a corrente passando também.
+  assert.deepEqual(types(run.press(1, 14.2, "left")), ["spark"]);
+  assert.deepEqual(types(run.tick(14.7, 0.1)), []);
+  assert.equal(run.board.surge, "calm");
+  assert.deepEqual(types(run.press(1, 14.8, "left")), ["click"]);
+  assert.deepEqual(types(run.drop()), ["click"]);
   assert.deepEqual(run.drop(), []);
 });
 
-test("TaskRun: andar 2 resolve os disjuntores", () => {
-  const run = new TaskRun(1, 0, seeded(27));
-  assert.equal(run.goal(), "ARME OS DISJUNTORES");
-  assert.equal(solveBreakers(run).at(-1), "solved");
-});
-
-test("TaskRun: andar 5 passa para a segunda caixa", () => {
-  const run = new TaskRun(4, 0, seeded(22));
-  run.open(0);
-  assert.equal(run.stations, 2);
-  const types = solveWires(run);
-  assert.equal(types.at(-1), "station");
-  assert.equal(run.station, 1);
-  assert.equal(run.kind(), "valve");
-  assert.equal(run.kind(0), "wires");
-  assert.equal(run.board.kind, "valve");
-  assert.equal(run.goal(), "VÁ ATÉ A SEGUNDA CAIXA");
-  run.open(1);
-  assert.equal(run.goal(), "PRESSURIZE A VÁLVULA");
-  assert.ok(!run.solved);
-});
-
-test("TaskRun: andar 6 tem duas etapas no mesmo painel", () => {
-  const run = new TaskRun(5, 0, seeded(23));
-  assert.equal(solveWires(run).at(-1), "stage");
-  assert.equal(run.station, 0);
-  assert.equal(run.stage, 1);
-  assert.equal(run.board.kind, "breakers");
-  assert.equal(run.view().stages, 2);
-  assert.equal(run.view().stage, 1);
-  assert.equal(run.goal(), "ARME OS DISJUNTORES");
-  assert.equal(solveBreakers(run).at(-1), "solved");
+test("TaskRun: fechar o painel solta a peça e a carga continua guardada", () => {
+  const run = new TaskRun(0, 0, seeded(2));
+  run.open(2, 0);
+  run.press(0, 0);
+  assert.equal(run.board.jam.held, 0);
+  run.close();
+  assert.equal(run.board.jam.held, -1);
+  run.open(1, 0);
+  run.grip(true);
+  for (let t = 0; t < 2; t += 1 / 60) {
+    run.turn((1.2 * Math.PI * 2) / 60);
+    run.tick(t, 1 / 60);
+  }
+  const { charge } = run.board.crank;
+  assert.ok(charge > 0.2);
+  run.close();
+  run.open(1, 5);
+  assert.equal(run.board.crank.charge, charge);
 });
 
 test("TaskRun: version muda só em mudança discreta", () => {
   const run = new TaskRun(3, 0, seeded(24));
-  run.open(0);
+  run.open(1, 0);
+  assert.equal(run.board.kind, "valve");
   const v0 = run.version,
-    view0 = run.view();
-  for (let i = 0; i < 30; i++) run.tick(i / 120, 1 / 120, true);
-  assert.ok(run.pressure() > 0);
+    view0 = run.view(),
+    pump = { hold: true, x: 0, y: 0 },
+    levelsSeen = [];
+  for (let i = 0; run.board.valve.p < 0.35; i++)
+    for (const e of run.tick(i / 120, 1 / 120, pump))
+      if (e.type === "tick") levelsSeen.push(e.level);
+  assert.deepEqual(levelsSeen, [1, 2, 3], "um tique a cada 0,1 de pressão");
   assert.equal(run.version, v0);
-  const center = run.board.valve.bands[0];
-  let t = 1;
-  while (run.pressure() < center) run.tick((t += 1 / 120), 1 / 120, true);
+  while (run.board.valve.p < run.board.valve.bands[0])
+    run.tick(9, 1 / 120, pump);
   assert.deepEqual(
-    run.tick(t, 1 / 120, false).map((e) => e.type),
+    run.tick(9, 1 / 120).map((e) => e.type),
     ["lock"],
   );
   assert.ok(run.version > v0);
   assert.equal(run.view().board.valve.gauge, 1);
   assert.equal(view0.board.valve.gauge, 0, "view é uma cópia");
+  run.tick(9, 0.5, pump);
+  run.open(1, 20);
+  assert.equal(run.board.valve.p, 0, "reabrir zera a pressão");
 });
 
-test("TaskRun: válvula faz tique a cada 0,1 de pressão", () => {
-  const run = new TaskRun(3, 0, seeded(25));
-  run.open(0);
-  const levels = [];
-  for (let t = 0; run.pressure() < 0.35; t += 1 / 120)
-    for (const e of run.tick(t, 1 / 120, true))
-      if (e.type === "tick") levels.push(e.level);
-  assert.deepEqual(levels, [1, 2, 3]);
-});
-
-test("TaskRun: reabrir a válvula zera a pressão", () => {
-  const run = new TaskRun(3, 0, seeded(28));
-  run.open(0);
-  for (let t = 0; run.pressure() < 0.3; t += 1 / 120)
-    run.tick(t, 1 / 120, true);
-  run.open(5);
-  assert.equal(run.pressure(), 0);
-  assert.equal(run.board.valve.held, false);
-});
-
-test("TaskRun: sequência emite lamp na ordem e reabrir mostra de novo", () => {
-  const run = new TaskRun(2, 0, seeded(26));
-  run.open(0);
-  const lamps = [];
-  for (let t = 0; t < 3; t += 1 / 60)
-    for (const e of run.tick(t, 1 / 60, false))
-      if (e.type === "lamp") lamps.push(e.i);
-  const s = run.board.sequence;
-  assert.deepEqual(lamps, s.pattern.slice(0, 3));
-  assert.equal(s.phase, "input");
-  assert.deepEqual(
-    run.press(s.pattern[0], 3).map((e) => e.type),
-    ["lamp"],
-  );
-  assert.equal(run.board.lit, s.pattern[0], "o toque acende a lâmpada");
-  run.open(4);
-  assert.equal(run.board.sequence.phase, "show");
-  assert.equal(run.board.sequence.input, 0);
-  assert.equal(run.board.sequence.at, 4.8);
-});
-
-test("TaskRun: sequência completa resolve e erro faz faísca", () => {
-  const run = new TaskRun(2, 0, seeded(29));
-  run.open(0);
-  run.tick(10, 0, false);
-  let s = run.board.sequence;
-  const wrong = (s.pattern[0] + 1) % 4;
-  assert.deepEqual(
-    run.press(wrong, 10).map((e) => e.type),
-    ["spark"],
-  );
-  let types = [];
-  let t = 20;
-  for (const length of [3, 4]) {
-    run.tick(t, 0, false);
-    s = run.board.sequence;
-    assert.equal(s.phase, "input");
-    for (let k = 0; k < length; k++)
-      for (const e of run.press(s.pattern[k], t)) types.push(e.type);
-    t += 10;
-  }
-  assert.equal(types.at(-1), "solved");
-  assert.ok(run.solved);
-});
-
-test("falas da Íris: primeira vez, repetida e andares 5/6", () => {
-  const seen = new Set();
-  assert.equal(
-    intro(0, seen),
-    "Um painel de manutenção acendeu. Religa os fios e ele te dá o código do elevador.",
-  );
-  assert.equal(
-    intro(1, seen),
-    "Disjuntores. Cada chave mexe nas vizinhas. Deixa todas verdes e não força demais.",
-  );
-  assert.equal(
-    intro(2, seen),
-    "Sequenciador. Ele pisca a ordem uma vez só. Repete sem errar.",
-  );
-  assert.equal(
-    intro(3, seen),
-    "Válvula. Segura pra subir a pressão e solta na faixa verde. Passou do ponto, estoura.",
-  );
-  assert.equal(
-    intro(4, seen),
-    "Esse relé só desvia a energia. O código sai de outra caixa.",
-  );
-  assert.equal(
-    intro(5, seen),
-    "Dois serviços na mesma caixa. Fios, depois disjuntores.",
-  );
-  assert.equal(intro(6, seen), "Outro sequenciador. Agora mais rápido.");
-  assert.equal(intro(0, seen), "Outro painel de fios. Religa e pega o código.");
-  assert.equal(intro(1, seen), "Disjuntores de novo. Todas verdes.");
-  assert.equal(intro(3, seen), "Outra válvula. Solta na faixa verde.");
-  assert.equal(
-    intro(6, new Set()),
-    "Sequenciador. Ele pisca a ordem uma vez só. Repete sem errar.",
-  );
-  assert.equal(
-    HANDOFF,
-    "Energia desviada. Tem uma válvula acesa do outro lado.",
-  );
+test("Íris explica cada tipo de caixa uma vez só", () => {
+  const seen = new Set(),
+    said = [];
+  for (let f = 0; f < 7; f++)
+    for (const { kind } of floorPlan(f)) said.push(powerLine(kind, seen));
+  assert.equal(seen.size, 8);
+  assert.equal(new Set(said).size, 16, "oito explicações e oito lembretes");
+  assert.match(said[0], /cabo/);
 });

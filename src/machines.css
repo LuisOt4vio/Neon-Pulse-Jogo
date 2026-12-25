@@ -13,7 +13,7 @@
   pointer-events: auto;
   display: grid;
   gap: 0.8em;
-  width: 36em;
+  width: 40em;
   max-width: 94vw;
   max-height: 96dvh;
   overflow: auto;
@@ -101,9 +101,8 @@
   text-wrap: balance;
 }
 
-.wire-board,
+.bench,
 .breaker-board,
-.sequence-board,
 .valve-board,
 .crt {
   position: relative;
@@ -119,61 +118,20 @@
   outline-offset: 3px;
 }
 
-/* ——— Fios ——— */
-.wire-board {
-  height: 17em;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  padding: 0.7em 0;
-}
-.wire-col {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-around;
-}
-.wire-col button {
-  display: flex;
-  align-items: center;
-  gap: 0.6em;
-  height: 2.1em;
-  padding: 0 0 0 0.9em;
-  border-radius: 0.3em;
-  cursor: pointer;
-  font-weight: 600;
-}
-.wire-col:last-child button {
-  flex-direction: row-reverse;
-  padding: 0 0.9em 0 0;
-}
-.wire-col button::before {
-  content: "";
-  order: 1;
-  width: 2.8em;
-  height: 1.05em;
-  border-radius: 0.2em;
-  background:
-    linear-gradient(#ffffff59, transparent 42%, #0000005e), var(--wire);
-}
-.wire-col button:is(:hover, [data-picked="true"])::before {
-  box-shadow: 0 0 0 3px #f4f1e8;
-}
-.wire-col button[data-linked="true"] {
-  cursor: default;
-}
-.wire-board svg {
+/* ——— Bancadas desenhadas ——— */
+.bench {
+  display: block;
   width: 100%;
-  height: 100%;
-}
-.wire-board path {
-  fill: none;
-  stroke-width: 0.5em;
-  vector-effect: non-scaling-stroke;
-}
-.wire-board .dangling {
-  stroke-linecap: round;
+  aspect-ratio: 640 / 340;
+  touch-action: none;
+  user-select: none;
 }
 
 /* ——— Disjuntores ——— */
+.breaker-board,
+.valve-board {
+  background: linear-gradient(#262c29, #141716);
+}
 .breaker-board {
   height: 17em;
   display: grid;
@@ -233,94 +191,6 @@
 .breaker small {
   font-size: 1em;
   font-weight: 600;
-}
-
-/* ——— Luzes ——— */
-.sequence-board {
-  height: 17em;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  padding: 0 1.8em;
-}
-.sequence-board .lamps {
-  display: grid;
-  grid-template-columns: repeat(2, 6em);
-  gap: 1.1em;
-}
-.sequence-board .lamps button {
-  position: relative;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 0.35em;
-  width: 6em;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  cursor: pointer;
-  background: radial-gradient(
-    circle at 36% 30%,
-    color-mix(in srgb, var(--lamp) 45%, #000),
-    color-mix(in srgb, var(--lamp) 20%, #000) 62%
-  );
-  box-shadow: 0 0 0 0.3em #2b302d;
-}
-.sequence-board .lamps button:disabled {
-  cursor: default;
-}
-.sequence-board .lamps button:focus-visible {
-  outline: 3px solid #f4f1e8;
-  outline-offset: 0.45em;
-}
-.sequence-board .lamps button[data-lit="true"] {
-  background: radial-gradient(circle at 40% 35%, #fff, var(--lamp) 46%);
-  box-shadow:
-    0 0 2.2em var(--lamp),
-    0 0 0 0.3em #2b302d;
-}
-.sequence-board .lamps i {
-  width: 1.5em;
-  height: 1.5em;
-  background: #000000a6;
-}
-.sequence-board .lamps [data-shape="circle"] i {
-  border-radius: 50%;
-}
-.sequence-board .lamps [data-shape="triangle"] i {
-  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
-}
-.sequence-board .lamps [data-shape="diamond"] i {
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-.sequence-board .lamps span {
-  font-weight: 600;
-  line-height: 1;
-}
-.sequence-readout {
-  display: grid;
-  justify-items: center;
-  gap: 0.8em;
-}
-.sequence-readout b {
-  color: var(--lamp);
-  font: 3.4em/1 var(--display);
-}
-.sequence-readout .steps {
-  display: flex;
-  gap: 0.5em;
-}
-.sequence-readout .steps i {
-  width: 0.85em;
-  height: 0.85em;
-  border-radius: 50%;
-  background: #34332c;
-}
-.sequence-readout .steps [data-on="true"] {
-  background: var(--ok);
-}
-.sequence-readout small {
-  color: var(--dim);
-  font-size: 1em;
 }
 
 /* ——— Válvula ——— */

@@ -2,7 +2,7 @@ import * as T from "three";
 import { limb, type Leg } from "./coldOpen";
 
 /**
- * O que a Kai vê de si mesma: pernas e mão esquerda, com o uniforme das
+ * O que a Kai vê de si mesma: pernas e as duas mãos, com o uniforme das
  * memórias (public/memories/04 e 02): tecido tático escuro com costura
  * magenta, placas cinza gastas, coturnos e luvas sem dedos.
  */
@@ -408,16 +408,17 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
     return { s, splay, thigh, shin, knee, foot };
   });
 
-  // ---- Mão esquerda. Punho na origem, dedos para -Z, palma para -Y.
+  // ---- Mão esquerda. Punho na origem, dedos para -Z, palma para -Y, polegar
+  // em +X. A direita é o espelho dela.
   const hand = new T.Group();
   hand.rotation.order = "YXZ";
   const palm = tube(
     [
-      [0, 0, 0.02],
+      [0, 0, 0.05],
       [0.002, 0.001, -0.04],
       [0, 0, -0.105],
     ],
-    [0.029, 0.036, 0.044, 0.046, 0.04],
+    [0.036, 0.036, 0.039, 0.045, 0.046, 0.041],
     18,
   ).scale(1, 0.5, 1);
   put(hand, own(palm), hide);
@@ -430,6 +431,8 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
   );
   const bent = new T.Group(),
     straight = new T.Group();
+  bent.name = "bent";
+  straight.name = "straight";
   hand.add(bent, straight);
   const finger = (
     p: T.Group,
@@ -468,17 +471,19 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
     nail.translateY(r * 0.72);
   };
   const nailMat = plain(0xb88f7c);
+  // Punho cerrado: os nós à frente e a ponta enfiada na palma, sem vão.
   const curled: [number, number][] = [
-    [0, -0.085],
-    [0.002, -0.117],
-    [-0.022, -0.128],
-    [-0.04, -0.11],
-    [-0.034, -0.084],
+    [0.004, -0.082],
+    [0.003, -0.107],
+    [-0.022, -0.117],
+    [-0.043, -0.104],
+    [-0.044, -0.08],
+    [-0.03, -0.066],
   ];
   [-0.031, -0.0105, 0.0105].forEach((x, i) =>
-    finger(hand, x, [0.0082, 0.0094, 0.0098][i], curled, 0.42),
+    finger(hand, x, [0.0096, 0.0108, 0.0112][i], curled, 0.4),
   );
-  finger(bent, 0.0315, 0.0094, curled, 0.42);
+  finger(bent, 0.0315, 0.0106, curled, 0.4);
   finger(
     straight,
     0.0315,
@@ -492,31 +497,38 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
     0.45,
   );
   const thumbPts: Vec[] = [
-    [0.026, -0.006, -0.02],
-    [0.05, -0.014, -0.05],
-    [0.046, -0.036, -0.083],
-    [0.016, -0.052, -0.1],
+    [0.024, -0.006, -0.012],
+    [0.047, -0.018, -0.044],
+    [0.043, -0.046, -0.074],
+    [0.012, -0.061, -0.092],
   ];
   put(hand, own(tube(thumbPts, [0.014, 0.0125, 0.0112, 0.009])), skin);
   put(hand, own(tube(thumbPts.slice(0, 3), [0.017, 0.0155, 0.0142])), hide);
+  // Carne da palma: enche o miolo do punho fechado.
+  put(
+    hand,
+    own(new T.SphereGeometry(1, 14, 10)),
+    hide,
+    [0, -0.021, -0.087],
+  ).scale.set(0.038, 0.021, 0.024);
   // Punho da luva, manga e a placa do antebraço.
   put(
     hand,
     own(
       tube(
         [
-          [0, 0, 0.0],
-          [0, 0, 0.07],
+          [0, 0, -0.022],
+          [0, 0, 0.11],
         ],
-        [0.031, 0.034, 0.037],
-        16,
-        8,
-      ),
+        [0.032, 0.031, 0.032, 0.035, 0.037],
+        18,
+        12,
+      ).scale(1.06, 0.8, 1),
     ),
     hide,
   );
   const cuff = put(hand, strapGeo, strap, [0, 0, 0.034], [Math.PI / 2, 0, 0]);
-  cuff.scale.set(0.0385, 0.02, 0.0385);
+  cuff.scale.set(0.0355, 0.018, 0.0272);
   put(
     hand,
     own(
@@ -526,7 +538,7 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
           [0, -0.002, 0.2],
           [0, -0.004, 0.5],
         ],
-        [0.038, 0.045, 0.05, 0.055, 0.058],
+        [0.04, 0.041, 0.044, 0.049, 0.053],
         18,
       ),
     ),
@@ -535,20 +547,31 @@ export function kai(own: <V extends { dispose(): void }>(v: V) => V) {
   const bracer = own(
     shield(hex(0.036, 0.085, 0.25), 0.01, 9).rotateX(Math.PI / 2),
   );
-  put(hand, bracer, plate, [0, 0.043, 0.18]);
-  block(hand, trim, [0, 0.0615, 0.18], [0.006, 0.004, 0.1]);
+  put(hand, bracer, plate, [0, 0.038, 0.18]);
+  block(hand, trim, [0, 0.0565, 0.18], [0.006, 0.004, 0.1]);
+
+  const other = hand.clone();
+  other.scale.x = -1;
+  const hands = ([hand, other] as const).map((root) => {
+    const shut = root.getObjectByName("bent")!,
+      point = root.getObjectByName("straight")!;
+    return {
+      root,
+      /** Punho fechado ou indicador esticado. */
+      fist(on: boolean) {
+        shut.visible = on;
+        point.visible = !on;
+      },
+    };
+  });
 
   const half = new T.Quaternion(),
     hip = new T.Vector3(0, limb.hipY, -limb.hipZ),
     axis = new T.Vector3();
   return {
     legs,
-    hand,
-    /** Punho fechado ou indicador esticado. */
-    fist(on: boolean) {
-      bent.visible = on;
-      straight.visible = !on;
-    },
+    /** Esquerda e direita, nesta ordem. */
+    hands,
     stride(pair: Leg[]) {
       limbs.forEach(({ s, splay, thigh, shin, knee, foot }, i) => {
         const l = pair[i];
