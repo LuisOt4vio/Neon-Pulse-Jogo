@@ -518,7 +518,7 @@
     background: linear-gradient(#0000008c, #000000d9);
   }
   .home-screen h1 .logo {
-    font-size: min(1.75em, 21vw);
+    font-size: min(1.75em, 16.6vw);
   }
   .specimen {
     display: none;

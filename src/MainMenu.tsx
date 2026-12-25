@@ -12,13 +12,13 @@ const creator = "Luís Otávio";
 /** O nome do jogo: as duas barras são riscos feitos à unha. */
 export function Logo() {
   return (
-    <span className="logo" role="img" aria-label="NEON//PULSE">
-      <span aria-hidden="true">Neon</span>
+    <span className="logo" role="img" aria-label="Último Pulso">
+      <span aria-hidden="true">Último</span>
       <svg viewBox="0 0 60 100" aria-hidden="true">
         <path d="M2 97 C9 71 17 42 29 3 L34 1 C27 36 18 68 8 99Z" />
         <path d="M25 99 C32 70 42 38 54 2 L58 4 C50 39 41 70 30 98Z" />
       </svg>
-      <span aria-hidden="true">Pulse</span>
+      <span aria-hidden="true">Pulso</span>
     </span>
   );
 }
@@ -136,7 +136,7 @@ export default function MainMenu({
         {page === "credits" && (
           <div className="menu-page">
             <h1>{creator}</h1>
-            <p>Criou e dirigiu NEON//PULSE.</p>
+            <p>Criou e dirigiu Último Pulso.</p>
             <div className="choices">
               <button onClick={back}>
                 Voltar <Key>Esc</Key>

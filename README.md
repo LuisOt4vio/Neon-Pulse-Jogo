@@ -1,4 +1,4 @@
-# NEON//PULSE
+# Último Pulso
 
 Jogo de terror em primeira pessoa para navegador, com sete andares, sete perseguidores e quatro finais.
 
@@ -122,7 +122,7 @@ As teclas de andar, correr, andar em silêncio, lanterna, usar e pausa podem ser
 O teste de campanha usa o Microsoft Edge e o Playwright, que é instalado fora do projeto. Com `npm run dev` rodando, abra outro PowerShell:
 
 ```powershell
-$qa = Join-Path $env:TEMP 'neon-pulse-qa'
+$qa = Join-Path $env:TEMP 'ultimo-pulso-qa'
 npm.cmd install --prefix $qa playwright@1.66.1
 $env:NODE_PATH = Join-Path $qa 'node_modules'
 npm.cmd run test:e2e
