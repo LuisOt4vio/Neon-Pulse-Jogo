@@ -1,6 +1,7 @@
 import type { Noise } from "./recall";
 import {
   audioFiles,
+  drownFrom,
   laughPools,
   level,
   monsterVoices,
@@ -15,6 +16,7 @@ import { scream } from "./scream";
 import { CAPTURE, captureImpact, capturePulse } from "./capture";
 import { blows, type Blow } from "./maul";
 import { finish, type SoundPrefs } from "./soundOutput";
+import { cook, type Cooked, type Order } from "./foley";
 import { loudness, type SoundChannel } from "./settings";
 import { SCREAM, screamGain, type Body } from "./haunts";
 
@@ -320,6 +322,164 @@ export class AudioEngine {
       }
     };
     await Promise.all([worker(), worker()]);
+    this.loaded = true;
+    void this.tune(this.tuning ?? 0);
+  }
+
+  /** Os sons do corpo e a voz de um Firewall (foley.ts), prontos para tocar. */
+  private kits = new Map<
+    number,
+    { body: Record<keyof Cooked["body"], Clip[]>; voices: Map<number, Clip> } | undefined
+  >();
+  private loaded = false;
+  /** Quem foi pedido antes de a gravação chegar. */
+  private tuning?: number;
+  private lastStomp = 0;
+  /** Calcula numa thread à parte os sons deste Firewall, uma vez só. */
+  async tune(k: number) {
+    if (this.kits.has(k)) return;
+    this.tuning = k;
+    if (!this.loaded) return;
+    this.kits.set(k, undefined);
+    // Guarda os três últimos: cada voz ocupa alguns megabytes.
+    for (const old of this.kits.keys()) {
+      if (this.kits.size <= 3) break;
+      this.kits.delete(old);
+    }
+    const rate = 24000,
+      clips = this.assets.get("monster"),
+      { grunt, growl, roar } = monsterVoices[k] ?? monsterVoices[0],
+      order: Order = {
+        rate,
+        k,
+        voices: (clips ? [...new Set([...grunt, ...growl, ...roar])] : []).map((id) => {
+          const { buffer } = clips![id];
+          return [
+            id,
+            buffer
+              .getChannelData(0)
+              .slice(Math.round((drownFrom[id] ?? 0) * buffer.sampleRate)),
+            buffer.sampleRate,
+          ];
+        }),
+      };
+    const made = await new Promise<Cooked>((done) => {
+      try {
+        const shop = new Worker(new URL("./foleyShop.ts", import.meta.url), {
+          type: "module",
+        });
+        shop.onmessage = ({ data }: MessageEvent<Cooked>) => {
+          shop.terminate();
+          done(data);
+        };
+        shop.onerror = () => {
+          shop.terminate();
+          done(cook(order));
+        };
+        shop.postMessage(order);
+      } catch {
+        done(cook(order));
+      }
+    });
+    if (this.disposed) return;
+    const pack = (data: Float32Array, hz: number, gain: number): Clip => {
+      const buffer = this.c.createBuffer(1, data.length, hz);
+      buffer.getChannelData(0).set(data);
+      return { buffer, gain };
+    };
+    const body = (list: Float32Array[]) => list.map((x) => pack(x, rate, 1));
+    this.kits.set(k, {
+      body: {
+        stomp: body(made.body.stomp),
+        scuff: body(made.body.scuff),
+        in: body(made.body.in),
+        out: body(made.body.out),
+        scrape: body(made.body.scrape),
+      },
+      voices: new Map(made.voices.map(([id, data, hz]) => [id, pack(data, hz, clips![id].gain)])),
+    });
+  }
+  private voiceClip(k: number, id: number) {
+    const clips = this.assets.get("monster")!;
+    return this.kits.get(k)?.voices.get(id) ?? clips[id % clips.length];
+  }
+  /**
+   * Um Firewall pisou. Dá para ouvir de longe e pela parede, para a Kai saber
+   * por onde ele anda; o pé manco do Sentinel raspa entre uma pisada e outra.
+   */
+  stomp(
+    k: number,
+    foot: 0 | 1,
+    force: number,
+    run: number,
+    distance: number,
+    pan: number,
+    blocked: boolean,
+    /** Na cena da morte o resto do jogo está mudo: sai direto no volume geral. */
+    dying = false,
+  ) {
+    const near = Math.max(0, 1 - distance / 24) ** 1.7 * (blocked ? 0.5 : 1),
+      kit = this.kits.get(k);
+    if (near < 0.012 || !kit) return;
+    const { stomp: hits, scuff: drags } = kit.body,
+      out = dying
+        ? this.scareOut
+        : this.spatial(
+            Math.max(-1, Math.min(1, pan)) * 0.85,
+            blocked ? 340 : 700 + near * 8000,
+            1.4,
+          );
+    // Nunca o mesmo som duas vezes seguidas.
+    this.lastStomp =
+      (this.lastStomp + 1 + Math.floor(Math.random() * (hits.length - 1))) %
+      hits.length;
+    this.playClip(
+      hits[this.lastStomp],
+      0.78 * near * force,
+      (foot ? (k ? 0.96 : 0.9) : 1) * (0.95 + Math.random() * 0.1),
+      0,
+      out,
+    );
+    if (!foot && run < 0.4 && drags.length)
+      this.playClip(
+        drags[Math.floor(Math.random() * drags.length)],
+        0.2 * near * (1 - run),
+        0.92 + Math.random() * 0.16,
+        0.2,
+        out,
+      );
+  }
+  /** Meia respiração de um Firewall, só para quem está perto demais. */
+  gasp(
+    k: number,
+    way: "in" | "out",
+    hunt: number,
+    distance: number,
+    pan: number,
+    blocked: boolean,
+  ) {
+    const near = Math.max(0, 1 - distance / 12) ** 1.5 * (blocked ? 0.35 : 1),
+      t = this.c.currentTime,
+      kit = this.kits.get(k);
+    if (near < 0.02 || !kit) return;
+    if (this.voices.some((v) => v && v.until > t)) return;
+    const pool = kit.body[way],
+      // Caçando, o fôlego é curto e mais alto.
+      span = 1.7 - 0.75 * hunt;
+    this.playClip(
+      pool[Math.floor(Math.random() * pool.length)],
+      (0.3 + 0.16 * hunt) * near,
+      0.9 + 0.16 * hunt + Math.random() * 0.06,
+      0,
+      this.spatial(
+        Math.max(-1, Math.min(1, pan)) * 0.85,
+        blocked ? 420 : 1500 + near * 6000,
+        span,
+      ),
+      0,
+      span,
+      [0.04, 0.22],
+    );
   }
 
   private mixLoop(asset: Asset, amount: number, fade: number) {
@@ -1245,7 +1405,7 @@ export class AudioEngine {
           pool.length
         : 0;
     this.growlIndex = pick;
-    const clip = clips[pool[pick] % clips.length];
+    const clip = this.voiceClip(k, pool[pick]);
     const rate = voice.rate * (0.95 + Math.random() * 0.1);
     const length = Math.min(6.5, clip.buffer.duration / rate);
     const c = this.c,
@@ -1569,7 +1729,7 @@ export class AudioEngine {
           pool = voice[kind];
         if (clips?.length)
           this.playClip(
-            clips[pool[0] % clips.length],
+            this.voiceClip(floor, pool[0]),
             kind === "roar" ? 0.95 : 0.7,
             voice.rate,
             at,
@@ -1698,56 +1858,39 @@ export class AudioEngine {
       this.hiss(3800, 0.46, 0.6);
     }
   }
-  // Marreta arrastando: ruído em loop por um passa-faixa metálico que oscila
-  // (o ferro pula nas juntas do piso) e um grave de pedra raspando. O volume
-  // segue a distância e a parede no meio.
+  // Ferro arrastando: um trecho em círculo que prende, solta e bate nas juntas
+  // do piso (foley.ts). O volume segue quem puxa, a distância e a parede.
   private dragNodes?: {
+    source: AudioBufferSourceNode;
     gain: GainNode;
-    band: BiquadFilterNode;
+    wall: BiquadFilterNode;
     pan: StereoPannerNode;
-    low: GainNode;
   };
   drag(amount: number, distance: number, pan: number, blocked: boolean) {
     const t = this.c.currentTime;
     if (!this.dragNodes) {
-      if (amount <= 0) return;
-      const src = this.c.createBufferSource();
-      src.buffer = this.noise;
-      src.loop = true;
-      const band = this.c.createBiquadFilter();
-      band.type = "bandpass";
-      band.frequency.value = 620;
-      band.Q.value = 1.4;
-      // Sem o apito agudo: ferro raspando grave, por baixo das vozes.
-      const ring = this.c.createBiquadFilter();
-      ring.type = "lowpass";
-      ring.frequency.value = 1400;
-      const lowpass = this.c.createBiquadFilter();
-      lowpass.type = "lowpass";
-      lowpass.frequency.value = 260;
-      const low = this.c.createGain();
-      low.gain.value = 0.6;
+      const iron = [...this.kits.values()].find(Boolean)?.body.scrape[0];
+      if (amount <= 0 || !iron) return;
+      const source = this.c.createBufferSource();
+      source.buffer = iron.buffer;
+      source.loop = true;
+      // Sem apito agudo: ferro grave, por baixo das vozes.
+      const wall = this.c.createBiquadFilter();
+      wall.type = "lowpass";
+      wall.frequency.value = 1600;
       const gain = this.c.createGain();
       gain.gain.value = 0;
       const panner = this.c.createStereoPanner();
-      src.connect(band).connect(ring).connect(gain);
-      src.connect(lowpass).connect(low).connect(gain);
-      gain.connect(panner).connect(this.monsterOut);
-      src.start();
-      this.dragNodes = { gain, band, pan: panner, low };
+      source.connect(wall).connect(gain).connect(panner).connect(this.monsterOut);
+      source.start();
+      this.dragNodes = { source, gain, wall, pan: panner };
     }
     const n = this.dragNodes;
     const near = Math.max(0, 1 - distance / 18) ** 1.6 * (blocked ? 0.3 : 1);
-    // Trepida: a cada fração de segundo o ferro bate numa junta.
-    const chatter =
-      0.55 + 0.45 * Math.abs(Math.sin(t * 17.3) * Math.sin(t * 5.1));
-    n.gain.gain.setTargetAtTime(amount * near * chatter * 0.11, t, 0.05);
-    n.band.frequency.setTargetAtTime(
-      (blocked ? 380 : 620) + 180 * Math.sin(t * 7.7) * Math.sin(t * 2.3),
-      t,
-      0.04,
-    );
-    n.low.gain.setTargetAtTime(blocked ? 0.9 : 0.55, t, 0.1);
+    n.gain.gain.setTargetAtTime(amount * near * 0.24, t, 0.06);
+    // Puxado com força, corre mais e soa mais alto.
+    n.source.playbackRate.setTargetAtTime(0.84 + 0.22 * amount, t, 0.1);
+    n.wall.frequency.setTargetAtTime(blocked ? 380 : 1600, t, 0.1);
     n.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.08);
   }
   rush(pan: number) {

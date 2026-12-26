@@ -1,31 +1,18 @@
 import * as T from "three";
 import { Forge, type Point } from "./Forge";
-import { SLEDGE, sentinelGore, slobber } from "./carcass";
-import { REACH, sentinelHands } from "./hands";
+import { slobber } from "./carcass";
 import type { Maul } from "./maul";
-import { brace, seize, type Limb, type Rig, type Stage } from "./mauler";
-import type { Beast, Beat } from "./beast";
-import { creature, creatures, type Creature } from "./creatures";
+import { brace, onStage, seize, type Rig, type Stage } from "./mauler";
+import type { Beat } from "./beast";
+import { creature, creatures } from "./creatures";
 import { HOUND_HEAD } from "./hound";
 import { statue } from "./quarry";
-import { wield, type Weapon } from "./wield";
-
-// Paleta de ferrugem, graxa e metal queimado: nada de plástico colorido.
-const steel = 0x5a5850,
-  shell = 0x2f3436,
-  iron = 0x1d2022,
-  black = 0x060708,
-  ivory = 0x8c7f62,
-  // Dentes podres: marrom de tabaco e graxa.
-  decay = 0x4f3d29;
+import { wield } from "./wield";
 
 // Luz doentia presa em cada casco: brasa, âmbar queimado, bile, mofo...
 const tints = [
   0x8f3a26, 0x8a5d2b, 0x766b3c, 0x406b5e, 0x514a66, 0x7a2c37, 0x7d5c2e,
 ];
-/** Começo de um arco no lado `s`: o da esquerda é o espelho do da direita. */
-export const mirrored = (s: number, arc: number, angle: number) =>
-  s > 0 ? angle : Math.PI - angle - arc;
 const sides = [-1, 1],
   tau = Math.PI * 2;
 type Sway = {
@@ -47,13 +34,10 @@ export function corruption(k: number) {
   const heavy = k === 0 || k === 6,
     dog = k === 1,
     spider = k === 4 || k === 5;
-  const tint = tints[k],
-    trim = steel;
+  const tint = tints[k];
   // Os corpos esculpidos põem a cabeça no lugar ao montar as articulações.
   const head = g.part(body, dog ? [...HOUND_HEAD] : [0, 0.58, 0.78]),
-    jaw = g.part(head),
-    wheel = g.part(body),
-    bezel = g.part(head, [0, 0.105, 0.191]);
+    jaw = g.part(head);
   const arms: T.Group[] = [],
     legs: T.Group[] = [],
     shins: T.Group[] = [],
@@ -61,12 +45,6 @@ export function corruption(k: number) {
     elbows: T.Group[] = [],
     tail = g.part(body);
   const sways: Sway[] = [];
-  // Sorteio fixo por monstro: a mesma arcada quebrada em toda partida.
-  let seed = (0x9e3779b9 ^ (k * 0x85ebca6b)) >>> 0;
-  const rnd = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
   const sway = (
     parent: T.Group,
     at: Point,
@@ -84,441 +62,23 @@ export function corruption(k: number) {
     sways.push({ p, x, y, z, speed, phase, walk, step, behind });
     return p;
   };
-  const spike = (
-    p: T.Group,
-    a: Point,
-    b: Point,
-    r: number,
-    c = ivory,
-    lit = false,
-    eye = -1,
-  ) => g.rod(p, a, b, r, c, true, lit, eye);
-  function eye(
-    x: number,
-    y: number,
-    r: number,
-    index: number,
-    z = 0.06,
-    slant = 0,
-  ) {
-    g.oval(
-      head,
-      [x, y, z - 0.042],
-      [r * 1.44, r * 1.44, 0.1],
-      black,
-      false,
-      -1,
-      slant,
-    );
-    g.ring(head, [x, y, z], r * 1.22, r * 0.18, trim);
-    g.ring(head, [x, y, z + 0.04], r * 0.96, r * 0.055, tint, true);
-    g.oval(
-      head,
-      [x, y, z + 0.038],
-      [r * 0.8, r * 0.8, r * 0.42],
-      tint,
-      true,
-      index,
-      slant,
-    );
-    g.oval(
-      head,
-      [x, y, z + 0.04 + r * 0.38],
-      [r * 0.26, r * 0.26, r * 0.09],
-      0x9f947c,
-      true,
-      -1,
-      slant,
-    );
-  }
-  // A gengiva e as raízes seguem a mesma curva local em cada maxilar.
-  function mouth(w: number, n: number, z = 0) {
-    const y = -0.226,
-      front = z + 0.111;
-    const reach = 0.34;
-    jaw.position.set(0, y - 0.046, front - reach);
-
-    const line = (lower: boolean, u: number): Point => [
-      u * w * 0.936,
-      lower ? -0.136 : y,
-      (lower ? reach : front) - 0.059 * u * u,
-    ];
-    for (const lower of [false, true]) {
-      const pivot = lower ? jaw : head;
-      for (let i = -n; i < n; i++) {
-        const a = line(lower, i / n),
-          b = line(lower, (i + 1) / n);
-        g.rod(pivot, a, b, 0.048, lower ? trim : shell);
-      }
-      // Arcada irregular: dentes faltando, quebrados, tortos e podres.
-      // Nada de sorriso de brinquedo.
-      for (let j = -n + 1; j < n - (lower ? 1 : 0); j++) {
-        const u = (j + (lower ? 0.5 : 0)) / n;
-        const [x, h, d] = line(lower, u);
-        const dir = lower ? 1 : -1;
-        const roll = rnd(),
-          size = rnd(),
-          lean = rnd() - 0.5,
-          rot = rnd();
-        if (roll < 0.14 && Math.abs(j) > 0) continue; // falha na arcada
-        const broken = roll > 0.86;
-        const length =
-          ((lower ? 0.102 : 0.113) + (Math.abs(u) > 0.59 ? 0.034 : 0)) *
-          (broken ? 0.38 : 0.62 + size * 0.95);
-        spike(
-          pivot,
-          [x, h + 0.018 * dir, d + 0.019],
-          [x * 0.963 + lean * 0.05, h + length * dir, d + 0.009 + lean * 0.02],
-          ((0.33 + size * 0.2) * w) / n,
-          rot < 0.32 ? decay : ivory,
-        );
-      }
-    }
-    // A borda inferior usa a mesma dobradiça que os dentes. O recuo
-    // acompanha a curvatura, inclusive nas extremidades da arcada.
-    const lining = (lower: boolean) =>
-      Array.from({ length: 2 * n + 1 }, (_, i): Point => {
-        const [x, h, d] = line(lower, i / n - 1);
-        return [x, h, d - 0.082];
-      });
-    g.lining(head, jaw, lining(false), lining(true));
-    g.oval(jaw, [0, -0.183, reach - 0.091], [w * 0.995, 0.074, 0.116], iron);
-    for (const s of sides) {
-      const x = s * w * 0.936;
-      g.rod(jaw, [x, 0, 0], [x, -0.136, reach - 0.059], 0.052, shell);
-      g.rod(
-        head,
-        [x, y, front - 0.059],
-        [x, y - 0.046, front - reach],
-        0.051,
-        iron,
-      );
-      g.rod(jaw, [x, 0, 0], [x + s * 0.041, 0, 0], 0.067, trim);
-    }
-  }
-  function saw(pivot: T.Group, radius: number, n: number, tooth: number) {
-    g.add(
-      pivot,
-      new T.RingGeometry(radius * 0.82, radius, n * 2).translate(0, 0, 0.005),
-      trim,
-    );
-    g.ring(pivot, [0, 0, 0.02], radius * 0.86, 0.022, tint, true);
-    for (let j = 0; j < n; j++) {
-      const a = (j * tau) / n,
-        x = Math.cos(a),
-        y = Math.sin(a);
-      const roll = rnd(),
-        reach = roll > 0.85 ? 1.06 : 1.1 + rnd() * 0.12;
-      if (roll < 0.1) continue; // dente arrancado
-      spike(
-        pivot,
-        [radius * x, radius * y, 0],
-        [radius * (reach * x - 0.09 * y), radius * (reach * y + 0.09 * x), 0],
-        radius * (0.05 + rnd() * 0.03),
-        rnd() < 0.3 ? decay : tooth,
-      );
-    }
-  }
-  let beast: Beast | null = null;
-  if (k === 0) {
-    g.oval(body, [0, 0.19, -0.06], [1, 0.79, 0.62], shell);
-    g.add(
-      body,
-      new T.CylinderGeometry(0.68, 0.42, 0.93, 12).translate(0, -0.27, 0),
-      iron,
-    );
-    for (let i = 0; i < 4; i++)
-      g.oval(
-        body,
-        [0, -0.59 + i * 0.14, 0.19],
-        [0.44 + i * 0.06, 0.105, 0.34],
-        i % 2 ? iron : shell,
-      );
-    g.oval(head, [0, -0.06, -0.3], [0.58, 0.61, 0.42], trim);
-    g.oval(head, [0, -0.025, -0.23], [0.5, 0.54, 0.38], iron);
-    mouth(0.408, 6, 0.117);
-    for (const s of sides) {
-      g.box(
-        head,
-        [s * 0.444, -0.083, -0.024],
-        [0.145, 0.57, 0.18],
-        trim,
-        -s * 0.26,
-      );
-      g.box(
-        head,
-        [s * 0.448, -0.088, 0.071],
-        [0.043, 0.245, 0.02],
-        tint,
-        -s * 0.26,
-        true,
-      );
-      g.oval(body, [s * 0.99, 0.37, 0], [0.49, 0.49, 0.53], trim);
-      g.oval(body, [s * 1.01, 0.38, 0.049], [0.479, 0.41, 0.53], shell);
-      for (let i = 0; i < 4; i++)
-        spike(
-          body,
-          [s * (0.8 + i * 0.18), 0.71 - 0.037 * i * i, 0.13],
-          [s * (0.78 + i * 0.29), 1.12 - 0.055 * i * i, 0.19],
-          0.111,
-          trim,
-        );
-      for (let j = 0; j < 3; j++)
-        g.rod(
-          body,
-          [s * (0.82 + j * 0.18), 0.32, 0.48],
-          [s * (0.82 + j * 0.18), 0.32, 0.591],
-          0.047,
-          steel,
-        );
-    }
-    eye(0, 0.105, 0.283, 0, 0.14);
-    wheel.position.set(0, 0.57, -0.28);
-    saw(wheel, 1.22, 30, tint);
-    for (let i = 0; i < 16; i++) {
-      const a = (tau * i) / 16,
-        x = Math.cos(a),
-        y = Math.sin(a);
-      g.rod(
-        bezel,
-        [0.285 * x, 0.285 * y, 0],
-        [0.345 * x, 0.345 * y, 0],
-        i % 4 === 0 ? 0.022 : 0.011,
-        i % 4 === 0 ? tint : steel,
-      );
-    }
-  } else {
-    beast = creature(k, {
-      body,
-      head,
-      jaw,
-      tail,
-      arms,
-      elbows,
-      legs,
-      shins,
-      paws,
-      sway,
-    });
-    g.drape(beast.bones, statue(creatures[k] as Creature));
-  }
-  for (const s of k === 0 ? sides : []) {
-    {
-      const leg = g.part(body, [s * 0.4, -0.555, 0]);
-      legs.push(leg);
-      const r = 0.209;
-      const knee: Point = [s * 0.195, -0.399, 0.236],
-        foot: Point = [s * 0.278, -0.83, 0.065];
-      const shin = g.part(leg, knee),
-        ankle = g.part(shin, [
-          foot[0] - knee[0],
-          foot[1] - knee[1],
-          foot[2] - knee[2],
-        ]);
-      shins.push(shin);
-      paws.push(ankle);
-      g.rod(leg, [0, 0, 0], knee, r, shell);
-      g.rod(shin, [0, 0, 0], ankle.position.toArray(), r * 0.88, steel);
-      g.rod(shin, [-r, 0, 0], [r, 0, 0], r * 1.06, iron);
-      for (let i = -1; i <= 1; i++)
-        spike(
-          ankle,
-          [i * r * 0.78, 0, 0],
-          [i * r, -0.105, 0.32],
-          r * 0.53,
-          trim,
-        );
-    }
-    {
-      const arm = g.part(body, [s * 1.058, 0.364, 0]);
-      arms.push(arm);
-      const r = 0.218;
-      const elbow: Point = [s * 0.287, -0.592, 0.016];
-      const forearm = g.part(arm, elbow);
-      elbows.push(forearm);
-      g.rod(arm, [0, 0, 0], elbow, r, iron);
-      g.rod(forearm, [-r, 0, 0], [r, 0, 0], r, steel);
-      g.rod(forearm, [0, 0, 0], [s * 0.072, -0.518, 0.357], r * 1.21, trim);
-      g.rod(
-        forearm,
-        [s * 0.034, -0.228, 0.164],
-        [s * 0.072, -0.518, 0.357],
-        r * 1.272,
-        shell,
-      );
-    }
-  }
-  if (k === 0) {
-    // Visor e placa frontal acima do olho único.
-    g.box(head, [0, 0.45, 0.06], [0.78, 0.15, 0.16], iron);
-    for (const s of sides) {
-      g.box(
-        head,
-        [s * 0.22, 0.452, 0.135],
-        [0.34, 0.11, 0.14],
-        trim,
-        -s * 0.16,
-      );
-      g.box(
-        head,
-        [s * 0.205, 0.458, 0.212],
-        [0.27, 0.042, 0.03],
-        tint,
-        -s * 0.16,
-        true,
-        0,
-      );
-      g.rod(head, [s * 0.36, 0.43, 0.12], [s * 0.52, 0.58, -0.06], 0.045, trim);
-      g.oval(
-        head,
-        [s * 0.53, 0.6, -0.08],
-        [0.055, 0.075, 0.055],
-        tint,
-        true,
-        2,
-      );
-    }
-    g.oval(head, [0, 0.47, 0.14], [0.06, 0.07, 0.04], trim);
-    // Reator no peito e grades laterais.
-    g.oval(body, [0, -0.08, 0.54], [0.205, 0.205, 0.07], iron);
-    g.ring(body, [0, -0.08, 0.585], 0.185, 0.032, steel);
-    g.oval(body, [0, -0.08, 0.61], [0.112, 0.112, 0.04], tint, true, 0);
-    for (const s of sides) {
-      for (let j = 0; j < 3; j++)
-        g.box(
-          body,
-          [s * 0.34, -0.36 + j * 0.07, 0.505 - j * 0.018],
-          [0.18, 0.026, 0.05],
-          j === 1 ? tint : iron,
-          0,
-          j === 1,
-          1,
-        );
-      // Escapamentos altos e aros de ombro.
-      g.rod(body, [s * 0.7, 0.64, -0.26], [s * 0.82, 1.24, -0.38], 0.09, iron);
-      g.add(
-        body,
-        new T.TorusGeometry(0.105, 0.03, 6, 14)
-          .rotateX(Math.PI / 2)
-          .translate(s * 0.78, 0.96, -0.325),
-        steel,
-      );
-      g.oval(
-        body,
-        [s * 0.82, 1.25, -0.38],
-        [0.085, 0.045, 0.085],
-        tint,
-        true,
-        1,
-      );
-      g.ring(body, [s * 1.01, 0.38, 0.59], 0.3, 0.048, trim);
-      g.ring(
-        body,
-        [s * 1.01, 0.38, 0.615],
-        0.21,
-        0.028,
-        tint,
-        true,
-        Math.PI * 1.35,
-        mirrored(s, Math.PI * 1.35, 0.35),
-        0,
-      );
-      // Tassets e placas de quadril.
-      g.box(body, [s * 0.56, -0.63, 0.1], [0.26, 0.42, 0.17], shell, s * 0.22);
-      g.box(
-        body,
-        [s * 0.585, -0.63, 0.195],
-        [0.042, 0.24, 0.022],
-        tint,
-        s * 0.22,
-        true,
-        1,
-      );
-      const idx = s > 0 ? 1 : 0;
-      // Pistões visíveis nos braços e joelheiras.
-      g.rod(
-        elbows[idx],
-        [-s * 0.18, -0.1, 0.08],
-        [-s * 0.15, -0.5, 0.3],
-        0.05,
-        steel,
-      );
-      g.rod(
-        arms[idx],
-        [s * 0.12, -0.12, 0.14],
-        [s * 0.32, -0.54, 0.14],
-        0.052,
-        steel,
-      );
-      g.oval(shins[idx], [0, 0.02, 0.1], [0.235, 0.22, 0.22], trim);
-      g.box(
-        shins[idx],
-        [s * 0.14, 0.02, 0.16],
-        [0.05, 0.18, 0.05],
-        tint,
-        0,
-        true,
-        2,
-      );
-    }
-    // Cabos do dorso até o eixo da serra.
-    g.cable(
-      body,
-      [
-        [0.5, 0.82, -0.3],
-        [0.78, 0.62, -0.52],
-        [0.46, 0.34, -0.68],
-      ],
-      0.036,
-      iron,
-    );
-    g.cable(
-      body,
-      [
-        [-0.5, 0.82, -0.3],
-        [-0.78, 0.62, -0.52],
-        [-0.46, 0.34, -0.68],
-      ],
-      0.036,
-      iron,
-    );
-    g.cable(
-      body,
-      [
-        [-0.36, 0.7, -0.4],
-        [-0.62, 0.4, -0.7],
-        [-0.2, 0.1, -0.78],
-      ],
-      0.019,
-      tint,
-      true,
-      0,
-    );
-    for (let i = 0; i < 4; i++)
-      g.ring(
-        bezel,
-        [0, 0, 0.012],
-        0.372,
-        0.02,
-        tint,
-        true,
-        Math.PI * 0.34,
-        (i * tau) / 4 + 0.24,
-        0,
-      );
-  }
-  // Sentinel: o colosso estufado de carne podre, barriga estourada.
-  const rotting =
-    k === 0 ? sentinelGore({ g, body, head, jaw, arms, elbows, sway }) : null;
-  const weapon = rotting ? rotting.weapon : null;
-  const hands = weapon ? sentinelHands(g, elbows, weapon.grip) : null;
-  const gear: Weapon | null =
-    weapon && hands
-      ? { ...weapon, ...hands, reach: REACH, length: SLEDGE, clear: 0.29 }
-      : (beast?.weapon ?? null);
+  const beast = creature(k, {
+    body,
+    head,
+    jaw,
+    tail,
+    arms,
+    elbows,
+    legs,
+    shins,
+    paws,
+    sway,
+  });
+  g.drape(beast.bones, statue(creatures[k]));
+  const gear = beast.weapon ?? null;
   const beam = new T.Vector3(0, 0, -1);
-  const emitter = k ? beast!.gaze : new T.Vector3(0, 0.105, 0.307);
-  const update = g.finish(body, tint),
+  const emitter = beast.gaze;
+  const update = g.finish(body, tint, true),
     rest = head.position.clone();
   const cycle = dog ? 2.18 : spider ? 2.06 : heavy ? 1.87 : 1.72;
   const state = {
@@ -527,6 +87,8 @@ export function corruption(k: number) {
     attack: -1,
     // 0–1: no golpe, a marreta desce até bater no piso.
     slam: 0,
+    // Onde o golpe cai, no mundo; sem isto, dois passos à frente dele.
+    mark: undefined as { x: number; y: number; z: number } | undefined,
     corridor: false,
     stunned: false,
     burst: false,
@@ -534,6 +96,8 @@ export function corruption(k: number) {
     calm: false,
     // 0–1: o quanto a marreta está raspando no chão (alimenta o som).
     scrape: 0,
+    // Fase da respiração, em radianos: move o peito e marca o som do fôlego.
+    air: 0,
     // 0–1: o poder do andar está para sair (a onda do Warden e do Arconte).
     omen: 0,
     // 0–1: envelope da voz tocando agora (rosnado/rugido abre a boca).
@@ -543,32 +107,45 @@ export function corruption(k: number) {
     // Captura em cena: o roteiro (maul.ts) assume o corpo.
     maul: undefined as { pose: Maul; stage: Stage } | undefined,
   };
-  // Quem agarra: mãos, patas da frente, pernas da frente ou foices. O lado +X
-  // dele fica à direita de quem está de frente.
-  const grip = (i: number): Limb => ({
-    joints: [arms[i], elbows[i]],
-    tip: i ? hands!.wrist : new T.Vector3(-0.03, -0.72, 0.54),
-    bend: new T.Vector3(sides[i], -0.35, -0.2),
-  });
   const rig: Rig = {
     root,
     body,
     head,
     neck: k === 4 ? body : head,
     jaw,
-    limbs: beast?.limbs ?? { left: grip(0), right: grip(1) },
+    limbs: beast.limbs,
   };
   // A morte encenada gira estas juntas nos três eixos, e a passada só mexe em
   // um: cada quadro parte da junta em repouso, senão o agarrão fica preso nela.
   const loose = [...rig.limbs.left.joints, ...rig.limbs.right.joints].map(
     (joint) => ({ joint, rest: joint.quaternion.clone() }),
   );
+  const struck = new T.Vector3();
   let clock = 0,
     alert = 0,
-    hunt = 0;
+    hunt = 0,
+    walked = 0,
+    faced = 0,
+    marched = false;
+  // Marcha própria: segue a distância andada, esteja ele à vista ou não, para o
+  // som da pisada sair no mesmo instante em que o pé toca o chão.
+  function march(dt: number) {
+    const { gait } = beast;
+    state.air += dt * (state.calm ? 0.8 : 1.35 + 1.5 * hunt);
+    if (!gait) return 0;
+    const turned = root.rotation.y - faced,
+      dist = state.travel - walked;
+    faced = root.rotation.y;
+    walked = state.travel;
+    marched = true;
+    return gait.advance(dt, dist, Math.atan2(Math.sin(turned), Math.cos(turned)));
+  }
   function animate(time: number, act: number, distance: number, turn: number) {
     const dt = T.MathUtils.clamp(time - clock, 0, 0.1);
     clock = time;
+    if (!marched) march(dt);
+    marched = false;
+    if (!state.corridor) beast.gait?.stand();
     for (const { joint, rest } of loose) joint.quaternion.copy(rest);
     // Patrulha, busca e caçada têm posturas próprias; a troca é suavizada.
     if (!state.corridor || state.calm) {
@@ -675,14 +252,6 @@ export function corruption(k: number) {
       drive * stride * (heavy ? 0.116 : 0.157) + turn * 0.24 + twitch * 0.02,
       -turn * 0.23 + stride * drive * 0.081 + twitch * 0.022,
     );
-    if (k === 0) {
-      // Colosso: o peso troca de perna a cada passo, o tronco rola e torce
-      // ao contrário da passada e afunda no apoio.
-      body.rotation.z += 0.075 * stride * drive * gait;
-      body.rotation.y -= 0.06 * Math.cos(phase) * drive * gait;
-      body.position.y -= 0.03 * Math.abs(stride) * drive;
-      body.position.x += 0.05 * stride * drive * gait;
-    }
     head.rotation.x =
       -body.rotation.x * 0.65 +
       0.029 * step * drive * gait +
@@ -725,15 +294,14 @@ export function corruption(k: number) {
     // Dobradiça transversal atrás da arcada. O desvio do Mímico fica no pescoço.
     jaw.rotation.x = T.MathUtils.clamp(
       Math.max(
-        bite * (dog ? 0.79 : heavy ? 1.02 : 0.926),
+        bite * (dog ? 0.79 : k === 0 ? 1.4 : heavy ? 1.02 : 0.926),
         howl * (dog ? 0.7 : heavy ? 0.92 : 0.8),
       ),
       0.075,
-      (dog ? 0.56 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
+      (dog ? 0.56 : k === 0 ? 0.8 : heavy ? 0.68 : 0.635) + 0.26 * voiced,
     );
     const floor = root.matrixWorld.elements[13] - 1.52;
-    if (rotting) slobber(rotting.spit, jaw, t, voiced, floor);
-    if (beast) slobber(beast.spit, jaw, t, voiced, floor);
+    slobber(beast.spit, jaw, t, voiced, floor);
     arms.forEach((arm, i) => {
       const s = sides[i],
         load = gear && i === 1,
@@ -777,6 +345,7 @@ export function corruption(k: number) {
     });
     const maul = state.maul,
       now: Beat = {
+        root,
         t,
         dt,
         phase,
@@ -791,13 +360,41 @@ export function corruption(k: number) {
         omen: state.omen,
         floor,
         travel: state.travel,
+        air: state.air,
         cycle,
+        turn,
+        near: urgency,
         kill: maul,
       },
-      // O cachorro reparte o olhar pelo pescoço: ele vem depois.
-      early = !!maul && k > 1;
+      // Golpe de duas mãos: o roteiro da morte ou a fase do ataque.
+      cut = maul?.pose.hew;
+    if (beast.hew && (cut || (attacking && a >= 0.4))) {
+      const at = T.MathUtils.clamp;
+      if (cut) onStage(maul!.stage, cut, struck);
+      else if (state.mark) struck.copy(state.mark as T.Vector3);
+      else {
+        const { x, z } = root.position,
+          { y } = root.rotation;
+        struck.set(x + 2 * Math.sin(y), floor + 0.19, z + 2 * Math.cos(y));
+      }
+      const lift = cut?.lift ?? at((a - 0.4) / 0.153, 0, 1),
+        loose = cut ? 0 : at((a - 0.71) / 0.27, 0, 1);
+      now.hew = {
+        lift,
+        blow: cut?.blow ?? at((a - 0.553) / 0.157, 0, 1),
+        loose,
+        both:
+          cut?.both ??
+          T.MathUtils.smoothstep(lift, 0.15, 0.6) *
+            (1 - T.MathUtils.smoothstep(loose, 0.65, 0.95)),
+        mark: struck,
+      };
+    }
+    // O cachorro reparte o olhar pelo pescoço: ele vem depois.
+    const early = !!maul && !dog;
+    beast.walk?.(now);
     if (maul) {
-      if (early) beast?.flex(now);
+      if (early) beast.flex(now);
       brace(rig, maul.pose, maul.stage);
       // Parte de cotovelos abertos: as mãos chegam pelos lados, não pela frente
       // do rosto.
@@ -810,8 +407,10 @@ export function corruption(k: number) {
       });
       if (arms.length) seize(rig, maul.pose, maul.stage);
     }
+    const heft = beast.hew?.(now);
     if (gear)
       state.scrape = wield(gear, root, body, {
+        heft,
         t,
         drive: state.drive,
         wind,
@@ -822,20 +421,8 @@ export function corruption(k: number) {
         twist: maul?.pose.twist,
         stage: maul?.stage,
       });
-    // A mão livre abre quando ele caça e crispa no golpe.
-    hands?.curl(
-      T.MathUtils.clamp(
-        0.42 +
-          0.05 * Math.sin(t * 1.3) -
-          0.24 * hunt -
-          0.3 * wind +
-          0.45 * snap +
-          0.12 * twitch,
-        0,
-        1,
-      ),
-    );
-    legs.forEach((p, i) => {
+    if (beast.tread) beast.tread(now);
+    else legs.forEach((p, i) => {
       // Cinemática inversa no plano da passada. O pé recua à velocidade do solo no apoio.
       const rear = dog && i % 2 === 1;
       const u =
@@ -890,9 +477,6 @@ export function corruption(k: number) {
       turn * 0.42;
     tail.rotation.x =
       0.139 * Math.cos(t * (8 + 2.4 * hunt)) + step * drive * 0.18 + 0.1 * hunt;
-    // Serra das costas e mira em volta do olho.
-    bezel.rotation.z = -t * 1.82 - a * 4;
-    wheel.rotation.z = t * 1.19 + a * 4;
     for (const swing of sways) {
       const wave = t * swing.speed * (1 + 0.7 * hunt) + swing.phase;
       const lean =
@@ -909,12 +493,10 @@ export function corruption(k: number) {
     }
     if (k === 4 && state.stunned && !state.calm)
       body.position.x += 0.04 * Math.sin(t * 65);
-    if (beast) {
-      if (!early) beast.flex(now);
-      if (maul && !arms.length) seize(rig, maul.pose, maul.stage);
-      beast.settle?.(now);
-      if (beast.drag) state.scrape = beast.drag();
-    }
+    if (!early) beast.flex(now);
+    if (maul && !arms.length) seize(rig, maul.pose, maul.stage);
+    beast.settle?.(now);
+    if (beast.drag) state.scrape = beast.drag();
     // Lâmpada queimando: cada canal pisca com falhas e assimetria, deixando
     // metade do rosto na sombra em vez de um neon constante.
     const deadEye = 1 + (k % 3);
@@ -954,15 +536,20 @@ export function corruption(k: number) {
     });
   }
   return {
+    /** Qual Firewall: a pisada, o fôlego e a voz são dele. */
+    k,
     root,
     head,
     beam,
     animate,
+    /** Anda a marcha própria neste quadro; devolve quantos pés pisaram. */
+    march,
+    gait: beast.gait,
     state,
     opticalOrigin: (target: T.Vector3) =>
       head.localToWorld(target.copy(emitter)),
     cycle,
-    rooted: !!beast?.rooted,
+    rooted: !!beast.rooted,
     /** Altura dos olhos no corpo montado, para enquadrar o menu. */
     eyeY: rest.y - (dog ? 0.37 : 0),
   };

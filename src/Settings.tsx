@@ -654,6 +654,16 @@ export default function Settings({
                 change={(sensitivity) => save({ sensitivity })}
               />
               <Toggle
+                label="Ler o mouse direto"
+                note={
+                  p.directMouse
+                    ? "Não passa pelo cursor do Windows, o que evita pulos e travadas na mira."
+                    : "Usa a velocidade e a aceleração do cursor do Windows."
+                }
+                checked={p.directMouse}
+                change={() => save({ directMouse: !p.directMouse })}
+              />
+              <Toggle
                 label="Inverter para cima e para baixo"
                 checked={p.invert}
                 change={() => save({ invert: !p.invert })}

@@ -19,7 +19,17 @@ export type Weapon = {
   length: number;
   clear: number;
 };
+/** Golpe próprio do corpo: a arma sai do arrasto, passa por `via` e chega em `aim`. */
+export type Heft = {
+  aim: T.Vector3;
+  via: T.Vector3;
+  /** Quanto do caminho já foi feito, 0–1. */
+  k: number;
+  /** Pegada: 0 puxando atrás, 1 com o polegar para o lado da ponta pesada. */
+  turn: number;
+};
 export type Swing = {
+  heft?: Heft;
   t: number;
   drive: number;
   wind: number;
@@ -49,10 +59,27 @@ const handW = new T.Vector3(),
   turnW = new T.Quaternion(),
   bodyW = new T.Quaternion();
 
+const legA = new T.Vector3(),
+  legB = new T.Vector3(),
+  bow = new T.Quaternion();
+/** Um pedaço do arco entre duas direções. */
+function lean(out: T.Vector3, from: T.Vector3, to: T.Vector3, k: number) {
+  bow.setFromUnitVectors(from, to);
+  return out.copy(from).applyQuaternion(turnW.identity().slerp(bow, k));
+}
+/** Arco de `from` até `to`, puxado por `via` no meio do caminho. */
+export function arc(out: T.Vector3, from: T.Vector3, via: T.Vector3, to: T.Vector3, k: number) {
+  lean(legA, from, via, k);
+  lean(legB, via, to, k);
+  return lean(out, legA, legB, k).normalize();
+}
+
 /** Põe a arma na mão; devolve o quanto ela raspa no chão (0–1). */
 export function wield(w: Weapon, root: T.Object3D, body: T.Object3D, s: Swing) {
   const { length, clear, reach: palm } = w,
-    { t, drive, wind, snap, slam, tool, stage } = s;
+    { t, drive, slam, tool, stage, heft } = s,
+    wind = heft ? 0 : s.wind,
+    snap = heft ? 0 : s.snap;
   // Tudo no espaço do mundo: o piso é y = 0. A ponta da arma fica sempre
   // deitada (eixo longo na horizontal) e nunca desce abaixo do chão.
   root.updateMatrixWorld(true);
@@ -95,6 +122,7 @@ export function wield(w: Weapon, root: T.Object3D, body: T.Object3D, s: Swing) {
     pose.set(dx * z - dz * x, y, dz * z + dx * x).normalize();
     aim.lerp(pose, tool.w).normalize();
   }
+  if (heft) arc(aim, pose.copy(aim), heft.via, heft.aim, heft.k);
   // Trava no piso: se a ponta fosse descer abaixo do chão, sobe o ângulo.
   // O punho fecha em volta do cabo: fica sempre de lado para ele, na
   // direção em que o antebraço chega. A segunda volta acerta a altura.
@@ -137,7 +165,13 @@ export function wield(w: Weapon, root: T.Object3D, body: T.Object3D, s: Swing) {
   w.fist.rotation.z =
     Math.PI *
     (1 -
-      T.MathUtils.smoothstep(Math.max(lift, snap, tool ? tool.w : 0), 0.15, 0.5));
+      (heft
+        ? heft.turn
+        : T.MathUtils.smoothstep(
+            Math.max(lift, snap, tool ? tool.w : 0),
+            0.15,
+            0.5,
+          )));
   const touching = handW.y - clear < length && !s.attacking ? 1 : 0;
   return touching * Math.min(1, drive * 1.3);
 }

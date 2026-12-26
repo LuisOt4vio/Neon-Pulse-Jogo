@@ -57,6 +57,8 @@ export interface Maul {
    * gancho do Warden, o ponto da cena onde ele está.
    */
   tool: Goal;
+  /** Só o Sentinel: o golpe de duas mãos e o ponto da cena onde ele bate. */
+  hew?: { lift: number; blow: number; both: number; x: number; y: number; z: number };
   /** Só o Vigia: tamanho da íris. */
   iris: number;
   /**
@@ -172,25 +174,30 @@ const sentinel: Act = (p, t) => {
       y: 1.4 - 1.28 * drop,
       z: 0.1 + 0.35 * drop,
     };
-  p.foe.z = run(t, [0.05, 3], [b.swing, 2.25, "line"], [1, 2.25], [1.4, 1.95]);
+  // O último passo cai junto com a marreta.
+  p.foe.z = run(t, [0.05, 3.1], [b.swing, 2.6, "line"], [b.hit, 2.28], [1, 1.95], [1.4, 1.7]);
   p.foe.drive = run(t, [0.05, 0.9], [b.swing, 0.9], [b.hit, 0]);
   p.foe.lean = run(
     t,
     [0.2, -0.1],
     [b.swing, -0.22],
-    [b.hit, 0.42, "in"],
-    [0.9, 0.2],
-    [1.3, 0.5],
-    [1.8, 0.24],
-    [end, 0.6, "in"],
+    [b.hit, 0.2, "in"],
+    [0.76, 0.34],
+    [0.95, 0.36],
+    [1.3, 0.92],
+    [1.62, 0.92],
+    [1.84, 0.5],
+    [end, 0.85, "in"],
   );
-  // Rosto a rosto, com ela no chão, antes da segunda marretada.
+  // Rosto a rosto, com ela no chão, antes da segunda marretada: ele se agacha
+  // por cima dela sem tirar os pés do lugar.
+  p.planted = t > 0.95;
   near(
     p,
-    1.15,
-    run(t, [0.95, 0], [1.34, 1], [1.7, 1], [1.84, 0.7]),
-    0.06,
-    0.82,
+    run(t, [0.95, 1], [1.34, 0.66], [1.62, 0.6], [1.84, 0.85]),
+    run(t, [0.95, 0], [1.34, 1], [1.7, 1], [1.84, 0.8]),
+    0.04,
+    run(t, [0.95, 0.8], [1.34, 0.4], [1.62, 0.36], [1.84, 0.7]),
   );
   p.jaw = run(
     t,
@@ -201,26 +208,19 @@ const sentinel: Act = (p, t) => {
     [end, 0.7],
   );
   p.head.z = 0.32 * run(t, [0.95, 0], [1.3, 1]) + 0.03 * Math.sin(t * 47);
-  // Marreta: está na mão que fica à direita dela.
-  const up = run(
-      t,
-      [b.swing, 1],
-      [b.hit, 0, "in"],
-      [1.42, 0],
-      [1.8, 1],
-      [end, 0, "in"],
-    ),
-    held = run(t, [b.hit, 1], [0.8, 0], [1.4, 0], [1.62, 1]);
-  put(
-    p.right,
-    0.3 + (t < 1 ? 0.5 : 0.95) * up + c.x,
-    c.y + 0.12 + (t < 1 ? 0.75 : 1.5) * up,
-    c.z + (t < 1 ? 1.46 : 1.12) + 0.6 * up,
-    held,
-  );
-  put(p.tool, -0.28 + 0.6 * up, -0.1 + 1.05 * up, -1 + 1.15 * up, held);
+  // Marreta: vem de trás das costas, por cima da cabeça, com as duas mãos.
+  // Acerta a Kai, segue até o piso ao lado dela e fica lá enquanto ele olha.
+  const past = run(t, [b.hit, 0], [0.76, 1, "out"], [1.6, 1], [1.8, 0]);
+  p.hew = {
+    lift: run(t, [0.02, 0.35], [b.swing - 0.03, 1]),
+    blow: run(t, [b.swing, 0], [b.hit, 1, "in"], [1.42, 1], [1.82, 0], [end, 1, "in"]),
+    both: run(t, [0.8, 1], [1, 0], [1.44, 0], [1.6, 1]),
+    x: c.x + 0.08 + 0.6 * past,
+    y: (c.y - 0.04) * (1 - past) + 0.19 * past,
+    z: c.z + 0.3 - 0.1 * past,
+  };
   // A outra mão se apoia ao lado do corpo dela.
-  put(p.left, -1.25, 0.12, c.z + 1.35, run(t, [0.95, 0], [1.3, 1]));
+  put(p.left, -0.95, 0.12, c.z + 0.75, run(t, [0.95, 0], [1.3, 1], [1.44, 1], [1.6, 0]));
 };
 
 /** Vem a galope no escuro, salta, derruba e sacode a presa. */
@@ -758,9 +758,8 @@ export type Blow =
 /** Trilha de cada morte, na mesma contagem de tempo da imagem. */
 export const blows: readonly (readonly (readonly [number, Blow])[])[] = [
   [
+    // As pisadas dele soam quando o pé toca o chão (GameScene.footfalls).
     [0.08, "roar"],
-    [0.12, "step"],
-    [0.36, "step"],
     [beats.sentinel.swing, "swing"],
     [beats.sentinel.hit, "slam"],
     [beats.sentinel.hit, "scream"],

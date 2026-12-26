@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAPTURE, captureImpact } from "../src/game/capture.ts";
-import { blows, maul, wounds } from "../src/game/maul.ts";
+import { beats, blows, maul, wounds } from "../src/game/maul.ts";
 
 const floors = [0, 1, 2, 3, 4, 5, 6];
 const times = Array.from({ length: 136 }, (_, i) => i / 60);
@@ -103,4 +103,28 @@ test("cada morte gira em torno do equipamento de quem mata", () => {
   const stabbed = maul(6, wounds[6], false);
   assert.ok(stabbed.tool.w === 1 && stabbed.tool.z < 0 && stabbed.twist === 0);
   assert.ok(maul(6, 1.5, false).twist > 1);
+});
+
+test("a marreta sobe e desce com as duas mãos e acerta a Kai", () => {
+  const { swing, hit, last } = beats.sentinel;
+  // Arma o golpe por inteiro antes de descer.
+  assert.equal(maul(0, swing).hew.lift, 1);
+  for (const [from, to] of [
+    [swing, hit],
+    [1.84, last],
+  ]) {
+    let before = -1;
+    for (let t = from; t <= to; t += 1 / 60) {
+      const { blow, both } = maul(0, t).hew;
+      assert.ok(blow >= before, `a marreta volta no meio do golpe: ${t}s`);
+      assert.equal(both, 1, `uma mão só no cabo: ${t}s`);
+      before = blow;
+    }
+    const { cam, hew } = maul(0, to);
+    assert.ok(hew.blow > 0.99);
+    assert.ok(
+      Math.hypot(hew.x - cam.x, hew.y - cam.y, hew.z - cam.z) < 0.75,
+      `a marreta erra a Kai: ${to}s`,
+    );
+  }
 });

@@ -1,8 +1,9 @@
 import * as T from "three";
 import type { Leak, Spit } from "./carcass";
+import type { Foot, March } from "./gait";
 import type { Maul } from "./maul";
 import { reach, type Limb, type Stage } from "./mauler";
-import type { Weapon } from "./wield";
+import type { Heft, Weapon } from "./wield";
 import { Clay, type Bead, type Tone, type V3 } from "./sculpt";
 
 // O que os Firewalls de carne têm em comum: ossos, mãos, tripas, baba e ferros.
@@ -37,8 +38,19 @@ export type Rig = {
   paws: T.Group[];
   sway: SwayMaker;
 };
+/** Golpe de duas mãos, em três tempos de 0 a 1: ergue, desce e solta. */
+export type Hew = {
+  lift: number;
+  blow: number;
+  loose: number;
+  /** O quanto a mão livre segura o cabo. */
+  both: number;
+  /** Onde a ponta pesada bate, no mundo. */
+  mark: T.Vector3;
+};
 /** O estado do quadro que a animação comum entrega a cada corpo. */
 export type Beat = {
+  root: T.Object3D;
   t: number;
   dt: number;
   /** Fase da passada, em radianos, e o quanto ele anda (0–1). */
@@ -56,10 +68,16 @@ export type Beat = {
   omen: number;
   /** Altura do piso no mundo. */
   floor: number;
+  /** Fase da respiração, em radianos: puxa o ar enquanto o seno sobe. */
+  air: number;
   /** Metros andados e o tamanho de um passo completo. */
   travel: number;
   cycle: number;
+  /** Para que lado ele está virando (−1 a 1) e o quão perto da Kai (0–1). */
+  turn: number;
+  near: number;
   kill?: { pose: Maul; stage: Stage };
+  hew?: Hew;
 };
 export type Beast = {
   /** Pernas presas no piso: atordoado, quem cai é o corpo, não a raiz. */
@@ -75,6 +93,14 @@ export type Beast = {
   weapon?: Weapon;
   /** O quanto alguma coisa dele raspa no chão, 0–1. */
   drag?: () => number;
+  /** Marcha própria: a passada comum não mexe no tronco nem nas pernas dele. */
+  gait?: March;
+  /** Tronco e braços da marcha própria; roda antes de a mão pegar a arma. */
+  walk?(b: Beat): void;
+  /** Golpe próprio: põe o braço da arma e diz para onde ela aponta. */
+  hew?(b: Beat): Heft | undefined;
+  /** Pernas da marcha própria, com o tronco já no lugar. */
+  tread?(b: Beat): void;
   /** Gestos do corpo. Na morte roda antes de o roteiro pôr o rosto no lugar. */
   flex(b: Beat): void;
   /** O que depende da pose final: pés no chão, correntes, cabelo a prumo. */
@@ -433,6 +459,35 @@ export function palm(f: Frame, wrist: number, to: Placer, g: Grasp): Palm {
   return { wrist, knuckle, tip, thumb };
 }
 
+/**
+ * Mão que anda: os nós dobram ao contrário do pulso, para os dedos ficarem no
+ * piso, e nunca deixam uma ponta passar dele. Devolve quem faz isso a cada quadro.
+ */
+export function splay(f: Frame, { wrist, knuckle }: Palm, to: Placer, g: Grasp) {
+  const bone = f.bones[knuckle],
+    root = f.place(wrist),
+    mid = f.place(knuckle),
+    high = mid[1] - root[1],
+    ahead = mid[2] - root[2],
+    tips = [0, 1, 2, 3].map((n) => {
+      const last = fingerAt(g, n, 2),
+        end = fingerAt(g, n, 3),
+        // A unha segue o dedo além da última junta.
+        past = (i: 0 | 1 | 2) => end[i] + (end[i] - last[i]) * 0.6 * (g.nail ?? 1),
+        tip = to(past(0), past(1), past(2)),
+        down = mid[1] - tip[1],
+        out = tip[2] - mid[2];
+      return { long: Math.hypot(down, out), rest: Math.atan2(out, down) };
+    });
+  return (foot: Foot) => {
+    const { pitch, down, y } = foot,
+      room = y + high * Math.cos(pitch) - ahead * Math.sin(pitch);
+    let left = down ? 0 : 0.38 * pitch;
+    for (const { long, rest } of tips) if (room < long) left = Math.min(left, rest - Math.acos(Math.max(-1, room / long)));
+    bone.rotation.x = left - pitch;
+  };
+}
+
 // ── Baba ──────────────────────────────────────────────────────────────────
 const SPAN = 0.2;
 type Web = { from: V3; to: V3 };
@@ -641,50 +696,27 @@ export function chain(c: Clay, ids: readonly number[], gap: number, r: number, t
 }
 
 // ── Pernas de aranha ──────────────────────────────────────────────────────
-/** Onde pisa um pé de aranha neste quadro, no espaço da raiz. */
-export function tread(
-  out: T.Vector3,
-  rest: V3,
-  u: number,
-  cycle: number,
-  drive: number,
-  height: number,
-) {
-  u -= Math.floor(u);
-  // Apoio em 60% do ciclo; o pé recua à velocidade do chão.
-  const stance = 0.6,
-    plant = u < stance,
-    k = plant ? u / stance : (u - stance) / (1 - stance),
-    z = plant ? 0.5 - k : -0.5 + k * k * (3 - 2 * k),
-    lift = plant ? 0 : Math.sin(Math.PI * k) ** 1.3;
-  return out.set(
-    rest[0],
-    rest[1] + lift * height * drive,
-    rest[2] + z * cycle * stance * drive,
-  );
-}
-
-export type Strut = Limb & {
-  /** Mão ou casco: fica sempre de chapa no piso. */
-  foot: T.Group;
-  /** Onde pisa parado, no espaço da raiz, e em que ponto do ciclo está. */
-  rest: V3;
-  shift: number;
-};
 const plant = new T.Vector3(),
   rootQ = new T.Quaternion(),
   footQ = new T.Quaternion();
-/** Leva cada pata ao seu ponto do chão, com o corpo onde estiver. */
-export function crawl(struts: Strut[], root: T.Object3D, b: Beat, height: number) {
+const step2 = new T.Euler(0, 0, 0, "YXZ"),
+  tiltQ = new T.Quaternion();
+/**
+ * Leva cada pata ao ponto em que a marcha (crawl.ts) a cravou, com o corpo onde
+ * estiver. `ground`: na cena da morte a raiz sai do lugar, mas o piso não.
+ */
+export function plod(struts: readonly (Limb & { foot: T.Group })[], feet: readonly Foot[], root: T.Object3D, ground = false) {
   root.updateWorldMatrix(true, true);
   root.getWorldQuaternion(rootQ);
-  for (const s of struts) {
+  struts.forEach((s, i) => {
+    const { x, y, z, pitch, yaw } = feet[i];
     for (const j of s.joints) j.quaternion.identity();
-    tread(plant, s.rest, b.travel / b.cycle + s.shift, b.cycle, b.drive, height);
-    reach(s, root.localToWorld(plant), 1);
+    root.localToWorld(plant.set(x, y + GROUND, z));
+    if (ground) plant.y = y;
+    reach(s, plant, 1);
     s.foot.parent!.getWorldQuaternion(footQ).invert();
-    s.foot.quaternion.copy(footQ.multiply(rootQ));
-  }
+    s.foot.quaternion.copy(footQ.multiply(rootQ)).multiply(tiltQ.setFromEuler(step2.set(pitch, yaw, 0)));
+  });
 }
 
 const lean = new T.Quaternion(),

@@ -2,6 +2,8 @@ import * as T from "three";
 import type { Maul } from "./maul";
 import { onStage, type Stage } from "./mauler";
 import { Clay, type Bead, type Tone, type V3 } from "./sculpt";
+import { flesh, lock, mapped, mouth, skull, type Cranium } from "./cadaver";
+import { Stride } from "./stride";
 import {
   Frame,
   SOLE,
@@ -9,7 +11,6 @@ import {
   cast,
   coil,
   dice,
-  drool,
   droop,
   fingerAt,
   hand,
@@ -28,38 +29,33 @@ import {
 } from "./beast";
 
 // Mímico: um corpo costurado com a pele dos outros. Usa o rosto da Kai como
-// máscara, grampeado sobre uma goela em pé, cheia de dentes. O gravador de rolo
+// máscara, grampeado sobre a própria cara esfolada: por baixo dele não há pele nem
+// pálpebra, só músculo e dois olhos de gente que não piscam. O gravador de rolo
 // enterrado no peito guarda as vozes que ele repete pela corneta do ombro. Na mão
 // direita, a tesoura de tosquia; na esquerda, um bisturi amarrado em cada dedo.
 
-const pale: Tone = { color: 0x5d5750 },
-  face: Tone = { color: 0x7d7168 },
-  tan: Tone = { color: 0x3b2c22 },
-  sallow: Tone = { color: 0x565036 },
-  ash: Tone = { color: 0x35323a },
-  bruise: Tone = { color: 0x261d26 },
-  meat: Tone = { color: 0x360d09 },
-  raw: Tone = { color: 0x48130d },
-  gut: Tone = { color: 0x45190f },
-  blood: Tone = { color: 0x1f0302 },
-  bone: Tone = { color: 0x74674d },
-  tooth: Tone = { color: 0x8a7850 },
-  nail: Tone = { color: 0x17120e },
-  pit: Tone = { color: 0x060202 },
-  lips: Tone = { color: 0x3d1518 },
-  hair: Tone = { color: 0x050405, channel: -4, finish: [0, 0.6] },
-  slime: Tone = { color: 0x4d4634, channel: -1, finish: [0.45, 0.07] },
-  steel: Tone = { color: 0x6b675e, channel: -1, finish: [0.72, 0.38] },
-  iron: Tone = { color: 0x2b2f31, channel: -1, finish: [0.5, 0.6] },
-  rust: Tone = { color: 0x3f1e10, channel: -1, finish: [0.2, 0.86] },
-  brass: Tone = { color: 0x5b4a22, channel: -1, finish: [0.6, 0.5] },
-  thread: Tone = { color: 0x0f0b0a, channel: -4, finish: [0, 0.7] },
-  leather: Tone = { color: 0x1a120c, channel: -4, finish: [0, 0.6] },
-  rag: Tone = { color: 0x2a2a28, channel: -4, finish: [0, 0.95] },
-  soaked: Tone = { color: 0x220504, channel: -4, finish: [0, 0.42] },
+const tones = flesh({ skin: 0x55504a, pale: 0x5a554c, livid: 0x2c2228, rot: 0x35362a, raw: 0x4e130c, meat: 0x430e09, gut: 0x4d2c22, white: 0x857b6c, iris: 0x33281c }),
+  { skin: pale, livid: bruise, meat, raw, gut, bile, blood, clot, dry, bone, nail, pit, steel, iron, rust, leather, soaked, fat, wool: thread } = tones,
+  face: Tone = { color: 0x6e655b, finish: [0, 0.52] },
+  tan: Tone = { color: 0x3d2f24, finish: [0, 0.58] },
+  sallow: Tone = { color: 0x544d33, finish: [0, 0.55] },
+  ash: Tone = { color: 0x37353a, finish: [0, 0.6] },
+  lips: Tone = { color: 0x35191a, finish: [0, 0.4] },
+  hair: Tone = { color: 0x030302, channel: -4, finish: [0.7, 0.6] },
+  brass: Tone = { color: 0x4d4020, channel: -1, finish: [0.6, 0.55] },
+  rag: Tone = { color: 0x252523, channel: -4, finish: [0, 0.95] },
   ribbon: Tone = { color: 0x120d0a, channel: -1, finish: [0.3, 0.25] },
-  green: Tone = { color: 0x6fd08a, channel: 1 },
-  dial: Tone = { color: 0x4fae6c, channel: 3 };
+  /** O fundo do olho devolvendo a luz, como o de bicho no escuro. */
+  shine: Tone = { color: 0x7f8f78, channel: 1 },
+  dial: Tone = { color: 0x2f6a3e, channel: 3 };
+/** O esfolado: a mesma cabeça, com músculo no lugar da pele. */
+const flayed = { ...tones, skin: { color: 0x34100b, finish: [0, 0.42] }, pale: { color: 0x47241a, finish: [0, 0.38] }, livid: { color: 0x2c0a09, finish: [0, 0.3] }, rot: tones.clot } as typeof tones;
+/** Em que ângulo da cabeça cada mecha nasce (0 é a testa). */
+const MESH = [-0.95, -1.55, -2.2, -2.85, -3.5, -4.15];
+/** Ponto do couro cabeludo onde o cabelo passa a cair solto. */
+const strand = (a: number, y: number): V3 => [Math.sin(a) * 0.099 + 0.0035, 0.041 + y * 1.02, Math.cos(a) * 0.146 - 0.018];
+/** Da cabeça à dobradiça da mandíbula. */
+const HINGE: V3 = [0, 0.0093, 0.0118];
 
 export function mimic(rig: Rig): Beast {
   const f = new Frame(rig),
@@ -69,9 +65,10 @@ export function mimic(rig: Rig): Beast {
     LOIN = f.joint(BODY, 0, -0.18, -0.04, true),
     NECK = f.joint(CHEST, 0, 0.44, -0.05, true),
     HEAD = f.adopt(rig.head, NECK, ...H),
-    JAW = f.adopt(rig.jaw, HEAD, H[0], H[1] - 0.03, H[2] + 0.02),
+    JAW = f.adopt(rig.jaw, HEAD, ...add(H, HINGE)),
     MASK = f.joint(HEAD, ...H, H),
-    LOCKS = ([[-0.085, 0.05, 0.03, 0.3], [-0.03, 0.05, -0.09, 1.9], [0.08, 0.05, -0.02, 3.1]] as const).map(([x, y, z, p]) => f.hang(MASK, add(H, [x, y, z]), [0.07, 0.05, 0.08], 1.5, p, 0.25, 0.05, H)),
+    // Mechas em volta da cabeça, cada uma presa na altura da têmpora.
+    LOCKS = MESH.map((a, i) => f.hang(MASK, add(H, strand(a, 0.1)), [0.05, 0.04, 0.06], 1.5, i * 1.3, 0.2, 0.05, H)),
     DECK = f.joint(CHEST, 0.015, 0.235, 0.075),
     REELS = [-1, 1].map((s) => f.joint(DECK, 0.015 + s * 0.041, 0.25, 0.104)),
     HORN = f.joint(CHEST, -0.2, 0.47, -0.11);
@@ -79,6 +76,7 @@ export function mimic(rig: Rig): Beast {
   const LEG: number[] = [],
     SHIN: number[] = [],
     PAW: number[] = [],
+    TOE: number[] = [],
     ARM: number[] = [],
     FORE: number[] = [],
     HAND: number[] = [];
@@ -94,6 +92,7 @@ export function mimic(rig: Rig): Beast {
     LEG.push(leg);
     SHIN.push(shin);
     PAW.push(paw);
+    TOE.push(f.joint(paw, s * 0.155, -1.485 + SOLE + 0.03, 0.13));
     ARM.push(arm);
     FORE.push(fore);
     HAND.push(wrist);
@@ -125,7 +124,7 @@ export function mimic(rig: Rig): Beast {
   const PIVOT: V3 = [0.012, -0.3, 0.045],
     BLADES = [0, 1].map(() => f.joint(HAND[1], ...place[1](...PIVOT)));
   // Tripas forçando a costura da barriga e a fita que vaza do gravador.
-  const ropes = ([[0.01, -0.13, 0.085, 0.24, 0.032], [-0.035, -0.2, 0.08, 0.3, 0.028]] as const).map(([x, y, z, fall, r], i) => {
+  const ropes = ([[0.01, -0.13, 0.085, 0.24, 0.026], [-0.035, -0.2, 0.08, 0.3, 0.0225]] as const).map(([x, y, z, fall, r], i) => {
     const a = f.hang(LOIN, [x, y, z], [0.1, 0.07, 0.09], 1.3 + i * 0.3, i * 2.1, 0.3, 0.1),
       b = f.hang(a, [x + 0.02 - i * 0.03, y - fall, z + 0.04], [0.18, 0.1, 0.15], 1.4 + i * 0.3, i * 2.1 - 0.9, 0.4, 0.16);
     return { a, b, fall, r };
@@ -133,22 +132,25 @@ export function mimic(rig: Rig): Beast {
   const tapes = [-0.05, 0.03, 0.075].map((x, i) => f.hang(DECK, [x, 0.19, 0.105], [0.14, 0.2, 0.16], 1.9 + i * 0.35, i * 2.3, 0.4, 0.1));
   const faces = ([[-0.155, 0.02, 0.4], [0.06, 0.1, 2.2], [0.17, 0.0, 3.7]] as const).map(([x, z, p]) => f.hang(BODY, [x, -0.265, z], [0.1, 0.16, 0.08], 1.5, p, 0.4, 0.05));
 
-  const lip = (x: number): V3 => add(H, [x, -0.083 - 0.6 * x * x, 0.135 - 3.4 * x * x]);
-  const wet = drool(
-    f,
-    HEAD,
-    JAW,
-    [-0.036, -0.012, 0.018, 0.04].map((x) => ({ from: add(H, [x, -0.04, 0.115 - 3 * x * x]), to: add(H, [x * 0.95, -0.075, 0.113 - 3 * x * x]) })),
-    ([[-0.034, 0.26], [0.0, 0.4], [0.03, 0.3]] as const).map(([x, length]) => {
-      const p = lip(x);
-      return { at: add(p, [0, -0.036, 0.002]), run: [add(p, [0, 0.02, -0.018]), add(p, [0, 0.01, 0.002]), add(p, [0, -0.014, 0.007])], out: [0, 0, 1] as V3, length };
-    }),
-    { slime, blood },
-    0.48,
-  );
+  const under: Cranium = {
+    head: HEAD,
+    jaw: JAW,
+    at: [0, 0.045, 0],
+    hinge: HINGE,
+    size: [0.9, 1.02, 0.98],
+    tones: flayed,
+    seed: 0x51ed,
+    eyes: ["alive", "alive"],
+    spark: [shine, shine],
+    gaunt: 0.75,
+    nose: "bone",
+    torn: 2,
+    teeth: { long: 1.05, gone: 0.05, bent: 0.8 },
+  };
+  const wet = mouth(f, under, 0.11, [[-0.034, 0.26], [0.002, 0.4], [0.03, 0.3]]);
 
   function carve() {
-    const c = new Clay(f.from);
+    const c = new Clay(f.from, true);
     // ── Tronco costurado ──────────────────────────────────────────────────
     c.mass(CHEST, [0, 0.21, -0.07], [0.19, 0.27, 0.13], pale, { k: 0.07 });
     c.limb(CHEST, [[-0.24, 0.43, -0.06, 0.068], [-0.1, 0.46, -0.09, 0.075], [0.1, 0.42, -0.09, 0.075], [0.24, 0.37, -0.06, 0.068]], pale, { k: 0.055, smooth: 3 });
@@ -156,7 +158,7 @@ export function mimic(rig: Rig): Beast {
     c.mass(BODY, [0, -0.29, -0.05], [0.155, 0.11, 0.115], rag, { k: 0.04 });
     for (const s of sides) {
       const up = s < 0 ? 0.43 : 0.37;
-      c.mass(CHEST, [s * 0.25, up, -0.06], [0.072, 0.08, 0.08], s < 0 ? tan : pale, { k: 0.04 });
+      c.mass(CHEST, [s * 0.222, up + 0.012, -0.065], [0.056, 0.05, 0.062], s < 0 ? tan : pale, { k: 0.05 });
       c.limb(CHEST, [[s * 0.03, 0.43, 0.02, 0.016], [s * 0.13, up + 0.045, 0.02, 0.017], [s * 0.24, up + 0.04, -0.03, 0.026]], pale, { k: 0.03, smooth: 3 });
       for (let i = 0; i < 5; i++)
         c.limb(CHEST, [[s * 0.05, 0.3 - i * 0.055, 0.05 - i * 0.003, 0.009], [s * 0.13, 0.285 - i * 0.055, 0.025, 0.012], [s * 0.185, 0.3 - i * 0.055, -0.06, 0.012]], pale, { k: 0.028, smooth: 3 });
@@ -186,15 +188,23 @@ export function mimic(rig: Rig): Beast {
     c.stain(LOIN, [0, -0.12, 0.07], 0.1, blood, 0.8);
     c.stain(BODY, [0, -0.32, 0.06], 0.16, soaked, 0.95);
     c.stain(CHEST, [0.18, 0.28, -0.1], 0.1, bruise, 0.85);
-    c.bake(0.0112, 0.0034, 22, 0.036);
+    // Cada remendo morreu de um jeito.
+    c.stain(CHEST, [-0.1, 0.36, 0.05], 0.05, bruise, 0.6);
+    c.stain(CHEST, [0.15, 0.12, 0.05], 0.06, tones.rot, 0.6);
+    c.stain(CHEST, [0, 0.3, -0.2], 0.1, dry, 0.6);
+    for (let i = 0; i < 9; i++) c.stain(LOIN, [0.05 * Math.sin(i * 2.4), 0.03 - i * 0.032, 0.075], 0.028, i % 2 ? clot : dry, 0.9);
+    c.bake(0.0098, 0.001, 22, 0.036);
 
-    skull(c);
+    head(c);
     mask(c);
 
     // ── Braços: cada pedaço de uma pessoa ─────────────────────────────────
     sides.forEach((s, i) => {
       const [top, low] = s < 0 ? [tan, pale] : [pale, sallow];
-      c.limb(ARM[i], [[0, 0, 0, 0.06], [s * 0.035, -0.15, -0.012, 0.05], [s * 0.08, -0.33, -0.03, 0.037]], top, { k: 0.02, smooth: 3 });
+      c.limb(ARM[i], [[-s * 0.004, 0.008, 0, 0.047], [s * 0.02, -0.075, -0.004, 0.05], [s * 0.042, -0.17, -0.013, 0.041], [s * 0.08, -0.33, -0.03, 0.033]], top, { k: 0.024, smooth: 4 });
+      // O osso do ombro aponta por baixo da pele.
+      c.mass(ARM[i], [s * 0.022, 0.036, 0.004], [0.022, 0.014, 0.024], top, { k: 0.022 });
+      c.limb(ARM[i], [[s * 0.012, -0.03, 0.036, 0.009], [s * 0.046, -0.17, 0.018, 0.011], [s * 0.074, -0.3, 0.0, 0.008]], top, { k: 0.018, smooth: 3 });
       c.limb(ARM[i], [[s * 0.082, -0.33, -0.03, 0.039], [s * 0.095, -0.45, -0.04, 0.041]], low, { k: 0.006, smooth: 2 });
       seam(c, ARM[i], [[s * 0.045, -0.335, 0.01], [s * 0.082, -0.33, 0.015], [s * 0.12, -0.335, 0.0]], [0, 0, 1], thread, { n: 5, wide: 0.014, gap: 0.06 });
       c.stain(ARM[i], [s * 0.08, -0.34, 0.0], 0.055, blood, 0.85);
@@ -223,29 +233,38 @@ export function mimic(rig: Rig): Beast {
       seam(c, SHIN[i], [[-0.045, -0.1, 0.0], [0, -0.11, 0.02], [0.045, -0.1, 0.0]], [0, 0, 1], thread, { n: 5, wide: 0.015, gap: 0.07 });
       c.stain(SHIN[i], [0, -0.1, 0.02], 0.06, blood, 0.9);
       c.stain(SHIN[i], [0, -0.42, -0.05], 0.09, bruise, 0.85);
-      const id = PAW[i];
-      c.limb(id, [[0, 0.02, 0, 0.032], [0, SOLE + 0.048, -0.03, 0.035]], i ? tan : pale, { k: 0.024 });
-      c.limb(id, [[0, -0.02, 0.01, 0.034], [s * 0.004, SOLE + 0.052, 0.09, 0.032], [s * 0.01, SOLE + 0.028, 0.17, 0.028]], i ? tan : pale, { k: 0.026, smooth: 3 });
+      const id = PAW[i],
+        o = add(f.place(id), [-f.place(TOE[i])[0], -f.place(TOE[i])[1], -f.place(TOE[i])[2]]),
+        on = (x: number, y: number, z: number): V3 => [x + o[0], y + o[1], z + o[2]],
+        own = i ? tan : pale;
+      c.limb(id, [[0, 0.02, 0, 0.032], [0, SOLE + 0.048, -0.032, 0.036]], own, { k: 0.024 });
+      for (const e of [-1, 1]) c.mass(id, [e * 0.028, 0.004, -0.002], [0.016, 0.019, 0.018], own, { k: 0.015 });
+      c.limb(id, [[0, -0.02, 0.01, 0.033], [s * 0.004, SOLE + 0.052, 0.09, 0.03], [s * 0.01, SOLE + 0.03, 0.155, 0.026]], own, { k: 0.026, smooth: 3 });
+      for (let n = 0; n < 4; n++) c.limb(id, [[s * (-0.014 + n * 0.01), SOLE + 0.076, 0.05, 0.0055], [s * (-0.024 + n * 0.018), SOLE + 0.05, 0.15, 0.0058]], own, { k: 0.009 });
+      // Dedos num osso próprio: dobram quando ele empurra o chão.
       for (let n = 0; n < 5; n++) {
         const x = s * (-0.034 + n * 0.018),
           l = 0.07 - n * 0.008;
-        c.limb(id, [[x, SOLE + 0.026, 0.165, 0.0155], [x * 1.2, SOLE + 0.03, 0.165 + l * 0.5, 0.0135], [x * 1.3, SOLE + 0.013, 0.165 + l, 0.0115]], i ? tan : pale, { k: 0.007, smooth: 2 });
-        c.fang(id, [[x * 1.3, SOLE + 0.018, 0.158 + l, 0.0085], [x * 1.35, SOLE + 0.008, 0.185 + l, 0.0015]], nail, 6);
+        c.limb(TOE[i], [[...on(x, SOLE + 0.028, 0.15), 0.0145], [...on(x * 1.2, SOLE + 0.03, 0.165 + l * 0.5), 0.0125], [...on(x * 1.3, SOLE + 0.013, 0.165 + l), 0.0108]], own, { k: 0.006, smooth: 2 });
+        c.solid(TOE[i], knob(on(x * 1.3, SOLE + 0.0215, 0.168 + l), 0.0072, 0.0024, 0.0085, 8), nail);
       }
+      c.stain(TOE[i], on(0, SOLE + 0.02, 0.22), 0.08, dry, 0.85);
       c.stain(id, [0, SOLE + 0.02, 0.2], 0.08, blood, 0.85);
     });
-    c.bake(0.0104, 0.0026, 28, 0.026);
+    c.bake(0.0088, 0.0009, 28, 0.026);
 
     hand(c, LEFT, f.from, place[0], open, { skin: pale, dark: ash, nail, blood });
     hand(c, RIGHT, f.from, place[1], held, { skin: sallow, dark: tan, nail, blood });
-    c.bake(0.0062, 0.0013, 46, 0.013);
+    c.stain(HAND[0], [0, -0.2, 0.03], 0.12, dry, 0.7);
+    c.bake(0.006, 0.0006, 46, 0.013);
 
     ropes.forEach(({ a, b, fall, r }, i) => {
       const s = i % 2 ? 1 : -1;
       coil(c, a, [[-s * 0.015, 0.06, -0.05], [s * 0.028, 0.0, 0.025], [-s * 0.025, -fall * 0.45, 0.055], [0.02 - i * 0.03, -fall, 0.04]], r, gut);
       coil(c, b, [[0, 0, 0], [s * 0.045, -0.08, 0.0], [0, -0.16, 0.01], [-s * 0.045, -0.1, 0.025], [-s * 0.045, 0.0, 0.02]], r * 0.92, gut);
       c.limb(b, [[0, -0.17, 0.01, 0.011], [0.004, -0.29, 0.01, 0.003]], blood, { k: 0.01 });
-      c.stain(b, [0, -0.1, 0.01], 0.06, blood, 0.75);
+      c.stain(b, [0, -0.1, 0.01], 0.06, clot, 0.75);
+      c.stain(a, [0, -fall * 0.5, 0.05], 0.05, bile, 0.85);
     });
     // Rostos pendurados no cinto, um de cada pessoa.
     faces.forEach((id, i) => {
@@ -261,120 +280,137 @@ export function mimic(rig: Rig): Beast {
       c.stain(id, [0, -0.16, 0.015], 0.035, blood, 0.95);
       c.stain(id, [0.03, -0.05, 0.02], 0.025, bruise, 0.9);
     });
-    c.bake(0.0072, 0.0016, 40, 0.02);
+    c.bake(0.0062, 0.0006, 40, 0.02);
 
     tools(c);
     wet.carve(c);
     return c.finish();
   }
 
-  /** Debaixo do rosto roubado: músculo e uma goela em pé. */
-  function skull(c: Clay) {
-    c.mass(HEAD, [0, 0.075, -0.015], [0.096, 0.122, 0.112], raw, { k: 0.04 });
-    c.mass(HEAD, [0, 0.01, 0.055], [0.076, 0.085, 0.062], meat, { k: 0.04 });
-    for (const s of sides) {
-      for (let i = 0; i < 6; i++) {
-        const y = 0.12 - i * 0.03;
-        c.limb(HEAD, [[s * 0.03, y + 0.012, 0.1 - 0.004 * i, 0.008], [s * 0.068, y, 0.072, 0.0105], [s * 0.096, y + 0.01, -0.005, 0.009]], i % 2 ? raw : meat, { k: 0.008, smooth: 3 });
+  /** Debaixo do rosto roubado: a cara de alguém que foi esfolado vivo. */
+  function head(c: Clay) {
+    skull(c, {
+      ...under,
+      crown: (c, m) => {
+        // Feixes de músculo: em volta dos olhos, da testa e do canto da boca.
+        for (const s of sides) {
+          for (let i = 0; i < 7; i++) {
+            const a = (i / 7) * Math.PI * 2 + 0.2;
+            c.limb(HEAD, [m.b(s * 0.0445 + Math.sin(a) * 0.029, Math.cos(a) * 0.0235, 0.112 - 0.34 * Math.max(0, s * Math.sin(a)) * 0.05, 0.0034), m.b(s * 0.0445 + Math.sin(a + 0.6) * 0.031, Math.cos(a + 0.6) * 0.0255, 0.111 - 0.34 * Math.max(0, s * Math.sin(a + 0.6)) * 0.05, 0.0034)], i % 3 ? raw : meat, { k: 0.004 });
+          }
+          for (let i = 0; i < 6; i++) c.limb(HEAD, [m.b(s * (0.01 + i * 0.012), 0.15 - i * 0.004, 0.066 - i * 0.004, 0.0036), m.b(s * (0.011 + i * 0.0125), 0.1, 0.104 - i * 0.004, 0.0044), m.b(s * (0.012 + i * 0.013), 0.046, 0.121 - i * 0.0075, 0.0034)], i % 2 ? raw : meat, { k: 0.0045, smooth: 3 });
+          for (let i = 0; i < 3; i++) c.limb(HEAD, [m.b(s * (0.05 + i * 0.014), -0.03, 0.1 - i * 0.02, 0.0044), m.b(s * (0.051 + i * 0.01), -0.052, 0.094 - i * 0.017, 0.0052), m.b(s * (0.046 + i * 0.006), -0.074, 0.093 - i * 0.012, 0.0036)], i % 2 ? raw : fat, { k: 0.005, smooth: 3 });
+        }
+        c.stain(HEAD, m.p(0.03, 0.15, 0.0), 0.05, bone, 0.7);
+        c.stain(HEAD, m.p(-0.06, 0.12, -0.06), 0.06, clot, 0.8);
+        c.stain(HEAD, m.p(0, 0.02, 0.13), 0.018, bone, 0.6);
+      },
+    });
+    // Mais dentes atrás dos dentes: os de quem ele já copiou.
+    const m = mapped(under),
+      rnd = dice(0x3c77);
+    for (let row = 1; row < 3; row++)
+      for (let i = -5; i <= 5; i++) {
+        const a = i * 0.24 + (rnd() - 0.5) * 0.12,
+          q = m.p(Math.sin(a) * (0.047 - row * 0.008), -0.083 - 0.003 * row, 0.058 + Math.cos(a) * (0.056 - row * 0.016)),
+          l = 0.013 + 0.012 * rnd();
+        c.fang(HEAD, [[q[0], q[1] + 0.008, q[2], 0.0046], [q[0] + 0.002, q[1] - l * 0.6, q[2] - 0.003, 0.0042], [q[0] * 0.95, q[1] - l, q[2] - 0.006, 0.0018]], rnd() < 0.4 ? tones.brown : tones.tooth, 6);
       }
-      c.limb(HEAD, [[s * 0.09, 0.02, 0.0, 0.018], [s * 0.084, -0.03, 0.02, 0.018]], meat, { k: 0.016 });
-      c.limb(HEAD, [[s * 0.1, 0.035, -0.03, 0.01], [s * 0.112, 0.012, -0.04, 0.011], [s * 0.1, -0.016, -0.03, 0.008]], raw, { k: 0.01, smooth: 3 });
-    }
-    c.mass(HEAD, [0, 0.01, 0.105], [0.034, 0.1, 0.075], pit, { k: 0.014, cut: true });
-    c.mass(HEAD, [0, -0.045, 0.075], [0.052, 0.05, 0.075], pit, { k: 0.014, cut: true });
-    for (const s of sides) c.mass(HEAD, [s * 0.046, 0.052, 0.112], [0.0205, 0.0195, 0.03], pit, { k: 0.008, cut: true });
-    c.stain(HEAD, [0, 0.16, 0.02], 0.08, blood, 0.8);
-    c.stain(HEAD, [0.05, 0.1, -0.07], 0.07, bone, 0.8);
-    c.bake(0.0058, 0.0016, 50, 0.014);
-    // Mandíbula em carne viva, com o queixo da Kai grampeado por cima.
+    // O queixo da Kai, preso com grampos na mandíbula em carne viva.
     for (const s of sides) {
-      c.limb(JAW, [[s * 0.084, 0.012, -0.03, 0.016], [s * 0.078, -0.03, 0.0, 0.017], [s * 0.054, -0.055, 0.055, 0.0155], [0, -0.066, 0.09, 0.016]], meat, { k: 0.014, smooth: 3 });
-      c.limb(JAW, [[s * 0.066, -0.034, 0.04, 0.013], [s * 0.044, -0.046, 0.082, 0.016], [0, -0.06, 0.1, 0.021]], face, { k: 0.01, smooth: 3 });
-      c.limb(JAW, [[s * 0.05, -0.026, 0.066, 0.008], [s * 0.028, -0.03, 0.098, 0.0105], [0, -0.034, 0.108, 0.0115]], lips, { k: 0.008, smooth: 3 });
-      seam(c, JAW, [[s * 0.03, -0.075, 0.075], [s * 0.055, -0.056, 0.055], [s * 0.074, -0.03, 0.03]], [s * 0.8, -0.2, 0.7], steel, { n: 4, wide: 0.013, r: 0.0022, gap: 0.05 });
+      c.limb(JAW, [m.j(0, -0.171, 0.119, 0.0125), m.j(s * 0.03, -0.168, 0.109, 0.0125), m.j(s * 0.056, -0.15, 0.078, 0.0105), m.j(s * 0.072, -0.128, 0.048, 0.0075)], face, { k: 0.012, smooth: 4 });
+      c.limb(JAW, [m.j(0, -0.154, 0.1265, 0.0066), m.j(s * 0.018, -0.1525, 0.122, 0.0062), m.j(s * 0.038, -0.146, 0.105, 0.0044), m.j(s * 0.052, -0.137, 0.082, 0.0026)], lips, { k: 0.006, smooth: 4 });
     }
-    c.mass(JAW, [0, -0.052, 0.04], [0.05, 0.014, 0.05], meat, { k: 0.016 });
-    c.limb(JAW, [[0, -0.045, 0.0, 0.018], [0.003, -0.032, 0.05, 0.016], [0.01, -0.034, 0.088, 0.01]], gut, { k: 0.01, smooth: 3 });
-    c.stain(JAW, [0.01, -0.055, 0.108], 0.03, blood, 0.9);
-    c.bake(0.0056, 0.0012, 50, 0.011);
-    // Duas voltas de dentes, todos apontando para o meio.
-    const rnd = dice(0x51ed);
-    for (let row = 0; row < 3; row++)
-      for (let i = 0; i <= 22; i++) {
-        const a = -2.15 + (i / 22) * 4.3,
-          x = Math.sin(a) * (0.046 - 0.014 * Math.max(0, Math.cos(a)) - row * 0.004),
-          y = 0.005 + Math.cos(a) * 0.09,
-          z = 0.108 - row * 0.026 - 0.3 * Math.abs(x),
-          beside = y > 0.022 && y < 0.084,
-          l = (0.021 + rnd() * 0.017) * (y < -0.02 ? 1.15 : beside ? 0.75 : 1 - 0.45 * Math.max(0, Math.cos(a)) ** 4);
-        // Nada de dente na frente dos olhos: ali só as voltas de dentro.
-        if (rnd() < 0.1 || (beside && !row)) continue;
-        const dx = -Math.sin(a) * l,
-          dy = -Math.cos(a) * l * 0.85;
-        c.fang(HEAD, [[x - dx * 0.25, y - dy * 0.25, z - 0.004, 0.0054], [x + dx * 0.55, y + dy * 0.55, z + 0.004, 0.0046], [x + dx, y + dy, z - 0.002, 0.0009]], rnd() < 0.25 ? nail : tooth, 6);
-      }
-    for (let i = -6; i <= 6; i++) {
-      if (rnd() < 0.1) continue;
-      const u = i / 6,
-        a = u * 1.3,
-        x = Math.sin(a) * 0.05,
-        z = 0.034 + Math.cos(a) * 0.055,
-        l = 0.022 + rnd() * 0.014;
-      c.fang(JAW, [[x, -0.038, z, 0.0054], [x * 0.98, -0.038 + l * 0.6, z + 0.002, 0.005], [x * 0.9, -0.038 + l, z - 0.003, 0.0012]], rnd() < 0.25 ? nail : tooth, 6);
-    }
-    for (const s of sides) {
-      c.solid(HEAD, knob([s * 0.043, 0.051, 0.0885], 0.0195, 0.0195, 0.0195, 16), green);
-      c.solid(HEAD, knob([s * 0.0425, 0.051, 0.1068], 0.005, 0.0072, 0.0024, 10), pit);
-    }
+    c.stain(JAW, m.jp(0.012, -0.165, 0.13), 0.018, dry, 0.9);
+    c.stain(JAW, m.jp(-0.045, -0.15, 0.09), 0.026, bruise, 0.7);
+    for (const s of sides) seam(c, JAW, [m.jp(s * 0.024, -0.184, 0.1), m.jp(s * 0.052, -0.166, 0.076), m.jp(s * 0.071, -0.14, 0.05)], [s * 0.7, -0.35, 0.7], steel, { n: 4, wide: 0.0105, r: 0.0015, gap: 0.05 });
+    c.bake(0.0044, 0.0003, 60, 0.011);
   }
 
-  /** O rosto da Kai, arrancado inteiro: pele fina, sem nada atrás dos olhos. */
+  /** O rosto da Kai, arrancado inteiro: pele fina, mole, um pouco fora do lugar. */
   function mask(c: Clay) {
-    c.mass(MASK, [0, 0.045, 0.03], [0.096, 0.132, 0.106], face, { k: 0.03 });
+    const m = mapped({ ...under, at: [0.0035, 0.041, 0.0055] }),
+      { p, b } = m,
+      q = (x: number, y: number, z: number): V3 => [x * under.size[0], y * under.size[1], z * under.size[2]];
+    c.mass(MASK, p(0, 0.062, 0.022), q(0.1, 0.104, 0.115), face, { k: 0.04 });
+    c.mass(MASK, p(0, -0.012, 0.04), q(0.092, 0.085, 0.092), face, { k: 0.04 });
     for (const s of sides) {
-      c.mass(MASK, [s * 0.044, 0.006, 0.096], [0.034, 0.03, 0.03], face, { k: 0.03 });
-      c.limb(MASK, [[s * 0.02, 0.08, 0.124, 0.004], [s * 0.05, 0.086, 0.112, 0.0045], [s * 0.074, 0.074, 0.088, 0.004]], face, { k: 0.026, smooth: 3 });
-      c.limb(MASK, [[0, -0.024, 0.138, 0.0085], [s * 0.02, -0.027, 0.132, 0.0085], [s * 0.044, -0.03, 0.112, 0.006]], lips, { k: 0.008, smooth: 3 });
-      c.mass(MASK, [s * 0.0092, 0.0125, 0.1335], [0.0058, 0.0048, 0.0066], face, { k: 0.007 });
+      c.mass(MASK, p(s * 0.049, -0.036, 0.09), q(0.034, 0.03, 0.032), face, { k: 0.034 });
+      c.limb(MASK, [b(s * 0.014, 0.03, 0.13, 0.008), b(s * 0.046, 0.037, 0.122, 0.0085), b(s * 0.078, 0.028, 0.09, 0.009)], face, { k: 0.024, smooth: 3 });
+      // Sobrancelha dela, fio por fio.
+      const rnd = dice(s > 0 ? 71 : 93);
+      for (let i = 0; i < 26; i++) {
+        const u = i / 25,
+          at = c.touch(MASK, p(s * (0.02 + 0.052 * u), 0.034 + 0.012 * Math.sin(u * 2.4) + 0.004 * (rnd() - 0.5), 0.2), p(s * (0.02 + 0.045 * u), 0.034, 0.02));
+        c.solid(MASK, tube([at, add(at, [s * 0.004, 0.0015, 0.0008]), add(at, [s * 0.009, 0.0012 - 0.002 * u, -0.001 - 0.002 * u])], 0.0006, 3, 4), hair);
+      }
     }
-    c.limb(MASK, [[0, 0.07, 0.126, 0.0036], [0.0008, 0.042, 0.1318, 0.0042], [0, 0.0185, 0.1375, 0.0058]], face, { k: 0.017, smooth: 3 });
-    for (const s of sides) c.mass(MASK, [s * 0.0066, 0.0085, 0.1395], [0.0032, 0.0034, 0.0062], blood, { k: 0.002, cut: true });
-    c.mass(MASK, [0, 0.045, 0.012], [0.085, 0.121, 0.105], meat, { k: 0.006, cut: true });
-    c.mass(MASK, [0, 0.05, -0.15], [0.32, 0.32, 0.172], meat, { k: 0.006, cut: true });
-    // A borda de baixo rasga na linha da boca, de orelha a orelha.
-    c.mass(MASK, [0, -0.152, 0.06], [0.24, 0.114, 0.24], blood, { k: 0.006, cut: true, turn: [0.12, 0, 0.05] });
+    // Nariz e boca de gente, sem nada por dentro para segurar.
+    c.limb(MASK, [b(0, 0.03, 0.132, 0.006), b(0.001, 0.004, 0.1415, 0.0062), b(0.0024, -0.027, 0.157, 0.0088)], face, { k: 0.02, smooth: 3 });
     for (const s of sides) {
-      c.mass(MASK, [s * 0.041, 0.05, 0.12], [0.0215, 0.0125, 0.05], blood, { k: 0.005, cut: true, turn: [0, 0, s * 0.14] });
-      c.stain(MASK, [s * 0.041, 0.05, 0.125], 0.028, bruise, 0.75);
+      c.mass(MASK, p(s * 0.0125 + 0.0018, -0.032, 0.1435), q(0.0082, 0.0074, 0.011), face, { k: 0.008 });
+      c.mass(MASK, p(s * 0.0076 + 0.0018, -0.0405, 0.147), q(0.0042, 0.0046, 0.0074), pit, { k: 0.003, cut: true, turn: [0.5, 0, s * 0.3] });
+      c.limb(MASK, [b(0, -0.0655, 0.1425, 0.0052), b(s * 0.0075, -0.0635, 0.141, 0.0056), b(s * 0.026, -0.069, 0.1295, 0.0046), b(s * 0.044, -0.0775, 0.108, 0.0022)], lips, { k: 0.007, smooth: 4 });
+      c.limb(MASK, [b(s * 0.0028, -0.046, 0.146, 0.002), b(s * 0.0036, -0.06, 0.1455, 0.0022)], face, { k: 0.005 });
+      c.limb(MASK, [b(s * 0.022, -0.034, 0.135, 0.0018), b(s * 0.041, -0.054, 0.118, 0.0024), b(s * 0.05, -0.074, 0.1, 0.0016)], bruise, { k: 0.011, cut: true, smooth: 2 });
+    }
+    // Só a pele: tira o recheio, a nuca e tudo abaixo da boca.
+    c.mass(MASK, p(-0.0035, 0.049, 0.018), q(0.0955, 0.117, 0.109), meat, { k: 0.004, cut: true });
+    c.mass(MASK, p(-0.0035, -0.012, 0.034), q(0.087, 0.09, 0.09), meat, { k: 0.004, cut: true });
+    c.mass(MASK, p(0, 0.05, -0.17), q(0.34, 0.34, 0.166), meat, { k: 0.005, cut: true });
+    c.mass(MASK, p(0, -0.176, 0.06), q(0.24, 0.1, 0.24), blood, { k: 0.004, cut: true, turn: [0.06, 0, 0.05] });
+    for (let i = 0; i < 13; i++) {
+      // A borda de baixo rasgou, não foi cortada.
+      const a = -1.35 + i * 0.225,
+        e = p(Math.sin(a) * 0.098, -0.08 - 0.006 * Math.sin(i * 2.7), 0.03 + Math.cos(a) * 0.108);
+      if (Math.abs(a) > 0.42) c.mass(MASK, e, [0.0085, 0.006 + 0.007 * Math.abs(Math.sin(i * 1.7)), 0.013], blood, { k: 0.003, cut: true });
+    }
+    for (const s of sides) {
+      // Os buracos dos olhos não batem direito com os olhos de baixo.
+      c.mass(MASK, p(s * 0.0435, s > 0 ? -0.004 : 0.0, 0.135), q(0.0245, s > 0 ? 0.0142 : 0.0165, 0.06), blood, { k: 0.004, cut: true, turn: [0, s * 0.2, -s * 0.16] });
+      c.stain(MASK, p(s * 0.044, -0.004, 0.125), 0.032, bruise, 0.8);
+      c.limb(MASK, [b(s * 0.03, -0.023, 0.127, 0.0016), b(s * 0.046, -0.028, 0.123, 0.002), b(s * 0.064, -0.02, 0.106, 0.0014)], bruise, { k: 0.007, cut: true, smooth: 2 });
       // Escorreu dos olhos e secou.
-      for (const [dx, y] of [[-0.006, 0.028], [-0.004, 0.012], [0, -0.004]] as const) c.stain(MASK, [s * (0.043 + dx), y, 0.125], 0.0105, blood, 0.95);
-      seam(c, MASK, [[s * 0.05, 0.155, 0.075], [s * 0.084, 0.1, 0.055], [s * 0.093, 0.04, 0.04], [s * 0.083, -0.01, 0.05]], [s, 0.2, 0.5], steel, { n: 6, wide: 0.012, r: 0.0022, gap: 0.05 });
+      for (let n = 0; n < 6; n++) c.stain(MASK, p(s * (0.036 - n * 0.0014 + 0.002 * Math.sin(n * 2 + s)), -0.02 - n * 0.009, 0.13), 0.0062 - n * 0.0004, n % 2 ? dry : clot, 0.9);
+      // Rugas onde os grampos puxam.
+      for (let n = 0; n < 4; n++) c.limb(MASK, [b(s * (0.094 - n * 0.002), 0.09 - n * 0.045, 0.045, 0.0018), b(s * (0.078 - n * 0.002), 0.082 - n * 0.042, 0.082, 0.0014)], bruise, { k: 0.008, cut: true });
+      seam(c, MASK, [p(s * 0.03, 0.155, 0.07), p(s * 0.076, 0.115, 0.05), p(s * 0.099, 0.05, 0.036), p(s * 0.092, -0.02, 0.04), p(s * 0.074, -0.066, 0.066)], [s, 0.15, 0.5], steel, { n: 9, wide: 0.0095, r: 0.0015, gap: 0.05 });
     }
-    c.stain(MASK, [0.05, 0.1, 0.11], 0.03, bruise, 0.6);
-    c.stain(MASK, [-0.03, -0.02, 0.13], 0.02, blood, 0.9);
-    c.bake(0.0052, 0.0008, 50, 0.01);
+    c.stain(MASK, p(0.05, 0.07, 0.11), 0.036, bruise, 0.6);
+    c.stain(MASK, p(-0.03, 0.1, 0.1), 0.022, dry, 0.8);
+    c.stain(MASK, p(-0.022, -0.068, 0.14), 0.014, dry, 0.85);
+    c.stain(MASK, p(0.07, -0.03, 0.08), 0.03, tones.rot, 0.6);
+    c.bake(0.0036, 0.0003, 70, 0.01);
     // Cabelo curto e reto da Kai: inteiro à esquerda, arrancado à direita.
-    c.mass(MASK, [-0.012, 0.105, -0.01], [0.108, 0.1, 0.122], hair, { k: 0.02 });
-    c.mass(MASK, [0.0, 0.075, -0.018], [0.099, 0.126, 0.115], blood, { k: 0.008, cut: true });
-    c.mass(MASK, [0.1, 0.12, 0.0], [0.05, 0.055, 0.075], raw, { k: 0.014, cut: true });
-    c.mass(MASK, [0, -0.03, 0.09], [0.2, 0.115, 0.07], blood, { k: 0.01, cut: true });
+    c.mass(MASK, p(-0.008, 0.075, -0.026), q(0.111, 0.119, 0.146), hair, { k: 0.02 });
+    c.mass(MASK, p(-0.002, 0.066, -0.028), q(0.1, 0.113, 0.134), dry, { k: 0.004, cut: true });
+    c.mass(MASK, p(0.108, 0.13, 0.0), q(0.052, 0.06, 0.08), raw, { k: 0.01, cut: true });
+    c.mass(MASK, p(0, -0.03, 0.13), q(0.24, 0.135, 0.12), dry, { k: 0.006, cut: true });
+    c.mass(MASK, p(0, -0.1, -0.03), q(0.3, 0.09, 0.3), dry, { k: 0.006, cut: true });
+    c.bake(0.0054, 0.0012, 60, 0.02);
     const rnd = dice(0x9d3b);
-    for (let i = 0; i < 34; i++) {
-      const a = -3.5 + (i / 33) * 4.6,
+    for (let i = 0; i < 74; i++) {
+      const a = -4.5 + (i / 73) * 5.7,
         sx = Math.sin(a),
         sz = Math.cos(a),
-        fringe = sz > 0.62,
-        torn = a > 0.5 || a < -3.25;
-      if (torn && i % 3) continue;
-      const end = fringe ? 0.078 + 0.012 * rnd() : torn ? -0.02 + 0.06 * rnd() : -0.095 - 0.03 * rnd(),
-        id = fringe ? MASK : LOCKS[sx < -0.5 ? 0 : sx > 0.4 ? 2 : 1],
-        w = 1.02 + 0.1 * rnd();
-      // A raiz é da máscara; o comprido balança no osso da mecha.
-      c.limb(MASK, [[sx * 0.05 - 0.01, 0.195, sz * 0.055 - 0.012, 0.014], [sx * 0.098 * w - 0.006, 0.145, sz * 0.112 - 0.01, 0.0125], [sx * 0.112 * w - 0.004, 0.095, sz * 0.126 - 0.01, 0.0105]], hair, { k: 0.009, smooth: 3 });
-      c.limb(id, [[sx * 0.112 * w - 0.004, 0.097, sz * 0.126 - 0.01, 0.0105], [sx * 0.116 * w, (0.095 + end) / 2, sz * 0.128 - 0.008, 0.0085], [sx * 0.11 * w, end, sz * 0.122 - 0.006, 0.003]], hair, { k: 0.007, smooth: 2 });
+        fringe = Math.abs(a) < 0.62,
+        gone = a > 0.62 || a < -3.8;
+      if (gone && i % 3) continue;
+      const near = MESH.reduce((best, m, n) => (Math.abs(m - a) < Math.abs(MESH[best] - a) ? n : best), 0),
+        w = 0.98 + 0.06 * rnd(),
+        root: V3[] = [p(sx * 0.024 - 0.012, 0.19, sz * 0.04 - 0.028), p(sx * 0.08 * w, 0.162, sz * 0.112 - 0.026)],
+        o = { n: 12, wide: 0.0125, thin: 0.00105, tip: 0.55 };
+      if (fringe || gone) {
+        const end = fringe ? 0.034 + 0.018 * rnd() : 0.02 + 0.06 * rnd();
+        lock(c, MASK, [...root, p(sx * 0.109 * w, 0.1, sz * 0.147 - 0.022), p(sx * 0.111 * w, end, sz * 0.15 - 0.02)], hair, 300 + i, o);
+        continue;
+      }
+      // Colado na cabeça até a têmpora; daí para baixo, solto.
+      const end = -0.125 - 0.045 * rnd(),
+        side = p(sx * 0.11 * w, 0.1, sz * 0.147 - 0.022);
+      lock(c, MASK, [...root, side, p(sx * 0.112 * w, 0.07, sz * 0.149 - 0.021)], hair, 300 + i, { ...o, tip: 0.9 });
+      lock(c, LOCKS[near], [p(sx * 0.106 * w, 0.118, sz * 0.142 - 0.022), p(sx * 0.112 * w, 0.03, sz * 0.15 - 0.021), p(sx * 0.108 * w, end, sz * 0.143 - 0.018)], hair, 500 + i, { ...o, n: 13, tip: 0.6 });
     }
-    c.stain(MASK, [0.075, 0.13, 0.02], 0.04, blood, 0.95);
-    c.bake(0.0062, 0.002, 60, 0.02);
   }
 
   /** Gravador, corneta, tesoura e bisturis. */
@@ -464,7 +500,7 @@ export function mimic(rig: Rig): Beast {
       const at: Bead[] = [[a[0] - o[0], a[1] - o[1], a[2] - o[2], r], [a[0] - o[0] + 0.004, a[1] - o[1] - l * 0.5, a[2] - o[2] + 0.004, r * 0.6], [a[0] - o[0], a[1] - o[1] - l, a[2] - o[2], 0.003]];
       c.limb(BLADES[0], at, y === -0.3 ? pale : raw, { k: 0.01, smooth: 2 });
     }
-    c.bake(0.007, 0.002, 40, 0.02);
+    c.bake(0.0068, 0.0007, 40, 0.02);
   }
 
   const wristL = f.bones[HAND[0]],
@@ -496,11 +532,23 @@ export function mimic(rig: Rig): Beast {
   const pinch = new T.Vector3(...sub(place[0](0.02, -0.17, 0.07), f.place(HAND[0])));
   let gap = 0.12,
     spin = 0;
+  // Anda como quem aprendeu olhando: postura certa demais, braços que esquecem de
+  // balançar e a cabeça parada no ar, cravada na Kai. Caçando, corre com a tesoura
+  // na frente do corpo e o outro braço solto.
+  const stride = new Stride(f, rig, { chest: CHEST, loin: LOIN, leg: LEG, shin: SHIN, paw: PAW, toe: TOE }, {
+    side: 0.125, ankle: -SOLE, ball: 0.15, heel: 0.085, lame: 1, limp: 0.12,
+    lean: [0, 0.02, 0.13], chest: [0.02, 0.0, 0.12], prey: 0.12, low: [0.01, 0.015, 0.04],
+    over: 0.035, roll: 0.05, hip: 0.2, shoulder: 0.05, jolt: 0.45, heave: 0.7, idle: 0.25, knee: 0.06, nod: 0,
+    arms: [
+      { hang: [0.02, 0.02, 0.16], out: [0.07, 0.07, 0.12], bend: [-0.08, -0.1, -0.2], swing: 0.1, late: 0.26, grope: 1 },
+      { hang: [0.02, -0.06, -0.5], out: [0.08, 0.08, 0.1], bend: [-0.14, -0.24, -0.95], swing: 0.06 },
+    ],
+  });
   function flex(b: Beat) {
     rig.head.scale.setScalar(1.34);
     const free = b.kill ? 0 : 1;
     neck.rotation.set(rig.head.rotation.x * 0.35 * free, rig.head.rotation.y * 0.4 * free, rig.head.rotation.z * 0.5 * free);
-    const breath = Math.sin(b.t * (1.7 + 1.9 * b.hunt));
+    const breath = Math.sin(b.air);
     chest.scale.set(1 + 0.016 * breath, 1 + 0.006 * breath, 1 + 0.022 * breath);
     // Tesourada: abre devagar e fecha de uma vez, mais depressa na caça.
     const beat = (b.t * (0.42 + 0.55 * b.hunt)) % 1,
@@ -508,7 +556,9 @@ export function mimic(rig: Rig): Beast {
       want = b.kill ? 0.55 * b.kill.pose.gate : b.calm ? 0.1 + 0.05 * Math.sin(b.t) : 0.05 + (0.1 + 0.3 * b.hunt) * snip + 0.5 * b.wind - 0.6 * b.snap;
     gap += (Math.max(0.02, want) - gap) * (b.kill ? 1 : 1 - Math.exp(-b.dt * 26));
     blades.forEach((p, i) => (p.rotation.x = (i ? -1 : 1) * gap));
-    wristR.rotation.set(-0.18 - 0.2 * b.hunt, 0, 0);
+    // Atordoado ele arria: a tesoura vai para a frente em vez de fincar no piso.
+    rig.elbows[1].rotation.x -= 0.75 * stride.daze;
+    wristR.rotation.set(-0.18 - 0.2 * b.hunt - 0.8 * stride.daze, 0, 0);
     const k = T.MathUtils.clamp(0.25 + 0.1 * Math.sin(b.t * 1.4) - 0.3 * b.hunt - 0.2 * b.wind + 0.6 * b.snap, -0.2, 1);
     f.bones[LEFT.knuckle].rotation.z = 0.7 * k;
     f.bones[LEFT.tip].rotation.z = 0.8 * k;
@@ -563,6 +613,10 @@ export function mimic(rig: Rig): Beast {
       right: { joints: [f.bones[ARM[1]], f.bones[FORE[1]]], tip: new T.Vector3(...sub(f.place(HAND[1]), elbow(1))), bend: new T.Vector3(1, -0.35, -0.3) },
     },
     gaze: new T.Vector3(0, 0.052, 0.13),
+    rooted: true,
+    gait: stride.gait,
+    walk: (b) => void stride.walk(b),
+    tread: (b) => stride.tread(b),
     flex,
     settle,
   };

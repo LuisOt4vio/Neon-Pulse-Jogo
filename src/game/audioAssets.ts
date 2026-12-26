@@ -19,8 +19,9 @@ export const audioFiles = {
 export type Growl = "grunt" | "growl" | "roar";
 export type MonsterVoice = Record<Growl, readonly number[]> & { rate: number };
 export const monsterVoices: readonly MonsterVoice[] = [
-  // Sentinel: colosso podre, grave e molhado.
-  { grunt: [0, 17, 3], growl: [19, 18, 3], roar: [7, 8], rate: 0.82 },
+  // Sentinel: garganta de gente num corpo enorme, gemendo e se afogando. Todas
+  // passam pela garganta do dono em foley.ts.
+  { grunt: [13, 15, 12], growl: [6, 20, 22], roar: [8, 14], rate: 0.8 },
   // Interceptor: cão, rosnados curtos e secos.
   { grunt: [21, 23], growl: [4, 5, 21, 23], roar: [20], rate: 1.12 },
   // Warden: carcereiro, bufadas e grito de alarme.
@@ -34,6 +35,9 @@ export const monsterVoices: readonly MonsterVoice[] = [
   // Arconte: o mais grave de todos.
   { grunt: [13, 17], growl: [19, 22, 2], roar: [7, 10], rate: 0.7 },
 ];
+
+/** Começo quase mudo destes trechos, em segundos: a boca abre já com a voz. */
+export const drownFrom: Readonly<Record<number, number>> = { 6: 0.5, 12: 0.55, 14: 1.75 };
 
 export type Asset = keyof typeof audioFiles;
 export type Clip = { buffer: AudioBuffer; gain: number };

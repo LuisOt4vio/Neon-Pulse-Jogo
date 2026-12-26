@@ -23,6 +23,8 @@ type Shape = {
   bone: number;
   tone: number;
   k: number;
+  /** Pedaços do mesmo fio de contas. */
+  chain: number;
   // cone: ax ay az ra bx by bz rb · elipsoide: cx cy cz rx ry rz
   n: Float64Array;
   /** Rotação inversa do elipsoide, se houver. */
@@ -83,9 +85,15 @@ export class Clay {
   private tones: Tone[] = [];
   private solids: T.BufferGeometry[] = [];
   private origins: V3[];
-  /** `origins`: posição de cada osso na pose de montagem. */
-  constructor(origins: V3[]) {
+  private readonly even: boolean;
+  private chain = 0;
+  /**
+   * `origins`: posição de cada osso na pose de montagem. `even`: os pedaços de um
+   * mesmo fio não incham na emenda, e o osso sai liso em vez de em gomos.
+   */
+  constructor(origins: V3[], even = false) {
     this.origins = origins;
+    this.even = even;
   }
 
   private tone(t: Tone) {
@@ -127,6 +135,7 @@ export class Clay {
           );
       line.push(beads[beads.length - 1]);
     }
+    this.chain++;
     for (let i = 0; i < line.length - 1; i++) {
       const a = line[i],
         b = line[i + 1];
@@ -136,6 +145,7 @@ export class Clay {
         bone,
         tone: t,
         k,
+        chain: this.chain,
         n: new Float64Array([
           a[0] + o[0],
           a[1] + o[1],
@@ -186,6 +196,7 @@ export class Clay {
       bone,
       tone: this.tone(tone),
       k,
+      chain: ++this.chain,
       n: new Float64Array([at[0] + o[0], at[1] + o[1], at[2] + o[2], ...size]),
       turn: m,
     });
@@ -278,6 +289,9 @@ export class Clay {
       const s = list[i],
         k = s.k;
       let e = this.distance(s, x, y, z);
+      if (this.even)
+        while (i + 1 < list.length && list[i + 1].chain === s.chain)
+          e = Math.min(e, this.distance(list[++i], x, y, z));
       if (s.cut) {
         e = -e;
         const h = Math.max(k - Math.abs(d - e), 0) / k;

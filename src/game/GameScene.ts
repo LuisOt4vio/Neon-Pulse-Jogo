@@ -94,6 +94,7 @@ import {
   N,
 } from "./maze";
 import { AudioEngine, type RoomSound } from "./AudioEngine";
+import { holdPointer, Steady } from "./aim";
 import {
   CAPTURE,
   captureFov,
@@ -110,7 +111,8 @@ import {
   torchSpace,
 } from "./visuals";
 import { initial, type HUD } from "./hud";
-import { quarry } from "./quarry";
+import { creatures } from "./creatures";
+import { carved, quarry } from "./quarry";
 import { Haunting, type Sight } from "./haunting";
 import {
   MIN_HORROR_GAP,
@@ -139,6 +141,20 @@ function readFloor() {
 // Semente da planta desta campanha. Fica fora dos saves antigos: quem já
 // tinha uma partida guardada só ganha uma planta nova.
 const mapKey = "neon-pulse-map";
+/**
+ * De quão longe e de que altura o menu vê cada Firewall. O Sentinel, de perto e
+ * na altura do rosto: ele não cabe no quadro. O Vigia abre os braços: de longe,
+ * ou a mão cai em cima dos botões.
+ */
+const framing = [
+  [0.78, 0.62],
+  [1, 0.51],
+  [1.12, 0.47],
+  [0.84, 0.54],
+  [1.44, 0.2],
+  [1, 0.51],
+  [1, 0.51],
+] as const;
 const newSeed = () => Math.floor(Math.random() * 0xffffffff) + 1;
 function writeSeed(seed: number) {
   try {
@@ -399,6 +415,8 @@ export class GameScene {
       voiceFrom: 0,
       voiceTo: 0,
       voicePower: 0,
+      // Meia respiração em que ele está: par puxa o ar, ímpar solta.
+      gasp: 0,
     };
   }
   // Cada andar monta só o seu Firewall; os anteriores são descartados ao trocar
@@ -420,6 +438,42 @@ export class GameScene {
     });
   }
   private hunters: ReturnType<GameScene["makeHunter"]>[] = [];
+  /** A última pisada que o piso passou para a câmera: quando e com que força. */
+  private thud = { at: -9, power: 0 };
+  // Passos e fôlego, cada Firewall com os seus: o som sai no quadro em que o
+  // pé toca o chão, esteja ele à vista ou atrás da parede.
+  private footfalls(
+    f: GameScene["hunters"][number],
+    dt: number,
+    distance: number,
+    pan: number,
+    blocked: boolean,
+    audio = this.audio,
+  ) {
+    void audio?.tune(f.k);
+    const hits = f.march(dt),
+      { gait, state } = f;
+    if (!gait) return;
+    if (hits) {
+      audio?.stomp(
+        f.k,
+        gait.last,
+        gait.force,
+        gait.run,
+        distance,
+        pan,
+        blocked,
+        !!this.kill,
+      );
+      const power =
+        gait.force * Math.max(0, 1 - distance / 10) ** 1.5 * (blocked ? 0.5 : 1);
+      if (power > 0.03) this.thud = { at: this.time, power };
+    }
+    const half = Math.floor(state.air / Math.PI + 0.5);
+    if (half === f.gasp) return;
+    f.gasp = half;
+    if (!this.kill) audio?.gasp(f.k, half % 2 ? "out" : "in", gait.run, distance, pan, blocked);
+  }
   private warmTarget?: T.WebGLRenderTarget;
   private warmView = new T.PerspectiveCamera(62, 1, 0.045, 16);
   // O corredor é desenhado num alvo linear (FrameClarity) e, sem o filtro,
@@ -567,6 +621,8 @@ export class GameScene {
   private horrorTick = 0;
   private until = 0;
   private stamp = 0;
+  /** Quanto a abertura já esperou, no escuro, pelo corpo do Firewall. */
+  private introWait = 0;
   readonly intro: IntroClock = {
     elapsed: 0,
     shot: -1,
@@ -602,6 +658,7 @@ export class GameScene {
     | "lamp"
     | "strike"
     | "slam"
+    | "mark"
   >;
   private filmAt = 0;
   private nextHint = 0;
@@ -1111,11 +1168,7 @@ export class GameScene {
         this.send();
         return;
       }
-      try {
-        this.canvas.requestPointerLock()?.catch(() => {});
-      } catch {
-        /* Q/E continuam disponíveis */
-      }
+      void holdPointer(this.canvas, prefs().directMouse);
     }
   };
   private keyboardCapture = new KeyboardCapture();
@@ -1129,6 +1182,7 @@ export class GameScene {
   private unlockGuardUntil = 0;
   private lockChange = () => {
     const was = this.ui.locked;
+    this.aim.reset();
     this.ui.locked = document.pointerLockElement === this.canvas;
     if (
       was &&
@@ -1150,6 +1204,7 @@ export class GameScene {
       document.exitPointerLock();
     this.send();
   };
+  private aim = new Steady();
   private mouse = (e: MouseEvent) => {
     if (this.ui.status === "menu")
       this.gazeAt.set(
@@ -1165,10 +1220,16 @@ export class GameScene {
       !this.ui.locked
     )
       return;
-    const p = prefs();
-    this.yaw -= e.movementX * 0.0023 * p.sensitivity;
+    const p = prefs(),
+      [dx, dy] = this.aim.read(
+        e.movementX,
+        e.movementY,
+        e.timeStamp,
+        performance.now() - this.last,
+      );
+    this.yaw -= dx * 0.0023 * p.sensitivity;
     this.pitch = T.MathUtils.clamp(
-      this.pitch - e.movementY * 0.0021 * p.sensitivity * (p.invert ? -1 : 1),
+      this.pitch - dy * 0.0021 * p.sensitivity * (p.invert ? -1 : 1),
       -1.18,
       1.18,
     );
@@ -1268,6 +1329,7 @@ export class GameScene {
           black: 1,
           lids: 0,
         });
+        this.introWait = 0;
         this.gates06 = gates(this.track06);
         this.strike06();
         this.set06 = filmSet(this.track06);
@@ -1935,7 +1997,8 @@ export class GameScene {
       { stage } = kill,
       { cam, foe } = pose,
       place = onStage(stage, cam, this.killEye),
-      ahead = Math.atan2(-stage.dx, -stage.dz);
+      ahead = Math.atan2(-stage.dx, -stage.dz),
+      dt = T.MathUtils.clamp(kill.since + elapsed - this.time, 0, 0.1);
     this.time = kill.since + elapsed;
     this.pressure = this.ui.threat = 0;
     this.ui.torch = true;
@@ -1969,6 +2032,7 @@ export class GameScene {
     );
     kill.walked = walked;
     f.state.drive = foe.drive;
+    this.footfalls(f, dt, Math.hypot(foe.x - cam.x, foe.z - cam.z), 0, false);
     this.lens(calm ? CAPTURE.fov : captureFov(this.floor, clock));
     this.render();
   }
@@ -2936,7 +3000,12 @@ export class GameScene {
       if (dist < captureRadius && f.wait <= 0 && this.visible(x, z, 0.1))
         return this.capture();
       const occluded = !this.visible(x, z, 0.04);
-      const scrape = f.state.scrape ?? 0;
+      // O ferro corre mais quando o corpo se joga na perna da frente.
+      const scrape =
+        (f.state.scrape ?? 0) *
+        (f.gait
+          ? 0.72 + 0.28 * Math.cos(4 * Math.PI * (f.gait.phase - 0.2))
+          : 1);
       if (scrape > 0 && dist < dragDistance) {
         dragLevel = scrape;
         dragDistance = dist;
@@ -3011,6 +3080,14 @@ export class GameScene {
       const delta = heading - f.root.rotation.y;
       const yaw = Math.atan2(Math.sin(delta), Math.cos(delta));
       f.root.rotation.y += yaw * blend;
+      this.footfalls(
+        f,
+        dt,
+        dist,
+        (x * Math.cos(this.yaw) - z * Math.sin(this.yaw)) /
+          Math.max(0.01, dist),
+        occluded,
+      );
 
       if (
         k !== 1 &&
@@ -3161,8 +3238,9 @@ export class GameScene {
     );
     camera.position.copy(root.position);
     const aspect = this.view.aspect;
-    camera.position.z += aspect < 1 ? 3.85 : 2.84;
-    camera.position.y += f.eyeY * 0.51 + (calm ? 0 : 0.02 * Math.cos(time * 0.6));
+    const [far, high] = framing[this.floor];
+    camera.position.z += (aspect < 1 ? 3.85 : 2.84) * far;
+    camera.position.y += f.eyeY * high + (calm ? 0 : 0.02 * Math.cos(time * 0.6));
     camera.setViewOffset(1000, 1000, aspect < 1 ? -180 : -246, 0, 1000, 1000);
     camera.aspect = this.view.aspect;
     camera.updateProjectionMatrix();
@@ -3310,6 +3388,7 @@ export class GameScene {
       if (f.root.visible) {
         f.state.attack = this.film?.strike ?? -1;
         f.state.slam = this.film?.slam ?? 0;
+        f.state.mark = this.film?.mark;
         f.state.corridor = true;
         f.state.stunned = f.wait > 0;
         f.state.sprint = this.sprint;
@@ -3436,6 +3515,13 @@ export class GameScene {
       this.view.position.set(film.x, film.y, film.z);
       this.view.rotation.set(film.pitch, film.yaw, film.roll, "YXZ");
     }
+    // Cada pisada do Sentinel empurra o chão debaixo dela.
+    const sunk = t - this.thud.at;
+    // Relógio reiniciado (fim da abertura, andar novo): a pisada ficou para trás.
+    if (sunk < 0) this.thud.power = 0;
+    else if (sunk < 0.5)
+      this.view.position.y -=
+        0.03 * shake * this.thud.power * Math.exp(-9 * sunk) * Math.sin(36 * sunk);
 
     this.haunting.frame(this.view, calm);
     const { close } = this.haunting;
@@ -3658,6 +3744,8 @@ export class GameScene {
       elapsed < story.denied ? typed : 0,
     );
     const audio = this.ui.muted ? undefined : this.audio;
+    if (Number.isFinite(pose.foe))
+      this.footfalls(f, dt, Math.min(pose.foe, 20), 0, false, audio);
     if (audio) {
       if (pose.running) {
         const beat = Math.PI / 9.4;
@@ -3754,8 +3842,16 @@ export class GameScene {
     if (this.ui.opening) {
       const clock = this.intro,
         step = T.MathUtils.clamp(elapsed, 0, 0.1);
-      clock.elapsed += step;
+      // Quem clica rápido demais não pode ver a perseguição sem o monstro: a
+      // tela segue preta até o corpo dele ficar pronto, com limite.
+      const late =
+        clock.shot < 0 &&
+        this.introWait < 8 &&
+        !carved(creatures[this.floor]);
+      if (late) this.introWait += step;
+      else clock.elapsed += step;
       clock.hold = this.keys.has("Space") ? clock.hold + step / 0.65 : 0;
+      if (late && clock.hold < 1) return;
       const shot = shots.findIndex((s) => clock.elapsed < s.end);
       if (shot >= 0 && clock.hold < 1) {
         if (shot !== clock.shot) {

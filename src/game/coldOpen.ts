@@ -45,6 +45,8 @@ export interface FilmPose {
   strike: number;
   /** 1: a marreta desce até o piso em vez de parar na altura do peito. */
   slam?: number;
+  /** Onde o golpe cai, no mundo. */
+  mark?: { x: number; y: number; z: number };
   dread: number;
   running: boolean;
 }
@@ -206,11 +208,11 @@ const LANE = (t: number) =>
   (crater.side + 0.3) * ease(t, cue.blow, cue.land);
 /** Golpe no piso: ergue, desce, fica cravada um instante e solta. */
 const SLAM = (t: number) =>
-  t < cue.dash - 0.1 || t >= cue.crawl[0] + 0.35
+  t < cue.dash - 0.35 || t >= cue.crawl[0] + 0.35
     ? -1
     : 0.4 +
-      0.153 * ease(t, cue.dash - 0.1, cue.dash + 0.4) +
-      0.157 * clamp((t - cue.blow + 0.2) / 0.2) ** 2 +
+      0.153 * ease(t, cue.dash - 0.35, cue.dash + 0.45) +
+      0.157 * clamp((t - cue.blow + 0.26) / 0.26) ** 2 +
       0.27 * ease(t, cue.crawl[0] - 0.35, cue.crawl[0] + 0.35);
 /** Lanterna dela, recuada `back` metros, com o facho aberto. */
 const held = (
@@ -593,6 +595,12 @@ export function filmPose(
       pose.dread = now < cue.lit ? Math.min(0.95, 0.5 + 0.06 * s) : 1;
       pose.strike = SLAM(now);
       pose.slam = 1;
+      const hole = onTrack(track, end + crater.s);
+      pose.mark = {
+        x: hole.x - hole.dz * crater.side,
+        y: 0.19,
+        z: hole.z + hole.dx * crater.side,
+      };
     } else {
       // A lanterna solta do colete; ela escorrega na porta e ele ergue a marreta.
       const slump = ease(t, 0, 0.5);
@@ -606,6 +614,7 @@ export function filmPose(
         t < 1.35
           ? -1
           : 0.4 + 0.155 * ease(t, 1.35, 2.15) + 0.15 * ease(t, 2.55, 2.88);
+      pose.mark = { x: p.x, y: 0.5, z: p.z };
       pose.black = t >= 2.86 ? 1 : 0;
       const side = 0.75,
         roll = 0.16 * Math.exp(-t * 1.6) * Math.sin(t * 7);

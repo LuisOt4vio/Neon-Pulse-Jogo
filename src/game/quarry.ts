@@ -11,6 +11,9 @@ const stock = new Map<
   Statue,
   { geo: T.BufferGeometry; ready: Promise<void> }
 >();
+const done = new Set<Statue>();
+/** O corpo já saiu da oficina? Só a abertura do jogo pergunta. */
+export const carved = (name: Statue) => done.has(name);
 
 // Um triângulo sem área com todos os atributos: o shader já compila com ele.
 function blank() {
@@ -57,16 +60,39 @@ async function here(name: Statue, geo: T.BufferGeometry) {
     made.index!.array as Uint32Array,
   );
 }
-// Duas esculturas por vez: a página abre sem ocupar todos os núcleos.
-const queue: Promise<void>[] = [Promise.resolve(), Promise.resolve()];
-let lane = 0;
-function turn(work: () => Promise<void>) {
-  const k = lane++ % queue.length;
-  return (queue[k] = queue[k].then(work));
+// Duas esculturas por vez: a página abre sem ocupar todos os núcleos. Quem está
+// na mira (o Firewall do andar) fura a fila.
+const waiting: { name: Statue; work: () => Promise<void> }[] = [];
+let first: Statue | undefined,
+  busy = 0;
+function next() {
+  while (busy < 2 && waiting.length) {
+    const at = waiting.findIndex((job) => job.name === first),
+      [job] = waiting.splice(Math.max(0, at), 1);
+    busy++;
+    void job.work().then(() => {
+      busy--;
+      next();
+    });
+  }
 }
+const turn = (name: Statue, work: () => Promise<void>) =>
+  new Promise<void>((ready) => {
+    waiting.push({
+      name,
+      work: () =>
+        work().then(() => {
+          done.add(name);
+          ready();
+        }),
+    });
+    // Só depois que o jogo terminar de montar tudo: aí já se sabe quem é o primeiro.
+    queueMicrotask(next);
+  });
 function start(name: Statue) {
   const geo = blank();
   const ready = turn(
+    name,
     () =>
       new Promise<void>((done) => {
         const plan = () => void here(name, geo).then(done);
@@ -102,12 +128,11 @@ export const statue = (name: Statue) => order(name).geo;
  * Encomenda tudo; resolve quando as peças estão prontas. O Firewall do andar em
  * que o jogo vai abrir passa na frente: ele não pode chegar atrasado.
  */
-export const quarry = (floor = 0) =>
-  Promise.all(
-    [
-      ...creatures.slice(Math.max(1, floor), Math.max(1, floor) + 1),
-      "waif" as const,
-      ...creatures.slice(1),
-      ...ghouls,
-    ].map((name) => order(name as Statue).ready),
+export function quarry(floor = 0) {
+  first = creatures[floor];
+  return Promise.all(
+    [first, "waif" as const, ...creatures, ...ghouls].map(
+      (name) => order(name).ready,
+    ),
   );
+}

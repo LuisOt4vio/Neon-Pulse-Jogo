@@ -1209,8 +1209,9 @@ export function peripheral() {
     float shade=clamp((d-.30)*.30,0.,.54);
     float dark=danger*edge*(.16+.2*pulse);
     float red=danger*edge*(.3+.2*pulse);
-    float alpha=min(.84,max(shade+dark,red*.82));
-    gl_FragColor=vec4(red*.62,0.,red*.13+dark*.06,alpha);
+    float alpha=min(.88,max(shade+dark*1.5,red*1.2));
+    // Sangue escuro, não neon: some no preto e só acende no batimento.
+    gl_FragColor=vec4(red*(.05+.1*pulse),0.,0.,alpha);
   }`,
   });
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), material);

@@ -148,6 +148,7 @@ export const soundDefaults = () => ({
 });
 export const controlDefaults = () => ({
   sensitivity: 0.75,
+  directMouse: true,
   invert: false,
   keys: Object.fromEntries(actions.map((k) => [k, k])) as Record<
     Action,
@@ -202,6 +203,7 @@ function load() {
       "vsync",
       "showFps",
       "calm",
+      "directMouse",
       "invert",
       "muted",
       "night",

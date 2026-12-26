@@ -1,82 +1,8 @@
 import * as T from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { pelt } from "./pelt";
 import { clothe } from "./sculpt";
 
 export type Point = [number, number, number];
-type Finish = [number, number];
-const up = new T.Vector3(0, 1, 0);
-// Metalness e rugosidade por material. O contraste entre aço polido, ferro
-// fundido, pintura e osso é aplicado por vértice no shader PBR.
-const finishes: Record<number, Finish> = {
-  0x5a5850: [0.62, 0.56], // aço oxidado
-  0x2f3436: [0.28, 0.74], // blindagem encardida
-  0x1d2022: [0.5, 0.76], // ferro fundido
-  0x060708: [0.04, 0.9], // cavidade fosca
-  0xa99a7d: [0.0, 0.68], // osso manchado
-  0x6f5629: [0.68, 0.5], // latão sujo
-  0x040208: [0.0, 0.95], // interior da boca
-  0x5a2f1b: [0.16, 0.9], // ferrugem
-  0x64442d: [0.55, 0.66], // cobre sujo
-  0x0b0505: [0.02, 0.92], // vazamento escuro
-  0x2a0908: [0.05, 0.76], // sangue seco
-};
-// Cores de tecido vivo/morto: viram canal -2 e ganham o sombreamento de carne
-// (veias, coágulo, brilho úmido) em vez do de metal.
-export const flesh = {
-  skin: 0x4f4a3c, // pele morta, cinza-esverdeada
-  meat: 0x3f1410, // músculo exposto, quase marrom
-  gut: 0x553029, // tripa
-  blood: 0x3a0504, // sangue molhado
-  rot: 0x383020, // necrose
-  slime: 0x8a7458, // baba grossa, amarelada
-};
-const fleshy = new Set<number>(Object.values(flesh));
-const tinted: Finish = [0.24, 0.8],
-  litFinish: Finish = [0.0, 0.72];
-const finishOf = (hex: number, lit: boolean): Finish =>
-  lit ? litFinish : (finishes[hex] ?? tinted);
-
-function axis(a: Point, b: Point, r: number) {
-  const from = new T.Vector3(...a),
-    to = new T.Vector3(...b),
-    dir = to.clone().sub(from);
-  const scale = new T.Vector3(r, dir.length(), r);
-  return new T.Matrix4().compose(
-    from.lerp(to, 0.5),
-    new T.Quaternion().setFromUnitVectors(up, dir.normalize()),
-    scale,
-  );
-}
-
-// O atributo distingue metal, emissão fixa e os sete canais de íris.
-function paint(g: T.BufferGeometry, hex: number, lit: boolean, eye = -1) {
-  const n = g.attributes.position.count,
-    c = new T.Color(hex);
-  const rgb = new Float32Array(3 * n);
-  for (let i = 0; i < n; i++) c.toArray(rgb, i * 3);
-  // Sombra de cavidade opcional (carne deformada): escurece vincos e dobras.
-  const shade = g.getAttribute("shade");
-  if (shade) {
-    for (let i = 0; i < n * 3; i++) rgb[i] *= shade.getX(Math.floor(i / 3));
-    g.deleteAttribute("shade");
-  }
-  g.setAttribute("color", new T.BufferAttribute(rgb, 3));
-  g.setAttribute(
-    "channel",
-    new T.BufferAttribute(
-      new Float32Array(n).fill(lit ? eye + 1 : fleshy.has(hex) ? -2 : -1),
-      1,
-    ),
-  );
-  const finish = finishOf(hex, lit),
-    alloy = new Float32Array(2 * n);
-  for (let i = 0; i < n; i++) {
-    alloy[i * 2] = finish[0];
-    alloy[i * 2 + 1] = finish[1];
-  }
-  g.setAttribute("finish", new T.BufferAttribute(alloy, 2));
-  return g;
-}
 
 // PBR padrão com contraste de liga por vértice, grão escovado procedural,
 // emissão por canal (visor/íris) e um aro de luz tênue na silhueta.
@@ -90,7 +16,6 @@ function alloy(
     shader.uniforms.powerLevel = { value: pulse };
     const vertexHead =
       "attribute float channel; attribute vec2 finish;\n" +
-      "#ifdef USE_INSTANCING\nattribute vec2 pinFinish; attribute float pinChannel;\n#endif\n" +
       "uniform float powerLevel[7];\n" +
       "varying vec2 npFinish; varying vec2 npUV; varying float npChannel; varying float npGlow; varying vec3 npObj;\n";
     shader.vertexShader =
@@ -98,15 +23,9 @@ function alloy(
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
- #ifdef USE_INSTANCING
- float npCh = pinChannel;
- npFinish = pinFinish;
- #else
- float npCh = channel;
  npFinish = finish;
- #endif
- npChannel = npCh;
- npGlow = npCh < 0. ? 0. : (npCh < 0.5 ? 0.1 : powerLevel[int(npCh) - 1]);
+ npChannel = channel;
+ npGlow = channel < 0. ? 0. : (channel < 0.5 ? 0.1 : powerLevel[int(channel) - 1]);
  npUV = uv;
  npObj = position;`,
       );
@@ -248,238 +167,19 @@ export class Forge {
     roughness: 0.5,
     metalness: 0.5,
   });
-  private chunks = new Map<T.Group, T.BufferGeometry[]>();
-  // Tiras articuladas continuam no lote estático. Só a fileira móvel muda.
-  private strips = new Map<
-    T.Group,
-    { start: number; points: T.Vector3[]; joint: T.Group }
-  >();
-  lining(parent: T.Group, joint: T.Group, top: Point[], bottom: Point[]) {
-    const width = top.length;
-    const surface = new T.PlaneGeometry(1, 1, width - 1, 1);
-    const pos = surface.attributes.position;
-    const start =
-      (this.chunks.get(parent) ?? []).reduce(
-        (n, geo) => n + geo.attributes.position.count,
-        0,
-      ) + width;
-    const points = bottom.map((p, i) => {
-      pos.setXYZ(i, ...top[i]);
-      const v = new T.Vector3(...p);
-      pos.setXYZ(
-        width + i,
-        v.x,
-        v.y + joint.position.y,
-        v.z + joint.position.z,
-      );
-      return v;
-    });
-    this.add(parent, surface, 0x040208);
-    this.strips.set(parent, { start, points, joint });
-  }
-  private pins = [
-    new Array<{
-      pivot: T.Group;
-      m: T.Matrix4;
-      c: T.Color;
-      f: Finish;
-      ch: number;
-    }>(),
-    new Array<{
-      pivot: T.Group;
-      m: T.Matrix4;
-      c: T.Color;
-      f: Finish;
-      ch: number;
-    }>(),
-  ];
   part(parent: T.Group, p: Point = [0, 0, 0]) {
     const pivot = new T.Group();
     pivot.position.set(...p);
     parent.add(pivot);
     return pivot;
   }
-  add(pivot: T.Group, g: T.BufferGeometry, c: number, lit = false, eye = -1) {
-    const list = this.chunks.get(pivot) ?? [];
-    list.push(paint(g, c, lit, eye));
-    this.chunks.set(pivot, list);
-  }
-  oval(
-    p: T.Group,
-    at: Point,
-    size: Point,
-    c: number,
-    lit = false,
-    eye = -1,
-    angle = 0,
-  ) {
-    this.add(
-      p,
-      new T.SphereGeometry(1, 16, 10)
-        .scale(...size)
-        .rotateZ(angle)
-        .translate(...at),
-      c,
-      lit,
-      eye,
-    );
-  }
-  box(
-    p: T.Group,
-    at: Point,
-    size: Point,
-    c: number,
-    angle = 0,
-    lit = false,
-    eye = -1,
-  ) {
-    this.add(
-      p,
-      new T.BoxGeometry(...size).rotateZ(angle).translate(...at),
-      c,
-      lit,
-      eye,
-    );
-  }
-  ring(
-    p: T.Group,
-    at: Point,
-    r: number,
-    w: number,
-    c: number,
-    lit = false,
-    arc = Math.PI * 2,
-    angle = 0,
-    eye = -1,
-  ) {
-    this.add(
-      p,
-      new T.TorusGeometry(r, w, 6, Math.max(8, Math.ceil(6 * arc)), arc)
-        .rotateZ(angle)
-        .translate(...at),
-      c,
-      lit,
-      eye,
-    );
-  }
-  cable(
-    p: T.Group,
-    pts: Point[],
-    r: number,
-    c: number,
-    lit = false,
-    eye = -1,
-    segments = 14,
-  ) {
-    this.add(
-      p,
-      new T.TubeGeometry(
-        new T.CatmullRomCurve3(pts.map((q) => new T.Vector3(...q))),
-        segments,
-        r,
-        5,
-        false,
-      ),
-      c,
-      lit,
-      eye,
-    );
-  }
-  rod(
-    pivot: T.Group,
-    a: Point,
-    b: Point,
-    r: number,
-    c: number,
-    spike = false,
-    lit = false,
-    eye = -1,
-  ) {
-    this.pins[+spike].push({
-      pivot,
-      m: axis(a, b, r),
-      c: new T.Color(c),
-      f: finishOf(c, lit),
-      ch: lit ? eye + 1 : fleshy.has(c) ? -2 : -1,
-    });
-  }
-  finish(body: T.Group, accent: number) {
-    const flex: (() => void)[] = [];
-    for (const [pivot, list] of this.chunks) {
-      const merged = mergeGeometries(list);
-      const strip = this.strips.get(pivot);
-      if (strip) {
-        const { joint, points, start } = strip;
-        const pos = merged.attributes.position as T.BufferAttribute;
-        const v = new T.Vector3();
-        pos.setUsage(T.DynamicDrawUsage);
-        flex.push(() => {
-          joint.updateMatrix();
-          for (let i = 0; i < points.length; i++) {
-            v.copy(points[i]).applyMatrix4(joint.matrix);
-            pos.setXYZ(start + i, v.x, v.y, v.z);
-          }
-          pos.clearUpdateRanges();
-          pos.addUpdateRange(start * 3, points.length * 3);
-          pos.needsUpdate = true;
-        });
-      }
-      for (const geo of list) geo.dispose();
-      pivot.add(new T.Mesh(merged, this.material));
-    }
-    this.chunks.clear();
+  /** `real`: pele com textura (pelt.ts) no lugar do acabamento por vértice. */
+  finish(body: T.Group, accent: number, real = false) {
     for (const { bones, geo } of this.skins)
       clothe(body, bones, geo, this.material);
-    // Um lote por perfil, mesmo com articulações independentes.
-    const batches = this.pins.map((pins, i) => {
-      const shape = i
-        ? new T.ConeGeometry(1, 1, 7)
-        : new T.CylinderGeometry(0.83, 1, 1, 8);
-      paint(shape, 0xffffff, false);
-      const shade = new Float32Array(pins.length * 2),
-        emit = new Float32Array(pins.length);
-      pins.forEach(({ f, ch }, j) => {
-        shade[j * 2] = f[0];
-        shade[j * 2 + 1] = f[1];
-        emit[j] = ch;
-      });
-      shape.setAttribute("pinFinish", new T.InstancedBufferAttribute(shade, 2));
-      shape.setAttribute("pinChannel", new T.InstancedBufferAttribute(emit, 1));
-      const mesh = new T.InstancedMesh(shape, this.material, pins.length);
-      mesh.visible = pins.length > 0;
-      mesh.frustumCulled = false;
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      pins.forEach(({ c }, j) => mesh.setColorAt(j, c));
-      if (pins.length) body.add(mesh);
-      return mesh;
-    });
-    const matrix = new T.Matrix4(),
-      pulse = new Float32Array(7);
-    alloy(this.material, accent, pulse);
-    const relative = new Map<T.Group, T.Matrix4>();
-    const joints = (p: T.Group) => {
-      if (relative.has(p)) return;
-      if (p !== body) joints(p.parent as T.Group);
-      relative.set(p, new T.Matrix4());
-    };
-    for (const list of this.pins) for (const { pivot } of list) joints(pivot);
+    const pulse = new Float32Array(7);
+    (real ? pelt : alloy)(this.material, accent, pulse);
     return (brightness: (i: number) => number) => {
-      for (const update of flex) update();
-      for (const [pivot, m] of relative) {
-        if (pivot === body) continue;
-        pivot.updateMatrix();
-        m.multiplyMatrices(
-          relative.get(pivot.parent as T.Group)!,
-          pivot.matrix,
-        );
-      }
-      this.pins.forEach((pins, i) => {
-        const mesh = batches[i];
-        pins.forEach(({ pivot, m }, j) =>
-          mesh.setMatrixAt(j, matrix.multiplyMatrices(relative.get(pivot)!, m)),
-        );
-        mesh.instanceMatrix.needsUpdate = true;
-      });
       for (let i = 0; i < 7; i++) pulse[i] = brightness(i);
     };
   }

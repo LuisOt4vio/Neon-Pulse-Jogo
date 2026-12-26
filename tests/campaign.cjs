@@ -332,6 +332,8 @@ async function captureApproaches() {
         drive: 0,
         voice: 0,
         attack: -1,
+        // O fôlego não para entre uma pose e outra: recomeça, para comparar igual.
+        air: 0,
       });
       f.root.position.set(0, 1.52, 0);
       f.root.rotation.set(0, 0, 0);
